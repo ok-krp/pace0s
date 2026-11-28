@@ -52,14 +52,14 @@ assert.match(syncRpcTrimMigration, /NOTIFY pgrst, 'reload schema'/,
 const engine = read("src/hooks/use-cloud-sync-engine.tsx");
 const storage = read("src/lib/storage.ts");
 const visualThemeToggle = read("src/components/VisualThemeToggle.tsx");
-const settingsRoute = read("src/routes/settings.tsx");
+const appearanceSettingsSource = read("src/routes/settings.tsx");
 assert.ok(storage.includes('function normalizeDarkPreference(value: unknown)'), "Dark-mode storage must normalize legacy raw and JSON values");
 assert.ok(storage.includes('value === true || value === 1 || value === "1" || value === "true"'), "Dark-mode storage must recognize all historical truthy representations");
 assert.ok(storage.includes('value === false || value === 0 || value === "0" || value === "false"'), "Dark-mode storage must recognize all historical falsy representations");
 assert.ok(rootShell.includes('const darkValue = read("pace.dark", "0")'), "The first HTML paint must parse the raw dark-mode value without assuming its JSON type");
 assert.ok(rootShell.includes('darkValue === true || darkValue === 1 || darkValue === "1" || darkValue === "true"'), "The first HTML paint must support booleans, numbers and strings for the dark preference");
 assert.ok(visualThemeToggle.includes('readLocalPreference<string>(DARK_MODE_KEY, "0")'), "The visual-theme toggle must consume the normalized dark preference");
-assert.ok(settingsRoute.includes('readLocalPreference<string>("pace.dark", "0")'), "Settings must consume the normalized dark preference");
+assert.ok(appearanceSettingsSource.includes('readLocalPreference<string>("pace.dark", "0")'), "Settings must consume the normalized dark preference");
 const darkPreferenceCases = [
   [true, "1"], [1, "1"], ["1", "1"], ["true", "1"],
   [false, "0"], [0, "0"], ["0", "0"], ["false", "0"],
