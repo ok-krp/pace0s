@@ -68,12 +68,27 @@ type DomainRecord = { version: 1; updatedAt: string; mutationId: string; value: 
 type LocalWriteDetail = { key: string; value: unknown; updatedAt: string; mutationId: string };
 
 /** Read JSON-backed preferences while remaining compatible with legacy raw strings. */
+function normalizeDarkPreference(value: unknown): "1" | "0" | null {
+  if (value === true || value === 1 || value === "1" || value === "true") return "1";
+  if (value === false || value === 0 || value === "0" || value === "false") return "0";
+  return null;
+}
+
+/** Read JSON-backed preferences while remaining compatible with legacy raw strings. */
 export function readLocalPreference<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   try {
     const raw = localStorage.getItem(key);
     if (raw === null) return fallback;
-    try { return JSON.parse(raw) as T; } catch { return raw as T; }
+    let value: unknown;
+    try { value = JSON.parse(raw); } catch { value = raw; }
+    if (key === "pace.dark") {
+      const normalized = normalizeDarkPreference(value);
+      if (normalized !== null) {
+        return (typeof fallback === "boolean" ? normalized === "1" : normalized) as T;
+      }
+    }
+    return value as T;
   } catch {
     return fallback;
   }
