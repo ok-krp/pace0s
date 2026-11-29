@@ -1312,4 +1312,35 @@ assert.match(
   "Concurrent invite acceptances must serialize on the owner and enforce the ten-recipient cap at acceptance time",
 );
 
+const inviteCreateStart = latestAppearanceConsentMigration.indexOf(
+  "CREATE OR REPLACE FUNCTION public.create_appearance_share_invite()",
+);
+const inviteCreateEnd = latestAppearanceConsentMigration.indexOf("$function$;", inviteCreateStart);
+const inviteCreateBlock = latestAppearanceConsentMigration.slice(inviteCreateStart, inviteCreateEnd);
+assert.match(
+  inviteCreateBlock,
+  /PERFORM 1 FROM auth\.users AS u WHERE u\.id = v_user_id FOR UPDATE[\s\S]*has_current_cloud_sync_consent/,
+  "Invite creation must serialize with a concurrent consent withdrawal before checking consent",
+);
+const inviteAcceptStart = latestAppearanceConsentMigration.indexOf(
+  "CREATE OR REPLACE FUNCTION public.accept_appearance_share_invite(p_token text)",
+);
+const inviteAcceptEnd = latestAppearanceConsentMigration.indexOf("$function$;", inviteAcceptStart);
+const inviteAcceptBlock = latestAppearanceConsentMigration.slice(inviteAcceptStart, inviteAcceptEnd);
+assert.match(
+  inviteAcceptBlock,
+  /WHERE u\.id IN \(v_invite\.owner_user_id, v_recipient_id\)[\s\S]*ORDER BY u\.id[\s\S]*FOR UPDATE[\s\S]*FOR UPDATE[\s\S]*has_current_cloud_sync_consent/,
+  "Invite acceptance must lock both accounts in deterministic order and revalidate the token before creating a share",
+);
+const consentRevocationStart = latestAppearanceConsentMigration.indexOf(
+  "CREATE OR REPLACE FUNCTION pace_private.broadcast_shared_appearance_consent_revocation()",
+);
+const consentRevocationEnd = latestAppearanceConsentMigration.indexOf("$function$;", consentRevocationStart);
+const consentRevocationBlock = latestAppearanceConsentMigration.slice(consentRevocationStart, consentRevocationEnd);
+assert.match(
+  consentRevocationBlock,
+  /PERFORM 1 FROM auth\.users AS u WHERE u\.id = v_user_id FOR UPDATE[\s\S]*has_current_cloud_sync_consent/,
+  "Consent withdrawal must serialize with invite creation and acceptance before revoking links",
+);
+
 console.log("cloud-sync-contract-test: PASS");
