@@ -4,7 +4,7 @@
 CREATE OR REPLACE FUNCTION pace_private.has_current_cloud_sync_consent(p_user_id uuid)
 RETURNS boolean
 LANGUAGE sql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
