@@ -34,6 +34,9 @@ BEGIN
     RAISE EXCEPTION 'authentication_required' USING ERRCODE = '28000';
   END IF;
 
+  -- Serialize invite creation with consent withdrawal and invite acceptance.
+  PERFORM 1 FROM auth.users AS u WHERE u.id = v_user_id FOR UPDATE;
+
   IF NOT pace_private.has_current_cloud_sync_consent(v_user_id) THEN
     RAISE EXCEPTION 'cloud_sync_consent_required' USING ERRCODE = '42501';
   END IF;
@@ -81,14 +84,31 @@ BEGIN
     RAISE EXCEPTION 'authentication_required' USING ERRCODE = '28000';
   END IF;
 
-  IF NOT pace_private.has_current_cloud_sync_consent(v_recipient_id) THEN
-    RAISE EXCEPTION 'cloud_sync_consent_required' USING ERRCODE = '42501';
-  END IF;
-
   IF p_token IS NULL OR p_token !~ '^[0-9a-f]{64}$' THEN
     RAISE EXCEPTION 'invalid_or_expired_appearance_invite' USING ERRCODE = '22023';
   END IF;
 
+  -- Read the owner without locking the invitation, then lock both accounts in
+  -- deterministic order. Consent changes and invite creation use the same
+  -- account-row lock, so a concurrent opt-out cannot race a new active share.
+  SELECT *
+  INTO v_invite
+  FROM pace_private.appearance_share_invites AS i
+  WHERE i.token_hash = extensions.digest(p_token, 'sha256')
+    AND i.consumed_at IS NULL
+    AND i.expires_at > pg_catalog.now();
+
+  IF NOT FOUND OR v_invite.owner_user_id = v_recipient_id THEN
+    RAISE EXCEPTION 'invalid_or_expired_appearance_invite' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM 1
+  FROM auth.users AS u
+  WHERE u.id IN (v_invite.owner_user_id, v_recipient_id)
+  ORDER BY u.id
+  FOR UPDATE;
+
+  -- Revalidate and lock the one-time token after account locks are held.
   SELECT *
   INTO v_invite
   FROM pace_private.appearance_share_invites AS i
@@ -101,16 +121,13 @@ BEGIN
     RAISE EXCEPTION 'invalid_or_expired_appearance_invite' USING ERRCODE = '22023';
   END IF;
 
+  IF NOT pace_private.has_current_cloud_sync_consent(v_recipient_id) THEN
+    RAISE EXCEPTION 'cloud_sync_consent_required' USING ERRCODE = '42501';
+  END IF;
+
   IF NOT pace_private.has_current_cloud_sync_consent(v_invite.owner_user_id) THEN
     RAISE EXCEPTION 'share_owner_cloud_sync_consent_missing' USING ERRCODE = '42501';
   END IF;
-
-  -- Serialize acceptances per owner and enforce the recipient cap at the
-  -- transaction that actually creates the relationship, not only at invite creation.
-  PERFORM 1
-  FROM auth.users AS u
-  WHERE u.id = v_invite.owner_user_id
-  FOR UPDATE;
 
   IF NOT EXISTS (
     SELECT 1
@@ -353,6 +370,9 @@ DECLARE
   v_user_id uuid := NEW.user_id;
   v_share record;
 BEGIN
+  -- Serialize with invite creation/acceptance before checking the newest row.
+  PERFORM 1 FROM auth.users AS u WHERE u.id = v_user_id FOR UPDATE;
+
   -- INSERT is important: a new legal/policy version can record an opt-out
   -- while an older version still contains sync_cloud=true.
   IF NOT pace_private.has_current_cloud_sync_consent(v_user_id) THEN
