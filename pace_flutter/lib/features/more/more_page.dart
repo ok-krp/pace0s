@@ -447,6 +447,11 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
     await widget.sync.syncNow();
   }
 
+  bool _isCurrentWallpaperAccount(String? userId) =>
+      mounted &&
+      widget.auth.currentUser?.id == userId &&
+      widget.localStore.currentAccountId == userId;
+
   Future<String> _persistWallpaperLocally(File file, String extension) async {
     final supportDirectory = await getApplicationSupportDirectory();
     final wallpaperDirectory = Directory(
@@ -463,8 +468,10 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
   Future<void> _migrateLocalWallpaperToCloud() async {
     final client = widget.auth.client;
     final userId = widget.auth.currentUser?.id;
-    if (!_syncCloudConsent || client == null || userId == null ||
-        widget.localStore.currentAccountId != userId) {
+    if (!_syncCloudConsent ||
+        client == null ||
+        userId == null ||
+        !_isCurrentWallpaperAccount(userId)) {
       return;
     }
     final choice = widget.localStore.read('pace.wallpaper');
@@ -474,7 +481,11 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
     }
     final localPath = choice['localPath'] as String;
     final file = File(localPath);
-    if (!await file.exists()) return;
+    if (!await file.exists() ||
+        !_isCurrentWallpaperAccount(userId) ||
+        !_syncCloudConsent) {
+      return;
+    }
     final extension = p.extension(localPath).toLowerCase();
     final safeExtension = const {'.jpg', '.jpeg', '.png', '.webp'}.contains(extension)
         ? (extension == '.jpeg' ? '.jpg' : extension)
@@ -484,6 +495,9 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
       objectPath,
       file,
     );
+    // The local namespace may have changed while Storage was uploading.
+    // Never attach account A's object path to account B's LocalStore snapshot.
+    if (!_isCurrentWallpaperAccount(userId) || !_syncCloudConsent) return;
     await widget.localStore.write('pace.wallpaper', {
       'kind': 'custom',
       'storagePath': objectPath,
@@ -505,6 +519,8 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
   }
 
   Future<void> _chooseWallpaper() async {
+    final userId = widget.auth.currentUser?.id;
+    if (!_isCurrentWallpaperAccount(userId)) return;
     final picker = ImagePicker();
     final picked = await picker.pickImage(
       source: ImageSource.gallery,
@@ -512,10 +528,11 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
       maxHeight: 2560,
       imageQuality: 90,
     );
-    if (picked == null || !mounted) return;
+    if (picked == null || !_isCurrentWallpaperAccount(userId)) return;
     try {
       final file = File(picked.path);
       if (!await file.exists()) throw StateError("Fichier image introuvable.");
+      if (!_isCurrentWallpaperAccount(userId)) return;
       if (await file.length() > 20 * 1024 * 1024) {
         throw StateError("Image trop lourde (maximum 20 Mo).");
       }
@@ -524,13 +541,13 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
         throw StateError("Formats acceptés : JPG, PNG ou WebP.");
       }
       final client = widget.auth.client;
-      final userId = widget.auth.currentUser?.id;
-      if (_syncCloudConsent && client != null && userId != null &&
-          widget.localStore.currentAccountId == userId) {
+      if (!_isCurrentWallpaperAccount(userId)) return;
+      if (_syncCloudConsent && client != null && userId != null) {
         final safeExtension = extension == '.jpeg' ? '.jpg' : extension;
         final objectPath = '$userId/${DateTime.now().microsecondsSinceEpoch}_${Random.secure().nextInt(1 << 32)}$safeExtension';
         try {
           await client.storage.from('pace-wallpapers').upload(objectPath, file);
+          if (!_isCurrentWallpaperAccount(userId) || !_syncCloudConsent) return;
           await widget.localStore.write('pace.wallpaper', {
             'kind': 'custom',
             'storagePath': objectPath,
@@ -542,7 +559,9 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
             );
           }
         } catch (_) {
+          if (!_isCurrentWallpaperAccount(userId)) return;
           final localPath = await _persistWallpaperLocally(file, extension);
+          if (!_isCurrentWallpaperAccount(userId)) return;
           await widget.localStore.write('pace.wallpaper', {
             'kind': 'custom',
             'localPath': localPath,
@@ -556,6 +575,7 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
         }
       } else {
         final localPath = await _persistWallpaperLocally(file, extension);
+        if (!_isCurrentWallpaperAccount(userId)) return;
         await widget.localStore.write('pace.wallpaper', {
           'kind': 'custom',
           'localPath': localPath,

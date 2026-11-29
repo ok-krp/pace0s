@@ -594,6 +594,30 @@ assert.ok(
 
 assert.match(flutterSettings, /ImagePicker\(\)[\s\S]*ImageSource\.gallery[\s\S]*pace-wallpapers[\s\S]*storagePath/,
   "Flutter settings must support choosing a custom wallpaper and uploading it to private Storage when consent is enabled");
+assert.match(
+  flutterSettings,
+  /bool _isCurrentWallpaperAccount\(String\? userId\)[\s\S]*mounted[\s\S]*currentUser\?\.id == userId[\s\S]*currentAccountId == userId/,
+  "Native wallpaper writes must be scoped to the same authenticated and active local account",
+);
+const wallpaperMigrationStart = flutterSettings.indexOf("Future<void> _migrateLocalWallpaperToCloud()");
+const wallpaperMigrationEnd = flutterSettings.indexOf("String _wallpaperSubtitle()", wallpaperMigrationStart);
+const wallpaperMigration = flutterSettings.slice(wallpaperMigrationStart, wallpaperMigrationEnd);
+assert.match(
+  wallpaperMigration,
+  /upload\([\s\S]*if \(!_isCurrentWallpaperAccount\(userId\) \|\| !_syncCloudConsent\) return;[\s\S]*localStore\.write\('pace\.wallpaper'/,
+  "Local-to-cloud wallpaper migration must revalidate account ownership after the Storage request and before saving its path",
+);
+const wallpaperChooseStart = flutterSettings.indexOf("Future<void> _chooseWallpaper()");
+const wallpaperChooseEnd = flutterSettings.indexOf("@override", wallpaperChooseStart);
+const wallpaperChoose = flutterSettings.slice(wallpaperChooseStart, wallpaperChooseEnd);
+assert.ok(
+  wallpaperChooseStart >= 0 &&
+    wallpaperChooseEnd > wallpaperChooseStart &&
+    wallpaperChoose.includes("if (picked == null || !_isCurrentWallpaperAccount(userId)) return;") &&
+    wallpaperChoose.includes("if (!_isCurrentWallpaperAccount(userId) || !_syncCloudConsent) return;") &&
+    (wallpaperChoose.match(/if \(!_isCurrentWallpaperAccount\(userId\)\) return;/g) ?? []).length >= 2,
+  "Wallpaper picker uploads and local fallbacks must not write into a different account after an asynchronous operation",
+);
 assert.ok(
   flutterSettings.includes("Image locale. Active la synchronisation pour la partager.") &&
     flutterSettings.includes("choice['localPath'] is String"),
