@@ -1349,4 +1349,25 @@ assert.match(
   "The consent lookup used by the AFTER trigger must use a fresh statement snapshot and observe the newly inserted or updated consent row",
 );
 
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE POLICY pace_users_receive_own_sync_broadcasts[\s\S]*ORDER BY updated_at DESC, created_at DESC, id DESC[\s\S]*opts -> 'sync_cloud' = 'true'::jsonb/,
+  "Same-account Realtime authorization must use the same deterministic latest-consent ordering",
+);
+const consentReconcileStart = engine.indexOf("const reconcileConsentFromServer = async () =>");
+const consentReconcileEnd = engine.indexOf("const offLocal =", consentReconcileStart);
+assert.ok(consentReconcileStart >= 0 && consentReconcileEnd > consentReconcileStart,
+  "Web server-consent reconciliation must remain identifiable");
+assert.match(
+  engine.slice(consentReconcileStart, consentReconcileEnd),
+  /\.order\("updated_at", \{ ascending: false \}\)\s*\.order\("created_at", \{ ascending: false \}\)\s*\.order\("id", \{ ascending: false \}\)/,
+  "Web consent hydration must use the same deterministic ordering as SQL authorization",
+);
+const flutterCompliance = read("pace_flutter/lib/core/compliance/compliance_service.dart");
+assert.equal(
+  (flutterCompliance.match(/\.order\('updated_at', ascending: false\)\s*\.order\('created_at', ascending: false\)\s*\.order\('id', ascending: false\)/g) ?? []).length,
+  2,
+  "Flutter consent reads and updates must use the same deterministic latest-row ordering",
+);
+
 console.log("cloud-sync-contract-test: PASS");
