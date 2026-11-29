@@ -1251,7 +1251,7 @@ const latestAppearanceConsentMigration = read(
 );
 assert.match(
   latestAppearanceConsentMigration,
-  /CREATE OR REPLACE FUNCTION pace_private\.has_current_cloud_sync_consent\\(p_user_id uuid\\)[\s\\S]*ORDER BY lc\.updated_at DESC, lc\.created_at DESC, lc\.id DESC[\s\\S]*LIMIT 1/,
+  /CREATE OR REPLACE FUNCTION pace_private\.has_current_cloud_sync_consent\(p_user_id uuid\)[\s\S]*ORDER BY lc\.updated_at DESC, lc\.created_at DESC, lc\.id DESC[\s\S]*LIMIT 1/,
   "Appearance sharing must derive consent from exactly the latest legal_consent row, not any historical opt-in",
 );
 for (const functionName of [
@@ -1264,23 +1264,23 @@ for (const functionName of [
   const start = latestAppearanceConsentMigration.indexOf(
     "CREATE OR REPLACE FUNCTION " + functionName,
   );
-  assert.ok(start >= 0, `Latest-consent migration must replace ${functionName}`);
+  assert.ok(start >= 0, "Latest-consent migration must replace an appearance function");
   const end = latestAppearanceConsentMigration.indexOf("$function$;", start);
-  assert.ok(end > start, `Latest-consent function ${functionName} must be complete`);
+  assert.ok(end > start, "Latest-consent appearance function must be complete");
   assert.match(
     latestAppearanceConsentMigration.slice(start, end),
     /pace_private\.has_current_cloud_sync_consent/,
-    `${functionName} must reject historical consent when the latest consent is false`,
+    "Appearance functions must reject historical consent when the latest consent is false",
   );
 }
 assert.match(
   latestAppearanceConsentMigration,
-  /CREATE TRIGGER pace_broadcast_shared_appearance_consent_revocation[\s\\S]*AFTER INSERT OR UPDATE OF opts ON public\.legal_consent/,
+  /CREATE TRIGGER pace_broadcast_shared_appearance_consent_revocation[\s\S]*AFTER INSERT OR UPDATE OF opts ON public\.legal_consent/,
   "A newly inserted policy-version opt-out must revoke active shares as well as an in-place update",
 );
 assert.match(
   latestAppearanceConsentMigration,
-  /CREATE POLICY pace_users_receive_shared_appearance_events[\s\\S]*ORDER BY updated_at DESC, created_at DESC, id DESC[\s\\S]*opts -> 'sync_cloud' = 'true'::jsonb/,
+  /CREATE POLICY pace_users_receive_shared_appearance_events[\s\S]*ORDER BY updated_at DESC, created_at DESC, id DESC[\s\S]*opts -> 'sync_cloud' = 'true'::jsonb/,
   "Cross-account Realtime subscriptions must also require the latest persisted consent",
 );
 const consentRows = [
