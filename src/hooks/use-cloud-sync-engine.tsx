@@ -787,17 +787,53 @@ export function useCloudSyncEngineInternal() {
       }
     };
 
-    // Low-payload private Broadcast is the primary remote-change signal.
-    // The database trigger publishes only the changed key and server timestamp;
-    // clients then pull the authoritative JSONB value through the existing
-    // account-scoped, device-local-filtered PostgREST query.
+    // Private low-payload Broadcast is the primary remote-change signal.
+    // The trigger sends only the key and server timestamp; the JSONB value is
+    // pulled through the account-scoped query with device-local filters applied.
+    // The channel is not subscribed at all while functional cloud-sync consent
+    // is disabled, and is torn down immediately when consent is withdrawn.
     let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
-    if (session?.access_token) {
-      // Private Broadcast authorization uses the current Supabase user JWT.
+    let realtimeGeneration = 0;
+    let realtimeConnecting = false;
+
+    const stopRealtime = () => {
+      realtimeGeneration++;
+      realtimeConnecting = false;
+      const previous = realtimeChannel;
+      realtimeChannel = null;
+      if (previous) void supabase.removeChannel(previous);
+    };
+
+    const startRealtime = () => {
+      if (
+        cancelled ||
+        !session?.access_token ||
+        !allowed() ||
+        !navigator.onLine ||
+        realtimeChannel ||
+        realtimeConnecting
+      ) {
+        return;
+      }
+
+      const generation = ++realtimeGeneration;
+      realtimeConnecting = true;
       void supabase.realtime.setAuth(session.access_token).then(() => {
-        if (cancelled) return;
+        if (generation !== realtimeGeneration) return;
+        realtimeConnecting = false;
+        if (
+          cancelled ||
+          !allowed() ||
+          !navigator.onLine ||
+          realtimeChannel
+        ) {
+          return;
+        }
+
         const topic = `pace-user-state:${user.id}`;
-        realtimeChannel = createPrivateRealtimeChannel(topic)
+        const channel = createPrivateRealtimeChannel(topic);
+        realtimeChannel = channel;
+        channel
           .on("broadcast", { event: "user_state_changed" }, (message) => {
             if (cancelled || !allowed() || !navigator.onLine) return;
             const payload = message.payload as { key?: unknown } | undefined;
@@ -805,25 +841,43 @@ export function useCloudSyncEngineInternal() {
             void syncNow();
           })
           .subscribe((state, error) => {
-            if (state === "SUBSCRIBED" && !cancelled) {
+            if (
+              cancelled ||
+              generation !== realtimeGeneration ||
+              realtimeChannel !== channel
+            ) {
+              return;
+            }
+            if (state === "SUBSCRIBED") {
               console.info("[Pace sync] private user_state Broadcast subscribed", { topic });
               void syncNow();
               return;
             }
             if (state === "CHANNEL_ERROR" || state === "TIMED_OUT" || state === "CLOSED") {
-              console.error("[Pace sync] private Broadcast channel unavailable", { topic, state, message: error instanceof Error ? error.message : undefined });
+              console.error("[Pace sync] private Broadcast channel unavailable", {
+                topic,
+                state,
+                message: error instanceof Error ? error.message : undefined,
+              });
+              realtimeChannel = null;
+              void supabase.removeChannel(channel);
               if (!cancelled) setStatus("error");
+              // The filtered 60-second pull remains the recovery path. Online,
+              // visibility and periodic events will retry the private channel.
             }
           });
       }).catch((error) => {
+        if (generation !== realtimeGeneration) return;
+        realtimeConnecting = false;
         console.error("[Pace sync] failed to authorize private Realtime channel", {
           message: error instanceof Error ? error.message : "unknown error",
         });
         if (!cancelled) setStatus("error");
-        // The filtered 60-second pull remains the recovery path if private
-        // Realtime authorization cannot be established.
+        // The filtered 60-second pull remains the recovery path.
       });
-    }
+    };
+
+    startRealtime();
 
     const offLocal = onLocalWrite((key, value, updatedAt, mutationId) => {
       if (!isSyncableRecord(key, value, user.id) || !updatedAt) return;
@@ -836,29 +890,42 @@ export function useCloudSyncEngineInternal() {
     });
 
     const onOnline = () => {
+      startRealtime();
       void syncNow();
     };
     const onOffline = () => {
+      stopRealtime();
       setStatus("offline");
     };
 
-    // Generic user_state Realtime is intentionally disabled: its documented
-    // filter operators cannot exclude arbitrary device-local key prefixes
-    // before payload delivery. The incremental PostgREST pull applies exact
-    // and regex exclusions server-side. Local writes push immediately; remote
-    // writes reconcile every 60s or when the tab returns online/visible.
+    // postgres_changes remains disabled because its filters cannot exclude
+    // device-local prefixes before payload delivery. The private Broadcast
+    // above sends only key/timestamp metadata; this filtered pull is the
+    // bounded recovery path when Broadcast is unavailable or missed.
     const reconcileTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && allowed()) void syncNow();
+      if (document.visibilityState === "visible" && allowed()) {
+        startRealtime();
+        void syncNow();
+      }
     }, 60_000);
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") void syncNow();
+      if (document.visibilityState === "visible") {
+        startRealtime();
+        void syncNow();
+      }
     };
     const onPageShow = () => {
+      startRealtime();
       void syncNow();
     };
     const onLegalChanged = () => {
-      if (allowed()) void syncNow();
-      else setStatus("idle");
+      if (allowed()) {
+        startRealtime();
+        void syncNow();
+      } else {
+        stopRealtime();
+        setStatus("idle");
+      }
     };
     const onConflictResolved = () => { void syncNow(); };
     window.addEventListener("online", onOnline);
@@ -870,8 +937,9 @@ export function useCloudSyncEngineInternal() {
     pruneEquivalentConflicts();
     void syncNow();
     return () => {
-      cancelled = true; offLocal();
-      if (realtimeChannel) void supabase.removeChannel(realtimeChannel);
+      cancelled = true;
+      offLocal();
+      stopRealtime();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.clearInterval(reconcileTimer);

@@ -245,6 +245,27 @@ assert.ok(
     userStateBroadcastHardeningMigration.includes("realtime.topic() = 'pace-user-state:'"),
   "Realtime authorization must only allow Broadcast reads on the authenticated user's own topic",
 );
+const userStateAppearanceBroadcastMigration = read("supabase/migrations/20261129180000_broadcast_same_account_appearance_preferences.sql");
+assert.match(
+  userStateAppearanceBroadcastMigration,
+  /CREATE OR REPLACE FUNCTION pace_private\.broadcast_user_state_sync_event\(\)[\s\S]*realtime\.send\([\s\S]*'pace-user-state:'/,
+  "Same-account appearance changes must emit private low-payload notifications",
+);
+assert.doesNotMatch(
+  userStateAppearanceBroadcastMigration,
+  /'pace\.dark'|'pace\.visual-theme'|'pace\.wallpaper'|'pace\.domain\.dark'|'pace\.domain\.visual-theme'|'pace\.domain\.wallpaper'/,
+  "Same-account theme, dark mode and wallpaper keys must not be excluded from private Broadcast",
+);
+assert.match(
+  engine,
+  /const startRealtime = \(\) => \{[\s\S]*session\?\.access_token[\s\S]*allowed\(\)[\s\S]*createPrivateRealtimeChannel\(topic\)/,
+  "Private user_state Broadcast must only start when cloud-sync consent is active",
+);
+assert.match(
+  engine,
+  /const onLegalChanged = \(\) => \{[\s\S]*startRealtime\(\)[\s\S]*syncNow\(\)[\s\S]*stopRealtime\(\)/,
+  "Consent changes must start or immediately stop the private sync channel",
+);
 const appearanceSyncMigration = read("supabase/migrations/20261127143227_sync_visual_preferences_and_wallpaper_storage.sql");
 const appearanceSharingMigration = read("supabase/migrations/20261127191454_secure_cross_account_appearance_sharing.sql");
 const appearanceConsentRevocationMigration = read("supabase/migrations/20261127193932_revoke_appearance_shares_on_consent_withdrawal.sql");
