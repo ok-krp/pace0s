@@ -21,6 +21,7 @@ class AppearanceSharingService extends ChangeNotifier {
   RealtimeChannel? _channel;
   Timer? _reconcileTimer;
   Map<String, dynamic>? _appearance;
+  bool _hasResolvedAppearance = false;
   bool _disposed = false;
 
   String? get activeUserId => _userId;
@@ -29,6 +30,10 @@ class AppearanceSharingService extends ChangeNotifier {
       : Map<String, dynamic>.unmodifiable(_appearance!);
 
   bool get isFollowing => _appearance != null;
+
+  /// True only after the current account's consent and shared appearance have
+  /// been confirmed by the server (or cloud sync is known to be unavailable).
+  bool get hasResolvedAppearance => _hasResolvedAppearance;
 
   String? get sharedOwnerUserId {
     final owner = _appearance?['ownerUserId'];
@@ -123,18 +128,22 @@ class AppearanceSharingService extends ChangeNotifier {
 
     final generation = ++_generation;
     _userId = userId;
-    if (!sameUser) _appearance = null;
+    if (!sameUser) {
+      _appearance = null;
+      _hasResolvedAppearance = userId == null;
+    }
     await _removeChannel();
     _notifyIfCurrent(generation);
 
     final value = client;
-    if (value == null ||
-        userId == null ||
-        value.auth.currentUser?.id != userId) {
+    if (value == null || userId == null) {
+      _hasResolvedAppearance = true;
       _reconcileTimer?.cancel();
       _reconcileTimer = null;
+      _notifyIfCurrent(generation);
       return;
     }
+    if (value.auth.currentUser?.id != userId) return;
 
     try {
       final consent = await PaceComplianceService(value).hasConsent('sync_cloud');
@@ -144,6 +153,7 @@ class AppearanceSharingService extends ChangeNotifier {
         _reconcileTimer = null;
         if (!consent && !_disposed && generation == _generation && _userId == userId) {
           _appearance = null;
+          _hasResolvedAppearance = true;
           await _removeChannel();
           _notifyIfCurrent(generation);
         }
@@ -229,6 +239,7 @@ class AppearanceSharingService extends ChangeNotifier {
       }
       if (!consent) {
         _appearance = null;
+        _hasResolvedAppearance = true;
         _reconcileTimer?.cancel();
         _reconcileTimer = null;
         await _removeChannel();
@@ -251,6 +262,7 @@ class AppearanceSharingService extends ChangeNotifier {
       } else {
         _appearance = null;
       }
+      _hasResolvedAppearance = true;
       _notifyIfCurrent(generation);
     } catch (error) {
       // Preserve the last confirmed appearance during transient outages.

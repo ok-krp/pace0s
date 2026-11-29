@@ -566,6 +566,7 @@ const flutterLocalStore = read("pace_flutter/lib/core/storage/local_store.dart")
 const flutterLocalStoreTest = read("pace_flutter/test/local_store_account_scope_test.dart");
 const flutterTest = read("pace_flutter/test/cloud_sync_contract_test.dart");
 const flutterTheme = read("pace_flutter/lib/ui/pace_theme.dart");
+const flutterAppearance = read("pace_flutter/lib/core/appearance/appearance_sharing_service.dart");
 assert.match(flutterSync, /static bool isSyncableValue\([\s\S]*required String userId[\s\S]*isLocalOnlyWallpaperValue[\s\S]*storagePath\.startsWith\('\$userId\/'\)/,
   "Flutter may synchronize only portable wallpaper Storage paths owned by the active account");
 assert.ok(flutterSync.includes("SyncService.isSyncableValue(key, localStore.read(key), userId: userId)") &&
@@ -641,6 +642,12 @@ assert.ok(
   flutterTheme.includes("purgeInactiveWallpaperCaches") &&
     flutterTheme.includes("isWallpaperCachePathAllowed"),
   "Flutter must purge cached shared wallpapers from inactive/revoked owners while retaining the local account and current shared owner",
+);
+assert.ok(
+  flutterAppearance.includes("bool get hasResolvedAppearance") &&
+    flutterAppearance.includes("_hasResolvedAppearance = true") &&
+    flutterApp.includes("if (_appearanceSharing.hasResolvedAppearance)"),
+  "Native cache cleanup must wait until the current account's consent and shared appearance have been resolved",
 );
 assert.ok(
   flutterApp.includes("_hasReconciledWallpaperCache") &&

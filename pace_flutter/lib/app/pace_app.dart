@@ -84,24 +84,26 @@ class _PaceAppState extends State<PaceApp> {
     final nextAccountId = widget.auth.currentUser?.id;
     final previousAccountId = _lastWallpaperAccountId;
 
-    if (!_hasReconciledWallpaperCache ||
-        previousAccountId != nextAccountId ||
-        previousOwnerId != nextOwnerId) {
-      unawaited(PaceWallpaperBackground.purgeInactiveWallpaperCaches(
-        accountUserId: nextAccountId,
-        sharedOwnerId: nextOwnerId,
-      ));
-      _hasReconciledWallpaperCache = true;
-    } else if (
-      previousWallpaperPath != null &&
-      previousWallpaperPath != nextWallpaperPath
-    ) {
-      unawaited(PaceWallpaperBackground.purgeSharedWallpaperPath(previousWallpaperPath));
-    }
+    if (_appearanceSharing.hasResolvedAppearance) {
+      if (!_hasReconciledWallpaperCache ||
+          previousAccountId != nextAccountId ||
+          previousOwnerId != nextOwnerId) {
+        unawaited(PaceWallpaperBackground.purgeInactiveWallpaperCaches(
+          accountUserId: nextAccountId,
+          sharedOwnerId: nextOwnerId,
+        ));
+        _hasReconciledWallpaperCache = true;
+      } else if (
+        previousWallpaperPath != null &&
+        previousWallpaperPath != nextWallpaperPath
+      ) {
+        unawaited(PaceWallpaperBackground.purgeSharedWallpaperPath(previousWallpaperPath));
+      }
 
-    _lastSharedWallpaperOwnerId = nextOwnerId;
-    _lastSharedWallpaperPath = nextWallpaperPath;
-    _lastWallpaperAccountId = nextAccountId;
+      _lastSharedWallpaperOwnerId = nextOwnerId;
+      _lastSharedWallpaperPath = nextWallpaperPath;
+      _lastWallpaperAccountId = nextAccountId;
+    }
     setState(_readAppearance);
   }
 
