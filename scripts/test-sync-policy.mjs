@@ -12,8 +12,8 @@ const migrations = await readFile("supabase/migrations/20260902092340_fix_event_
 
 assert.match(
   engine,
-  /const reconcileTimer = window\.setInterval\([\s\S]*document\.visibilityState === "visible" && allowed\(\)[\s\S]*void syncNow\(\)[\s\S]*60_000/,
-  "user_state remote changes must reconcile through a foreground-only 60-second filtered pull",
+  /const reconcileTimer = window\.setInterval\(\(\) => \{[\s\S]*document\.visibilityState === "visible"[\s\S]*reconcileConsentFromServer\(\)[\s\S]*60_000/,
+  "user_state remote changes and server-side consent must reconcile through a foreground-only 60-second cycle",
 );
 assert.equal(engine.includes("location.reload"), false, "sync engine must not reload the app");
 assert.match(engine, /onLocalWrite\(/, "local writes must be observed through an explicit mutation event");
