@@ -466,3 +466,27 @@ USING (
 
 -- Function execute grants are intentionally unchanged for the existing public
 -- RPCs; only the internal consent helper and trigger functions stay private.
+
+-- Keep same-account sync authorization on the identical deterministic latest-row
+-- ordering used by the server consent helper and both native/web clients.
+DROP POLICY IF EXISTS pace_users_receive_own_sync_broadcasts
+  ON realtime.messages;
+CREATE POLICY pace_users_receive_own_sync_broadcasts
+ON realtime.messages
+FOR SELECT
+TO authenticated
+USING (
+  realtime.messages.extension = 'broadcast'
+  AND realtime.topic() = 'pace-user-state:' || (SELECT auth.uid())::text
+  AND EXISTS (
+    SELECT 1
+    FROM (
+      SELECT opts
+      FROM public.legal_consent
+      WHERE user_id = (SELECT auth.uid())
+      ORDER BY updated_at DESC, created_at DESC, id DESC
+      LIMIT 1
+    ) AS current_consent
+    WHERE current_consent.opts -> 'sync_cloud' = 'true'::jsonb
+  )
+);
