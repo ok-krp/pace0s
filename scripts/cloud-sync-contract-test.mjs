@@ -52,6 +52,7 @@ assert.match(syncRpcTrimMigration, /NOTIFY pgrst, 'reload schema'/,
 const engine = read("src/hooks/use-cloud-sync-engine.tsx");
 const legalConsentSource = read("src/lib/legal.ts");
 const storage = read("src/lib/storage.ts");
+const domainStore = read("src/lib/domain-store.ts");
 const visualThemeToggle = read("src/components/VisualThemeToggle.tsx");
 const appearanceSettingsSource = read("src/routes/settings.tsx");
 assert.ok(storage.includes('function normalizeDarkPreference(value: unknown)'), "Dark-mode storage must normalize legacy raw and JSON values");
