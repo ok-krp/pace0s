@@ -421,8 +421,11 @@ assert.match(flutterThemeAppearance, /class PaceWallpaperBackground[\s\S]*static
   "Flutter wallpaper background must define one coherent cache-purge method before its storage loader");
 assert.match(flutterThemeAppearance, /purgeSharedWallpaperCache[\s\S]*directory\.list\(followLinks: false\)[\s\S]*entity\.delete\(\)/,
   "Flutter must remove owner-scoped cached wallpaper files when a share is revoked or replaced");
-assert.match(flutterAppAppearance, /purgeSharedWallpaperCache\(previousOwnerId\)/,
-  "Flutter account appearance changes must purge cached files for the previous shared owner");
+assert.match(
+  flutterAppAppearance,
+  /if \(_appearanceSharing\.hasResolvedAppearance\)[\s\S]*purgeInactiveWallpaperCaches\([\s\S]*sharedOwnerId: nextOwnerId/,
+  "Flutter account appearance changes must purge stale owner caches only after the current shared appearance has been confirmed",
+);
 
 const visualThemeCss = read("src/visual-theme.css");
 assert.ok(!visualThemeCss.includes("Pace Glass — legacy implementation kept as annotation."),
