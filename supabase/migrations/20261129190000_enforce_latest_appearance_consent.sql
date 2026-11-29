@@ -371,6 +371,26 @@ $function$;
 REVOKE ALL ON FUNCTION pace_private.broadcast_shared_appearance_consent_revocation()
   FROM PUBLIC, anon, authenticated;
 
+-- Permanently retire any pre-existing share or invite whose latest consent
+-- is already disabled. Re-enabling consent must not revive these relationships.
+UPDATE pace_private.appearance_share_invites AS i
+SET consumed_at = pg_catalog.now()
+WHERE i.consumed_at IS NULL
+  AND NOT pace_private.has_current_cloud_sync_consent(i.owner_user_id);
+
+UPDATE pace_private.appearance_shares AS s
+SET revoked_at = pg_catalog.now(),
+    revoked_by = CASE
+      WHEN NOT pace_private.has_current_cloud_sync_consent(s.owner_user_id)
+        THEN s.owner_user_id
+      ELSE s.recipient_user_id
+    END
+WHERE s.revoked_at IS NULL
+  AND (
+    NOT pace_private.has_current_cloud_sync_consent(s.owner_user_id)
+    OR NOT pace_private.has_current_cloud_sync_consent(s.recipient_user_id)
+  );
+
 DROP TRIGGER IF EXISTS pace_broadcast_shared_appearance_consent_revocation
   ON public.legal_consent;
 CREATE TRIGGER pace_broadcast_shared_appearance_consent_revocation
