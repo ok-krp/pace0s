@@ -1245,4 +1245,54 @@ assert.match(
   "The appearance bootstrap marker must not be completed while a seeded preference remains queued",
 );
 
+
+const latestAppearanceConsentMigration = read(
+  "supabase/migrations/20261129190000_enforce_latest_appearance_consent.sql",
+);
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE OR REPLACE FUNCTION pace_private\\.has_current_cloud_sync_consent\\(p_user_id uuid\\)[\\s\\S]*ORDER BY lc\\.updated_at DESC, lc\\.created_at DESC, lc\\.id DESC[\\s\\S]*LIMIT 1/,
+  "Appearance sharing must derive consent from exactly the latest legal_consent row, not any historical opt-in",
+);
+for (const functionName of [
+  "public.create_appearance_share_invite()",
+  "public.accept_appearance_share_invite(p_token text)",
+  "public.get_shared_appearance()",
+  "public.pace_can_read_shared_wallpaper(",
+  "pace_private.broadcast_shared_appearance_event()",
+]) {
+  const start = latestAppearanceConsentMigration.indexOf(
+    "CREATE OR REPLACE FUNCTION " + functionName,
+  );
+  assert.ok(start >= 0, `Latest-consent migration must replace ${functionName}`);
+  const end = latestAppearanceConsentMigration.indexOf("$function$;", start);
+  assert.ok(end > start, `Latest-consent function ${functionName} must be complete`);
+  assert.match(
+    latestAppearanceConsentMigration.slice(start, end),
+    /pace_private\\.has_current_cloud_sync_consent/,
+    `${functionName} must reject historical consent when the latest consent is false`,
+  );
+}
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE TRIGGER pace_broadcast_shared_appearance_consent_revocation[\\s\\S]*AFTER INSERT OR UPDATE OF opts ON public\\.legal_consent/,
+  "A newly inserted policy-version opt-out must revoke active shares as well as an in-place update",
+);
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE POLICY pace_users_receive_shared_appearance_events[\\s\\S]*ORDER BY updated_at DESC, created_at DESC, id DESC[\\s\\S]*opts -> 'sync_cloud' = 'true'::jsonb/,
+  "Cross-account Realtime subscriptions must also require the latest persisted consent",
+);
+const consentRows = [
+  { updated_at: "2026-11-01T10:00:00.000Z", created_at: "2026-11-01T10:00:00.000Z", id: "a", sync_cloud: true },
+  { updated_at: "2026-11-29T10:00:00.000Z", created_at: "2026-11-29T10:00:00.000Z", id: "b", sync_cloud: false },
+];
+const latestConsent = [...consentRows].sort((a, b) =>
+  b.updated_at.localeCompare(a.updated_at) ||
+  b.created_at.localeCompare(a.created_at) ||
+  b.id.localeCompare(a.id),
+)[0];
+assert.equal(latestConsent.sync_cloud, false,
+  "A newer opt-out must take precedence over a historical opt-in");
+
 console.log("cloud-sync-contract-test: PASS");
