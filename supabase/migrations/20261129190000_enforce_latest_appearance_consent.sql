@@ -105,6 +105,28 @@ BEGIN
     RAISE EXCEPTION 'share_owner_cloud_sync_consent_missing' USING ERRCODE = '42501';
   END IF;
 
+  -- Serialize acceptances per owner and enforce the recipient cap at the
+  -- transaction that actually creates the relationship, not only at invite creation.
+  PERFORM 1
+  FROM auth.users AS u
+  WHERE u.id = v_invite.owner_user_id
+  FOR UPDATE;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pace_private.appearance_shares AS s
+    WHERE s.owner_user_id = v_invite.owner_user_id
+      AND s.recipient_user_id = v_recipient_id
+      AND s.revoked_at IS NULL
+  ) AND (
+    SELECT count(*)
+    FROM pace_private.appearance_shares AS s
+    WHERE s.owner_user_id = v_invite.owner_user_id
+      AND s.revoked_at IS NULL
+  ) >= 10 THEN
+    RAISE EXCEPTION 'appearance_share_limit_reached' USING ERRCODE = '54000';
+  END IF;
+
   BEGIN
     INSERT INTO pace_private.appearance_shares (
       owner_user_id, recipient_user_id, revoked_at, revoked_by
