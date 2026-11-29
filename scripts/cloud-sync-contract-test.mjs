@@ -1306,4 +1306,10 @@ assert.match(
   "Existing unused invitations for already-withdrawn accounts must be invalidated during migration",
 );
 
+assert.match(
+  latestAppearanceConsentMigration,
+  /PERFORM 1[\s\S]*FROM auth\.users AS u[\s\S]*FOR UPDATE[\s\S]*appearance_share_limit_reached/,
+  "Concurrent invite acceptances must serialize on the owner and enforce the ten-recipient cap at acceptance time",
+);
+
 console.log("cloud-sync-contract-test: PASS");
