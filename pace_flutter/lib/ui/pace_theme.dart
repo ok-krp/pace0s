@@ -100,7 +100,9 @@ class PaceWallpaperBackground extends StatelessWidget {
   static bool isWallpaperCachePathAllowed(
     String path, {
     required String? accountUserId,
+    required String? accountWallpaperPath,
     required String? sharedOwnerId,
+    required String? sharedWallpaperPath,
   }) {
     final parts = path.split('/');
     if (parts.length != 2) return false;
@@ -118,7 +120,11 @@ class PaceWallpaperBackground extends StatelessWidget {
     ).hasMatch(filename)) {
       return false;
     }
-    return ownerId == accountUserId || ownerId == sharedOwnerId;
+    final isCurrentAccountWallpaper =
+        ownerId == accountUserId && path == accountWallpaperPath;
+    final isCurrentSharedWallpaper =
+        ownerId == sharedOwnerId && path == sharedWallpaperPath;
+    return isCurrentAccountWallpaper || isCurrentSharedWallpaper;
   }
 
   /// Purges cached Storage wallpapers belonging to inactive accounts. Keep
@@ -126,14 +132,18 @@ class PaceWallpaperBackground extends StatelessWidget {
   /// owner; old shared images are removed even after a cold app restart.
   static Future<void> purgeInactiveWallpaperCaches({
     required String? accountUserId,
+    required String? accountWallpaperPath,
     required String? sharedOwnerId,
+    required String? sharedWallpaperPath,
   }) async {
     final pending = <Future<Uint8List>>[];
     for (final path in _downloads.keys.toList()) {
       if (isWallpaperCachePathAllowed(
         path,
         accountUserId: accountUserId,
+        accountWallpaperPath: accountWallpaperPath,
         sharedOwnerId: sharedOwnerId,
+        sharedWallpaperPath: sharedWallpaperPath,
       )) {
         continue;
       }
@@ -169,7 +179,9 @@ class PaceWallpaperBackground extends StatelessWidget {
         if (isWallpaperCachePathAllowed(
           decodedPath,
           accountUserId: accountUserId,
+          accountWallpaperPath: accountWallpaperPath,
           sharedOwnerId: sharedOwnerId,
+          sharedWallpaperPath: sharedWallpaperPath,
         )) {
           continue;
         }

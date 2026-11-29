@@ -126,6 +126,16 @@ const DEFAULT: WallpaperChoice = { id: "graphite" };
 const wallpaperObjectUrls = new Map<string, Promise<string>>();
 const legacyWallpaperMigrations = new Map<string, Promise<string>>();
 let wallpaperRenderVersion = 0;
+let wallpaperCachePurgeRevision = 0;
+
+function isValidWallpaperStoragePath(path: string): boolean {
+  const slash = path.indexOf("/");
+  if (slash <= 0 || path.indexOf("/", slash + 1) !== -1) return false;
+  const ownerId = path.slice(0, slash);
+  const filename = path.slice(slash + 1);
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ownerId) &&
+    /^[A-Za-z0-9._-]+\.(jpg|png|webp)$/i.test(filename);
+}
 
 function releaseWallpaperObjectUrl(path: string | undefined) {
   if (!path) return;
@@ -224,9 +234,86 @@ export async function purgeWallpaperCacheForPath(path: string): Promise<void> {
     console.warn("[wallpaper] superseded cache purge failed", error);
   }
 }
+/**
+ * Reconcile the persistent browser cache after the server confirms the current
+ * account appearance. Keep only the account's selected wallpaper and the
+ * exact wallpaper selected by the currently followed account.
+ */
+export async function purgeInactiveWallpaperCaches(
+  accountUserId: string | null,
+  accountWallpaperPath: string | null,
+  sharedOwnerId: string | null,
+  sharedWallpaperPath: string | null,
+): Promise<void> {
+  const revision = ++wallpaperCachePurgeRevision;
+  const allowedPaths = new Set<string>();
+  if (
+    accountUserId &&
+    accountWallpaperPath &&
+    isValidWallpaperStoragePath(accountWallpaperPath) &&
+    accountWallpaperPath.startsWith(accountUserId + "/")
+  ) {
+    allowedPaths.add(accountWallpaperPath);
+  }
+  if (
+    sharedOwnerId &&
+    sharedWallpaperPath &&
+    isValidWallpaperStoragePath(sharedWallpaperPath) &&
+    sharedWallpaperPath.startsWith(sharedOwnerId + "/")
+  ) {
+    allowedPaths.add(sharedWallpaperPath);
+  }
+
+  const pending: Promise<void>[] = [];
+  for (const [path, request] of [...wallpaperObjectUrls.entries()]) {
+    if (allowedPaths.has(path) || wallpaperObjectUrls.get(path) !== request) continue;
+    wallpaperObjectUrls.delete(path);
+    pending.push(request.then((url) => {
+      if (wallpaperObjectUrls.get(path) !== request) URL.revokeObjectURL(url);
+    }).catch(() => {}));
+  }
+  await Promise.all(pending);
+  if (revision !== wallpaperCachePurgeRevision) return;
+  if (typeof window === "undefined" || !("caches" in window)) return;
+
+  try {
+    const cache = await window.caches.open("pace-wallpaper-v1");
+    const marker = "/__pace-wallpaper-cache/";
+    const keys = await cache.keys();
+    await Promise.all(keys.map(async (request) => {
+      if (revision !== wallpaperCachePurgeRevision) return;
+      try {
+        const url = new URL(request.url);
+        if (url.origin !== window.location.origin) return;
+        const markerIndex = url.pathname.indexOf(marker);
+        if (markerIndex < 0) return;
+        const encodedPath = url.pathname.slice(markerIndex + marker.length);
+        let path = "";
+        try {
+          path = decodeURIComponent(encodedPath);
+        } catch {
+          path = "";
+        }
+        if (
+          isValidWallpaperStoragePath(path) &&
+          !allowedPaths.has(path) &&
+          revision === wallpaperCachePurgeRevision
+        ) {
+          await cache.delete(request);
+        }
+      } catch {
+        // Ignore foreign or malformed cache entries; only Pace marker paths are candidates.
+      }
+    }));
+  } catch (error) {
+    console.warn("[wallpaper] inactive shared cache purge failed", error);
+  }
+}
+
 function getWallpaperObjectUrl(path: string): Promise<string> {
   const cached = wallpaperObjectUrls.get(path);
   if (cached) return cached;
+  const cacheRevision = wallpaperCachePurgeRevision;
   let request: Promise<string>;
   request = (async () => {
     const cacheKey = new Request(`${window.location.origin}/__pace-wallpaper-cache/${encodeURIComponent(path)}`);
@@ -245,7 +332,7 @@ function getWallpaperObjectUrl(path: string): Promise<string> {
     if (error || !data) throw error ?? new Error("Fond d'écran introuvable.");
     // A per-device browser cache prevents a multi-megabyte wallpaper download
     // on every navigation/reload. The account-scoped object path is immutable.
-    if (cache) {
+    if (cache && cacheRevision === wallpaperCachePurgeRevision) {
       try {
         await cache.put(cacheKey, new Response(data.slice(0), {
           headers: { "Content-Type": data.type || "application/octet-stream" },

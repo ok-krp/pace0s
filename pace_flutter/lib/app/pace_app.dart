@@ -71,6 +71,7 @@ class _PaceAppState extends State<PaceApp> {
   String? _lastSharedWallpaperOwnerId;
   String? _lastSharedWallpaperPath;
   String? _lastWallpaperAccountId;
+  String? _lastAccountWallpaperPath;
   bool _hasReconciledWallpaperCache = false;
 
   void _onSharedAppearanceChange() {
@@ -83,14 +84,26 @@ class _PaceAppState extends State<PaceApp> {
     final previousWallpaperPath = _lastSharedWallpaperPath;
     final nextAccountId = widget.auth.currentUser?.id;
     final previousAccountId = _lastWallpaperAccountId;
+    final ownWallpaper = widget.localStore.read('pace.wallpaper');
+    final ownPathValue = ownWallpaper is Map ? ownWallpaper['storagePath'] : null;
+    final nextAccountWallpaperPath = nextAccountId != null &&
+            ownPathValue is String &&
+            ownPathValue.startsWith('$nextAccountId/')
+        ? ownPathValue
+        : null;
+    final previousAccountWallpaperPath = _lastAccountWallpaperPath;
 
     if (_appearanceSharing.hasResolvedAppearance) {
       if (!_hasReconciledWallpaperCache ||
           previousAccountId != nextAccountId ||
-          previousOwnerId != nextOwnerId) {
+          previousOwnerId != nextOwnerId ||
+          previousAccountWallpaperPath != nextAccountWallpaperPath ||
+          previousWallpaperPath != nextWallpaperPath) {
         unawaited(PaceWallpaperBackground.purgeInactiveWallpaperCaches(
           accountUserId: nextAccountId,
+          accountWallpaperPath: nextAccountWallpaperPath,
           sharedOwnerId: nextOwnerId,
+          sharedWallpaperPath: nextWallpaperPath,
         ));
         _hasReconciledWallpaperCache = true;
       } else if (
@@ -103,6 +116,7 @@ class _PaceAppState extends State<PaceApp> {
       _lastSharedWallpaperOwnerId = nextOwnerId;
       _lastSharedWallpaperPath = nextWallpaperPath;
       _lastWallpaperAccountId = nextAccountId;
+      _lastAccountWallpaperPath = nextAccountWallpaperPath;
     }
     setState(_readAppearance);
   }
@@ -115,6 +129,10 @@ class _PaceAppState extends State<PaceApp> {
       return;
     }
     if (!mounted) return;
+    if (key == 'pace.wallpaper' && _appearanceSharing.hasResolvedAppearance) {
+      _onSharedAppearanceChange();
+      return;
+    }
     setState(_readAppearance);
   }
 

@@ -55,23 +55,39 @@ void main() {
     const currentAccount = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const sharedOwner = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const previousOwner = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const ownWallpaperPath = '$currentAccount/personal.jpg';
+    const sharedWallpaperPath = '$sharedOwner/shared.webp';
 
-    test('retains the active account and the currently followed owner', () {
+    test('retains only the selected account and active shared wallpaper paths', () {
       expect(
         PaceWallpaperBackground.isWallpaperCachePathAllowed(
-          '$currentAccount/personal.jpg',
+          ownWallpaperPath,
           accountUserId: currentAccount,
+          accountWallpaperPath: ownWallpaperPath,
           sharedOwnerId: sharedOwner,
+          sharedWallpaperPath: sharedWallpaperPath,
         ),
         isTrue,
       );
       expect(
         PaceWallpaperBackground.isWallpaperCachePathAllowed(
-          '$sharedOwner/shared.webp',
+          sharedWallpaperPath,
           accountUserId: currentAccount,
+          accountWallpaperPath: ownWallpaperPath,
           sharedOwnerId: sharedOwner,
+          sharedWallpaperPath: sharedWallpaperPath,
         ),
         isTrue,
+      );
+      expect(
+        PaceWallpaperBackground.isWallpaperCachePathAllowed(
+          '$sharedOwner/old-shared.webp',
+          accountUserId: currentAccount,
+          accountWallpaperPath: ownWallpaperPath,
+          sharedOwnerId: sharedOwner,
+          sharedWallpaperPath: sharedWallpaperPath,
+        ),
+        isFalse,
       );
     });
 
@@ -87,7 +103,9 @@ void main() {
           PaceWallpaperBackground.isWallpaperCachePathAllowed(
             path,
             accountUserId: currentAccount,
+            accountWallpaperPath: ownWallpaperPath,
             sharedOwnerId: sharedOwner,
+            sharedWallpaperPath: sharedWallpaperPath,
           ),
           isFalse,
           reason: path,

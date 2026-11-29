@@ -335,6 +335,18 @@ assert.match(read("src/hooks/use-shared-appearance.tsx"), /lastAppliedSharedOwne
   "The shared appearance overlay must purge the previous source account cache when the share is removed or replaced");
 assert.match(wallpaperHook, /export async function purgeWallpaperCacheForPath\(path: string\)[\s\S]*wallpaperObjectUrls\.get\(path\)[\s\S]*await pending[\s\S]*cache\.delete\(request\)/,
   "Replacing a shared background must revoke and delete only the previous wallpaper path from the browser cache");
+assert.ok(
+  wallpaperHook.includes("purgeInactiveWallpaperCaches") &&
+    wallpaperHook.includes("allowedPaths.has(path)") &&
+    wallpaperHook.includes("decodeURIComponent(encodedPath)") &&
+    wallpaperHook.includes("wallpaperCachePurgeRevision"),
+  "Web must reconcile Cache Storage after a cold start, retaining only the selected account and active shared wallpaper objects",
+);
+assert.ok(
+  sharedAppearanceHook.includes("reconcileWallpaperCacheOwnership(userId, appearance)") &&
+    sharedAppearanceHook.includes("clear(true)"),
+  "Web cache cleanup must run after a confirmed appearance result or explicit cloud-consent withdrawal",
+);
 assert.match(read("src/hooks/use-shared-appearance.tsx"), /lastAppliedSharedWallpaperPath[\s\S]*purgeWallpaperCacheForPath\(previousSharedWallpaperPath\)[\s\S]*applyWallpaper/,
   "The Web shared appearance overlay must purge the old object when the same owner selects a different background");
 
@@ -643,8 +655,10 @@ assert.ok(
 );
 assert.ok(
   flutterTheme.includes("purgeInactiveWallpaperCaches") &&
-    flutterTheme.includes("isWallpaperCachePathAllowed"),
-  "Flutter must purge cached shared wallpapers from inactive/revoked owners while retaining the local account and current shared owner",
+    flutterTheme.includes("isWallpaperCachePathAllowed") &&
+    flutterTheme.includes("path == accountWallpaperPath") &&
+    flutterTheme.includes("path == sharedWallpaperPath"),
+  "Flutter must retain only the selected account wallpaper and exact active shared wallpaper, not stale objects from the same owner",
 );
 assert.ok(
   flutterAppearance.includes("bool get hasResolvedAppearance") &&
@@ -655,8 +669,10 @@ assert.ok(
 assert.ok(
   flutterApp.includes("_hasReconciledWallpaperCache") &&
     flutterApp.includes("previousAccountId != nextAccountId") &&
-    flutterApp.includes("previousOwnerId != nextOwnerId"),
-  "Flutter must reconcile persisted wallpaper caches on startup and after account/share changes",
+    flutterApp.includes("previousOwnerId != nextOwnerId") &&
+    flutterApp.includes("accountWallpaperPath: nextAccountWallpaperPath") &&
+    flutterApp.includes("sharedWallpaperPath: nextWallpaperPath"),
+  "Flutter must reconcile cached wallpapers against exact selected account and shared paths",
 );
 assert.ok(
   flutterTheme.includes("localStore.currentAccountId == userId") &&

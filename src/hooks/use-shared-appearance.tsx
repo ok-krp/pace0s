@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { applyWallpaper, purgeWallpaperCacheForOwner, purgeWallpaperCacheForPath, readWallpaperChoice, WALLPAPERS } from "@/hooks/use-wallpaper";
+import { applyWallpaper, purgeInactiveWallpaperCaches, purgeWallpaperCacheForOwner, purgeWallpaperCacheForPath, readWallpaperChoice, WALLPAPERS } from "@/hooks/use-wallpaper";
 import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
 import { isLegalCategoryAllowed } from "@/lib/legal";
 import { readLocalPreference } from "@/lib/storage";
@@ -28,6 +28,40 @@ let activeUserId: string | null = null;
 let activeAppearance: SharedAppearance | null = null;
 let lastAppliedSharedOwnerId: string | null = null;
 let lastAppliedSharedWallpaperPath: string | null = null;
+let lastWallpaperCacheAccountId: string | null | undefined;
+let lastWallpaperCacheAccountPath: string | null | undefined;
+let lastWallpaperCacheSharedPath: string | null | undefined;
+
+function reconcileWallpaperCacheOwnership(
+  accountUserId: string | null,
+  appearance: SharedAppearance | null,
+) {
+  const ownChoice = accountUserId ? readWallpaperChoice(accountUserId) : null;
+  const ownPath = ownChoice && "kind" in ownChoice &&
+    ownChoice.kind === "custom" && "storagePath" in ownChoice
+    ? ownChoice.storagePath
+    : null;
+  const sharedPath = sharedWallpaperStoragePath(appearance);
+  const sharedOwnerId = appearance?.ownerUserId ?? null;
+
+  if (
+    lastWallpaperCacheAccountId === accountUserId &&
+    lastWallpaperCacheAccountPath === ownPath &&
+    lastWallpaperCacheSharedPath === sharedPath
+  ) {
+    return;
+  }
+
+  lastWallpaperCacheAccountId = accountUserId;
+  lastWallpaperCacheAccountPath = ownPath;
+  lastWallpaperCacheSharedPath = sharedPath;
+  void purgeInactiveWallpaperCaches(
+    accountUserId,
+    ownPath,
+    sharedOwnerId,
+    sharedPath,
+  );
+}
 
 function unwrapPreference(value: unknown): unknown {
   let current = value;
@@ -178,9 +212,10 @@ export function useSharedAppearance(userId?: string) {
     let requestVersion = 0;
     let channel: ReturnType<typeof createPrivateRealtimeChannel> | null = null;
 
-    const clear = () => {
+    const clear = (purgeCache = false) => {
       if (disposed) return;
       setSharedAppearance(userId ?? "", null);
+      if (purgeCache) reconcileWallpaperCacheOwnership(userId ?? null, null);
       applyEffectiveAppearance(userId);
     };
 
@@ -193,7 +228,7 @@ export function useSharedAppearance(userId?: string) {
 
     const refresh = async () => {
       if (!userId || !isLegalCategoryAllowed("sync_cloud")) {
-        clear();
+        clear(true);
         return;
       }
 
@@ -214,7 +249,9 @@ export function useSharedAppearance(userId?: string) {
         const result = await rpc.rpc("get_shared_appearance");
         if (disposed || version !== requestVersion) return;
         if (result.error) throw new Error(result.error.message);
-        setSharedAppearance(userId, normalizeAppearance(result.data));
+        const appearance = normalizeAppearance(result.data);
+        setSharedAppearance(userId, appearance);
+        reconcileWallpaperCacheOwnership(userId, appearance);
         applyEffectiveAppearance(userId);
       } catch (error) {
         // Keep the last confirmed appearance during transient network errors.
@@ -227,7 +264,7 @@ export function useSharedAppearance(userId?: string) {
       if (!userId || !isLegalCategoryAllowed("sync_cloud")) {
         requestVersion++;
         stopChannel();
-        clear();
+        clear(true);
         return;
       }
 
