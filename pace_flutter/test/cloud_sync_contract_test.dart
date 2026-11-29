@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pace/core/appearance/appearance_sharing_service.dart';
 import 'package:pace/core/compliance/compliance_service.dart';
 import 'package:pace/core/sync/sync_service.dart';
 import 'package:pace/core/storage/wallpaper_presets.dart';
@@ -13,6 +14,40 @@ void main() {
 
       expect(signal.colorScheme.primary, glass.colorScheme.primary);
       expect(signal.colorScheme.primary, isNot(pace.colorScheme.primary));
+    });
+  });
+
+  group('Dark preference normalization across clients', () {
+    test('recognizes legacy strings and JSON booleans/numbers as enabled', () {
+      for (final value in [true, 1, 1.0, '1', 'true', 'TRUE']) {
+        expect(
+          AppearanceSharingService.normalizeDarkPreference(value),
+          isTrue,
+          reason: value.toString(),
+        );
+      }
+    });
+
+    test('unwraps synchronized domain records before normalizing', () {
+      expect(
+        AppearanceSharingService.normalizeDarkPreference({
+          'version': 1,
+          'updatedAt': '2026-11-29T12:00:00.000Z',
+          'mutationId': 'remote-dark-pref',
+          'value': 1,
+        }),
+        isTrue,
+      );
+    });
+
+    test('does not interpret false or malformed values as dark mode', () {
+      for (final value in [false, 0, 0.0, '0', 'false', 'FALSE', null, 'yes']) {
+        expect(
+          AppearanceSharingService.normalizeDarkPreference(value),
+          isFalse,
+          reason: value.toString(),
+        );
+      }
     });
   });
 

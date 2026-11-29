@@ -62,7 +62,7 @@ class _PaceAppState extends State<PaceApp> {
     final legacyTheme = widget.localStore.read('pace.settings.theme');
     final dark = visualTheme == 'glass' ||
         (storedDark != null
-            ? storedDark == '1' || storedDark == true
+            ? AppearanceSharingService.normalizeDarkPreference(storedDark)
             : legacyTheme == 'dark');
     _visualTheme = visualTheme;
     _themeMode = dark ? ThemeMode.dark : ThemeMode.light;

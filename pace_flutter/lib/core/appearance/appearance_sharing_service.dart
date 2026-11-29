@@ -53,6 +53,16 @@ class AppearanceSharingService extends ChangeNotifier {
     return current;
   }
 
+  /// Accepts both legacy string preferences and JSON numbers/booleans shared
+  /// by Web and native clients, including values inside domain envelopes.
+  static bool normalizeDarkPreference(dynamic value) {
+    final normalized = _unwrap(value);
+    return normalized == true ||
+        normalized == 1 ||
+        normalized == '1' ||
+        (normalized is String && normalized.toLowerCase() == 'true');
+  }
+
   String get effectiveVisualTheme {
     if (!isFollowing) return 'default';
     final value = _unwrap(_appearance?['visualTheme']);
@@ -63,8 +73,7 @@ class AppearanceSharingService extends ChangeNotifier {
 
   bool get effectiveDarkMode {
     if (!isFollowing) return false;
-    final value = _unwrap(_appearance?['dark']);
-    return value == true || value == 1 || value == '1' || value == 'true';
+    return normalizeDarkPreference(_appearance?['dark']);
   }
 
   /// Returns a safe, allow-listed preset or exact owner-scoped Storage path.
