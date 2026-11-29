@@ -1103,12 +1103,17 @@ assert.match(engine, /isLegalCategoryAllowed\("sync_cloud"\)/, "cross-device syn
 const syncSettings = read("src/components/CloudSyncSettings.tsx");
 assert.match(syncSettings, /isLegalCategoryAllowed\("sync_cloud"\)/, "Settings must show the actual cross-device sync consent");
 assert.match(syncSettings, /Désactivée — active/, "Settings must not claim synchronization is active when consent is off");
-assert.doesNotMatch(engine, /startRealtime|stopRealtime|realtimeHealthy|postgres_changes/,
-  "Web user_state sync must not create a generic Realtime subscription");
-assert.match(engine, /const onOnline = \(\) => \{\s*void syncNow\(\);\s*\}/,
-  "Web must reconcile immediately after network recovery");
-assert.match(engine, /const onLegalChanged = \(\) => \{\s*if \(allowed\(\)\) void syncNow\(\);\s*else setStatus\("idle"\);\s*\}/,
-  "Web must reconcile immediately when cloud-sync consent is enabled");
+assert.doesNotMatch(
+  engine,
+  /\.on\(\s*["']postgres_changes["']/,
+  "Web user_state sync must not create an unfiltered Postgres Changes subscription",
+);
+assert.match(engine, /const startRealtime = \(\) => \{[\s\S]*allowed\(\)[\s\S]*createPrivateRealtimeChannel\(topic\)/,
+  "Web user_state sync must use an authenticated private Broadcast channel only after consent");
+assert.match(engine, /const onOnline = \(\) => \{\s*startRealtime\(\);\s*void syncNow\(\);\s*\}/,
+  "Web must restore private Broadcast and reconcile immediately after network recovery");
+assert.match(engine, /const onLegalChanged = \(\) => \{[\s\S]*if \(allowed\(\)\) \{\s*startRealtime\(\);\s*void syncNow\(\);\s*\}[\s\S]*else \{\s*stopRealtime\(\);\s*setStatus\("idle"\);\s*\}/,
+  "Web must start its private Broadcast on consent activation and remove it immediately on withdrawal");
 assert.match(engine, /const offLocal = onLocalWrite\([\s\S]*queueItem\(\{ key, value, updatedAt, mutationId \}, user\.id\);\s*if \(allowed\(\)\) void pushItem/, "Local mutations must remain queued under the authenticated account while cloud sync consent is off, and push only after opt-in");
 assert.match(engine, /if \(!isSyncableKey\(key\) \|\| grouped\.has\(key\)\) continue;/,
   "Legacy raw app-state bootstrap must use the shared device-local sync predicate");
