@@ -51,7 +51,52 @@ void main() {
     });
   });
 
-  group('Native Nutrition projection concurrency', () {
+  group('Native shared wallpaper cache ownership', () {
+    const currentAccount = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const sharedOwner = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const previousOwner = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+    test('retains the active account and the currently followed owner', () {
+      expect(
+        PaceWallpaperBackground.isWallpaperCachePathAllowed(
+          '$currentAccount/personal.jpg',
+          accountUserId: currentAccount,
+          sharedOwnerId: sharedOwner,
+        ),
+        isTrue,
+      );
+      expect(
+        PaceWallpaperBackground.isWallpaperCachePathAllowed(
+          '$sharedOwner/shared.webp',
+          accountUserId: currentAccount,
+          sharedOwnerId: sharedOwner,
+        ),
+        isTrue,
+      );
+    });
+
+    test('rejects caches from revoked owners and malformed object paths', () {
+      for (final path in [
+        '$previousOwner/revoked.png',
+        '$sharedOwner/nested/photo.jpg',
+        '$sharedOwner/../private.jpg',
+        'not-a-user-id/image.jpg',
+        '$sharedOwner/image.gif',
+      ]) {
+        expect(
+          PaceWallpaperBackground.isWallpaperCachePathAllowed(
+            path,
+            accountUserId: currentAccount,
+            sharedOwnerId: sharedOwner,
+          ),
+          isFalse,
+          reason: path,
+        );
+      }
+    });
+  });
+
+  group('Native Nutrition projection concurrency', {
     test('preserves local rows created while food_log was being queried', () {
       final newPendingId = newFoodLogUuid();
       final result = mergeNutritionProjectionRows(

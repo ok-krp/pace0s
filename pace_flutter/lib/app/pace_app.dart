@@ -70,6 +70,8 @@ class _PaceAppState extends State<PaceApp> {
 
   String? _lastSharedWallpaperOwnerId;
   String? _lastSharedWallpaperPath;
+  String? _lastWallpaperAccountId;
+  bool _hasReconciledWallpaperCache = false;
 
   void _onSharedAppearanceChange() {
     if (!mounted) return;
@@ -79,11 +81,18 @@ class _PaceAppState extends State<PaceApp> {
     final nextWallpaperPath = pathValue is String ? pathValue : null;
     final previousOwnerId = _lastSharedWallpaperOwnerId;
     final previousWallpaperPath = _lastSharedWallpaperPath;
+    final nextAccountId = widget.auth.currentUser?.id;
+    final previousAccountId = _lastWallpaperAccountId;
 
-    if (previousOwnerId != null && previousOwnerId != nextOwnerId) {
-      unawaited(PaceWallpaperBackground.purgeSharedWallpaperCache(previousOwnerId));
+    if (!_hasReconciledWallpaperCache ||
+        previousAccountId != nextAccountId ||
+        previousOwnerId != nextOwnerId) {
+      unawaited(PaceWallpaperBackground.purgeInactiveWallpaperCaches(
+        accountUserId: nextAccountId,
+        sharedOwnerId: nextOwnerId,
+      ));
+      _hasReconciledWallpaperCache = true;
     } else if (
-      previousOwnerId != null &&
       previousWallpaperPath != null &&
       previousWallpaperPath != nextWallpaperPath
     ) {
@@ -92,6 +101,7 @@ class _PaceAppState extends State<PaceApp> {
 
     _lastSharedWallpaperOwnerId = nextOwnerId;
     _lastSharedWallpaperPath = nextWallpaperPath;
+    _lastWallpaperAccountId = nextAccountId;
     setState(_readAppearance);
   }
 

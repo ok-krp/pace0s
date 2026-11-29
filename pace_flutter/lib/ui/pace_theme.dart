@@ -97,6 +97,91 @@ class PaceWallpaperBackground extends StatelessWidget {
 
   static final Map<String, Future<Uint8List>> _downloads = {};
 
+  static bool isWallpaperCachePathAllowed(
+    String path, {
+    required String? accountUserId,
+    required String? sharedOwnerId,
+  }) {
+    final parts = path.split('/');
+    if (parts.length != 2) return false;
+    final ownerId = parts.first;
+    final filename = parts.last;
+    if (!RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+      caseSensitive: false,
+    ).hasMatch(ownerId)) {
+      return false;
+    }
+    if (!RegExp(
+      r'^[A-Za-z0-9._-]+\.(jpg|png|webp)$',
+      caseSensitive: false,
+    ).hasMatch(filename)) {
+      return false;
+    }
+    return ownerId == accountUserId || ownerId == sharedOwnerId;
+  }
+
+  /// Purges cached Storage wallpapers belonging to inactive accounts. Keep
+  /// both this device's own account and the one currently confirmed share
+  /// owner; old shared images are removed even after a cold app restart.
+  static Future<void> purgeInactiveWallpaperCaches({
+    required String? accountUserId,
+    required String? sharedOwnerId,
+  }) async {
+    final pending = <Future<Uint8List>>[];
+    for (final path in _downloads.keys.toList()) {
+      if (isWallpaperCachePathAllowed(
+        path,
+        accountUserId: accountUserId,
+        sharedOwnerId: sharedOwnerId,
+      )) {
+        continue;
+      }
+      final future = _downloads.remove(path);
+      if (future != null) pending.add(future);
+    }
+    for (final future in pending) {
+      try {
+        await future;
+      } catch (_) {}
+    }
+
+    try {
+      final directory = await getApplicationSupportDirectory();
+      if (!await directory.exists()) return;
+      await for (final entity in directory.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final fileName = entity.path.split(Platform.pathSeparator).last;
+        const prefix = 'pace_wallpaper_';
+        if (!fileName.startsWith(prefix) || !fileName.endsWith('.cache')) {
+          continue;
+        }
+        final encodedPath = fileName.substring(
+          prefix.length,
+          fileName.length - '.cache'.length,
+        );
+        String decodedPath;
+        try {
+          decodedPath = Uri.decodeComponent(encodedPath);
+        } catch (_) {
+          decodedPath = '';
+        }
+        if (isWallpaperCachePathAllowed(
+          decodedPath,
+          accountUserId: accountUserId,
+          sharedOwnerId: sharedOwnerId,
+        )) {
+          continue;
+        }
+        try {
+          await entity.delete();
+        } catch (_) {}
+      }
+    } catch (_) {
+      // Cache cleanup is best-effort and must never block the application shell.
+    }
+  }
+
   /// Remove private cached wallpaper data after an incoming share is revoked
   /// or the recipient switches to another source account.
   static Future<void> purgeSharedWallpaperCache(String ownerId) async {

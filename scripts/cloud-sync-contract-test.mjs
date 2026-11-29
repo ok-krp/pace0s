@@ -638,6 +638,17 @@ assert.ok(
   "Flutter must render local and private-Storage wallpapers behind the native application",
 );
 assert.ok(
+  flutterTheme.includes("purgeInactiveWallpaperCaches") &&
+    flutterTheme.includes("isWallpaperCachePathAllowed"),
+  "Flutter must purge cached shared wallpapers from inactive/revoked owners while retaining the local account and current shared owner",
+);
+assert.ok(
+  flutterApp.includes("_hasReconciledWallpaperCache") &&
+    flutterApp.includes("previousAccountId != nextAccountId") &&
+    flutterApp.includes("previousOwnerId != nextOwnerId"),
+  "Flutter must reconcile persisted wallpaper caches on startup and after account/share changes",
+);
+assert.ok(
   flutterTheme.includes("localStore.currentAccountId == userId") &&
     flutterTheme.includes("storagePath.startsWith('$userId/')") &&
     flutterTheme.includes("storagePath.startsWith('$ownerId/')") &&
