@@ -484,9 +484,12 @@ assert.ok(
 );
 assert.ok(
   engine.includes("const topic = `pace-user-state:${user.id}`;") &&
-    engine.includes("realtimeChannel = createPrivateRealtimeChannel(topic)") &&
-    engine.includes('.on("broadcast", { event: "user_state_changed" }'),
-  "Web must receive private low-payload Broadcast notifications for the authenticated account",
+    engine.includes("const channel = createPrivateRealtimeChannel(topic)") &&
+    engine.includes("realtimeChannel = channel") &&
+    engine.includes('.on("broadcast", { event: "user_state_changed" }') &&
+    engine.includes("const startRealtime = () =>") &&
+    engine.includes("const stopRealtime = () =>"),
+  "Web must receive private low-payload Broadcast notifications for the authenticated account and manage the channel lifecycle",
 );
 
 assert.match(

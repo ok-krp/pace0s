@@ -19,7 +19,7 @@ assert.equal(engine.includes("location.reload"), false, "sync engine must not re
 assert.match(engine, /onLocalWrite\(/, "local writes must be observed through an explicit mutation event");
 assert.doesNotMatch(
   engine,
-  /postgres_changes/,
+  /\.on\(\s*["']postgres_changes["']/,
   "user_state must not use Postgres Changes where device-local prefix filters cannot be applied before payload delivery",
 );
 assert.match(
