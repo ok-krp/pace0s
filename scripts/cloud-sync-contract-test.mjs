@@ -256,6 +256,22 @@ assert.doesNotMatch(
   /'pace\.dark'|'pace\.visual-theme'|'pace\.wallpaper'|'pace\.domain\.dark'|'pace\.domain\.visual-theme'|'pace\.domain\.wallpaper'/,
   "Same-account theme, dark mode and wallpaper keys must not be excluded from private Broadcast",
 );
+const broadcastFunctionStart = userStateAppearanceBroadcastMigration.indexOf(
+  "CREATE OR REPLACE FUNCTION pace_private.broadcast_user_state_sync_event()",
+);
+const broadcastFunctionEnd = userStateAppearanceBroadcastMigration.indexOf(
+  "REVOKE ALL ON FUNCTION pace_private.broadcast_user_state_sync_event()",
+  broadcastFunctionStart,
+);
+const broadcastFunction = userStateAppearanceBroadcastMigration.slice(
+  broadcastFunctionStart,
+  broadcastFunctionEnd,
+);
+assert.doesNotMatch(
+  broadcastFunction,
+  /,\s*\]\s*THEN/,
+  "The additive Broadcast migration must keep PostgreSQL ARRAY constructors syntactically valid",
+);
 assert.match(
   engine,
   /const startRealtime = \(\) => \{[\s\S]*session\?\.access_token[\s\S]*allowed\(\)[\s\S]*createPrivateRealtimeChannel\(topic\)/,

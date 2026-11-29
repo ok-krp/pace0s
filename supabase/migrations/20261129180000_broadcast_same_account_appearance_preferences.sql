@@ -49,7 +49,7 @@ BEGIN
        'pace.domain.billing.device_id',
        'pace.domain.watch.last_metrics',
        'pace.domain.ai.conversations',
-       'pace.domain.ai.deleted_conversations',
+       'pace.domain.ai.deleted_conversations'
      ]) THEN
     RETURN NULL;
   END IF;
