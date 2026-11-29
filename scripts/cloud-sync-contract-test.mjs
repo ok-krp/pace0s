@@ -1295,4 +1295,15 @@ const latestConsent = [...consentRows].sort((a, b) =>
 assert.equal(latestConsent.sync_cloud, false,
   "A newer opt-out must take precedence over a historical opt-in");
 
+assert.match(
+  latestAppearanceConsentMigration,
+  /UPDATE pace_private\.appearance_shares AS s[\s\S]*SET revoked_at = pg_catalog\.now\(\)[\s\S]*NOT pace_private\.has_current_cloud_sync_consent\(s\.owner_user_id\)[\s\S]*NOT pace_private\.has_current_cloud_sync_consent\(s\.recipient_user_id\)/,
+  "Existing active shares for already-withdrawn accounts must be permanently revoked during migration, not revived by a later opt-in",
+);
+assert.match(
+  latestAppearanceConsentMigration,
+  /UPDATE pace_private\.appearance_share_invites AS i[\s\S]*SET consumed_at = pg_catalog\.now\(\)[\s\S]*NOT pace_private\.has_current_cloud_sync_consent\(i\.owner_user_id\)/,
+  "Existing unused invitations for already-withdrawn accounts must be invalidated during migration",
+);
+
 console.log("cloud-sync-contract-test: PASS");
