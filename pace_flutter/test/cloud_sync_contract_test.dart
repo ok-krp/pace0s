@@ -96,7 +96,7 @@ void main() {
     });
   });
 
-  group('Native Nutrition projection concurrency', {
+  group('Native Nutrition projection concurrency', () {
     test('preserves local rows created while food_log was being queried', () {
       final newPendingId = newFoodLogUuid();
       final result = mergeNutritionProjectionRows(
