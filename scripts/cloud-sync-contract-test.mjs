@@ -1136,7 +1136,8 @@ assert.doesNotMatch(engine.slice(engine.indexOf("for (const [key, bucket] of gro
 
 assert.match(read("src/lib/legal.ts"), /sync_cloud: false/, "cloud sync must remain opt-in by default");
 assert.match(nutritionLog, /isNutritionDeviceSyncEnabled\(\).*isLegalCategoryAllowed\("sync_cloud"\)/s, "Nutrition UI must be able to explain when cross-device sync is disabled");
-assert.doesNotMatch(engine, /postgres_changes|channel\.subscribe\(/, "Web state sync must not subscribe to user_state Realtime");
+assert.doesNotMatch(engine, /\.on\(\s*["']postgres_changes["']/, "Web state sync must not subscribe to Postgres Changes where device-local filters cannot be enforced before payload delivery");
+assert.match(engine, /\.subscribe\(\(state, error\) => \{[\s\S]*SUBSCRIBED[\s\S]*user_state Broadcast/, "Web state sync must subscribe to the private Broadcast channel after cloud-sync consent is confirmed");
 assert.equal(/location\.reload\s*\(/.test(engine), false, "sync must never reload the page");
 
 // Internal persistence keys never become cloud records.
