@@ -50,6 +50,7 @@ assert.match(syncRpcTrimMigration, /NOTIFY pgrst, 'reload schema'/,
   "The migration must refresh the PostgREST schema cache after replacing the RPC");
 
 const engine = read("src/hooks/use-cloud-sync-engine.tsx");
+const legalConsentSource = read("src/lib/legal.ts");
 const storage = read("src/lib/storage.ts");
 const visualThemeToggle = read("src/components/VisualThemeToggle.tsx");
 const appearanceSettingsSource = read("src/routes/settings.tsx");
@@ -281,6 +282,41 @@ assert.match(
   engine,
   /const onLegalChanged = \(\) => \{[\s\S]*startRealtime\(\)[\s\S]*syncNow\(\)[\s\S]*stopRealtime\(\)/,
   "Consent changes must start or immediately stop the private sync channel",
+);
+assert.match(
+  engine,
+  /let consentConfirmed = false;[\s\S]*const allowed = \(\) => consentConfirmed/,
+  "Web cloud sync must fail closed until the current account's server-side consent has been checked",
+);
+assert.match(
+  engine,
+  /from\("legal_consent"\)[\s\S]*select\("opts"\)[\s\S]*eq\("user_id", user\.id\)[\s\S]*order\("updated_at", \{ ascending: false \}\)[\s\S]*sync_cloud === true/,
+  "Web sync must read the latest persisted sync_cloud option for the authenticated account",
+);
+assert.match(
+  engine,
+  /const localOptions = readLocalLegalConsent\(\)\?\.opts \?\? DEFAULT_LEGAL_OPTS;[\s\S]*writeLocalLegalConsent\([\s\S]*sync_cloud: serverAllowsSync/,
+  "Server consent reconciliation must update only local sync_cloud while preserving all other local consent options",
+);
+assert.match(
+  engine,
+  /const reconcileTimer = window\.setInterval\(\(\) => \{[\s\S]*document\.visibilityState === "visible"[\s\S]*reconcileConsentFromServer\(\)[\s\S]*\}, 60_000\)/,
+  "Web sync must recheck server consent every 60 seconds even if local consent is disabled",
+);
+assert.match(
+  engine,
+  /const onOnline = \(\) => \{\s*void reconcileConsentFromServer\(\);\s*\}/,
+  "Web sync must revalidate consent with the server before reconnecting after network loss",
+);
+assert.match(
+  engine,
+  /catch \(error\) \{[\s\S]*consentConfirmed = false;[\s\S]*stopRealtime\(\)/,
+  "A failed server consent lookup must close the channel and block pushes/pulls until consent can be confirmed",
+);
+assert.match(
+  legalConsentSource,
+  /export function readLocalLegalConsent\(\)[\s\S]*export function writeLocalLegalConsent\([\s\S]*pace\.legal\.changed/,
+  "Consent synchronization must reuse the canonical local consent store and its change notification",
 );
 const appearanceSyncMigration = read("supabase/migrations/20261127143227_sync_visual_preferences_and_wallpaper_storage.sql");
 const appearanceSharingMigration = read("supabase/migrations/20261127191454_secure_cross_account_appearance_sharing.sql");

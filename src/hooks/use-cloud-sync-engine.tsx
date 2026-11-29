@@ -2,7 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useAuth } from "@/hooks/use-auth";
 import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { isLegalCategoryAllowed } from "@/lib/legal";
+import {
+  DEFAULT_LEGAL_OPTS,
+  isLegalCategoryAllowed,
+  readLocalLegalConsent,
+  writeLocalLegalConsent,
+} from "@/lib/legal";
 import { applyRemoteWrite, onLocalWrite } from "@/lib/storage";
 import { readDomain, sanitizeNutritionItems } from "@/lib/domain-store";
 
@@ -373,7 +378,14 @@ export function useCloudSyncEngineInternal() {
     setConflicts(readConflicts(user.id));
     setStatus("idle");
     let cancelled = false;
-    const allowed = () => { try { return isLegalCategoryAllowed("sync_cloud"); } catch { return false; } };
+    // A browser-local consent snapshot can be stale when the user withdraws
+    // sync on another device. Do not start any sync work until this account's
+    // latest server-side legal_consent option has been confirmed.
+    let consentConfirmed = false;
+    let consentCheckInFlight: Promise<void> | null = null;
+    const allowed = () => consentConfirmed && (() => {
+      try { return isLegalCategoryAllowed("sync_cloud"); } catch { return false; }
+    })();
 
     const recordConflict = (key: string, localValue: unknown, remoteValue: unknown, remoteUpdatedAt: string) => {
       const currentConflicts = readConflicts(user.id);
@@ -877,7 +889,70 @@ export function useCloudSyncEngineInternal() {
       });
     };
 
-    startRealtime();
+    const reconcileConsentFromServer = async () => {
+      if (cancelled || !session?.access_token || !navigator.onLine) return;
+      if (consentCheckInFlight) {
+        await consentCheckInFlight;
+        return;
+      }
+
+      const check = (async () => {
+        try {
+          const { data, error } = await supabase
+            .from("legal_consent")
+            .select("opts")
+            .eq("user_id", user.id)
+            .order("updated_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+          if (cancelled) return;
+          const { data: authState } = await supabase.auth.getSession();
+          if (cancelled || authState.session?.user.id !== user.id) return;
+          if (error) throw error;
+
+          const remoteOptions = data?.opts && typeof data.opts === "object" && !Array.isArray(data.opts)
+            ? data.opts as Record<string, unknown>
+            : {};
+          const serverAllowsSync = remoteOptions.sync_cloud === true;
+          consentConfirmed = true;
+
+          // Only reconcile the functional sync switch. Granular Health,
+          // Finance, AI and marketing consent remain untouched on this device.
+          const localOptions = readLocalLegalConsent()?.opts ?? DEFAULT_LEGAL_OPTS;
+          if (localOptions.sync_cloud !== serverAllowsSync) {
+            writeLocalLegalConsent({
+              ...DEFAULT_LEGAL_OPTS,
+              ...localOptions,
+              sync_cloud: serverAllowsSync,
+            });
+          }
+
+          if (serverAllowsSync) {
+            startRealtime();
+            void syncNow();
+          } else {
+            stopRealtime();
+            setStatus("idle");
+          }
+        } catch (error) {
+          // A failed consent check must not keep an old local opt-in active.
+          consentConfirmed = false;
+          stopRealtime();
+          if (!cancelled) setStatus(navigator.onLine ? "error" : "offline");
+          console.warn("[Pace sync] server consent reconciliation failed", {
+            message: error instanceof Error ? error.message : "unknown error",
+          });
+        }
+      })();
+
+      consentCheckInFlight = check;
+      try {
+        await check;
+      } finally {
+        if (consentCheckInFlight === check) consentCheckInFlight = null;
+      }
+    };
 
     const offLocal = onLocalWrite((key, value, updatedAt, mutationId) => {
       if (!isSyncableRecord(key, value, user.id) || !updatedAt) return;
@@ -890,8 +965,7 @@ export function useCloudSyncEngineInternal() {
     });
 
     const onOnline = () => {
-      startRealtime();
-      void syncNow();
+      void reconcileConsentFromServer();
     };
     const onOffline = () => {
       stopRealtime();
@@ -903,20 +977,19 @@ export function useCloudSyncEngineInternal() {
     // above sends only key/timestamp metadata; this filtered pull is the
     // bounded recovery path when Broadcast is unavailable or missed.
     const reconcileTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && allowed()) {
-        startRealtime();
-        void syncNow();
+      if (document.visibilityState === "visible") {
+        // Poll the server option even when local consent is false: the user may
+        // have opted back in on another device.
+        void reconcileConsentFromServer();
       }
     }, 60_000);
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        startRealtime();
-        void syncNow();
+        void reconcileConsentFromServer();
       }
     };
     const onPageShow = () => {
-      startRealtime();
-      void syncNow();
+      void reconcileConsentFromServer();
     };
     const onLegalChanged = () => {
       if (allowed()) {
@@ -926,6 +999,9 @@ export function useCloudSyncEngineInternal() {
         stopRealtime();
         setStatus("idle");
       }
+      // A local settings change should be checked against the persisted option,
+      // not treated as an authority over the server's consent record.
+      void reconcileConsentFromServer();
     };
     const onConflictResolved = () => { void syncNow(); };
     window.addEventListener("online", onOnline);
@@ -935,7 +1011,7 @@ export function useCloudSyncEngineInternal() {
     window.addEventListener("pace.legal.changed", onLegalChanged);
     window.addEventListener("pace.sync.conflict.resolved", onConflictResolved);
     pruneEquivalentConflicts();
-    void syncNow();
+    void reconcileConsentFromServer();
     return () => {
       cancelled = true;
       offLocal();
