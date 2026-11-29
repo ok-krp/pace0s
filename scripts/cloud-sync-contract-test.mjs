@@ -1343,4 +1343,10 @@ assert.match(
   "Consent withdrawal must serialize with invite creation and acceptance before revoking links",
 );
 
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE OR REPLACE FUNCTION pace_private\.has_current_cloud_sync_consent\(p_user_id uuid\)[\s\S]*LANGUAGE sql\s+VOLATILE\s+SECURITY DEFINER/,
+  "The consent lookup used by the AFTER trigger must use a fresh statement snapshot and observe the newly inserted or updated consent row",
+);
+
 console.log("cloud-sync-contract-test: PASS");
