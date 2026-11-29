@@ -504,8 +504,8 @@ assert.ok(
     flutterTheme.includes("storagePath.startsWith('$userId/')") &&
     flutterTheme.includes("storagePath.startsWith('$ownerId/')") &&
     flutterTheme.includes("pathOwnerId != null") &&
-    flutterThemeAppearance.includes("RegExp(r'^[A-Za-z0-9._-]+") &&
-    flutterThemeAppearance.includes("hasMatch(filename)"),
+    flutterTheme.includes("RegExp(r'^[A-Za-z0-9._-]+") &&
+    flutterTheme.includes("hasMatch(filename)"),
   "Flutter must authorize either the active account's own wallpaper or the exact owner-scoped shared object path before downloading it",
 );
 assert.match(flutterTheme, /final neutral = glass \|\| visualTheme == 'signal'[\s\S]*seedColor: neutral \? const Color\(0xFF777777\)/,
