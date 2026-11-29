@@ -504,8 +504,8 @@ assert.match(
 );
 assert.match(
   engine,
-  /const reconcileTimer = window\.setInterval\(\(\) => \{\s*if \(document\.visibilityState === "visible" && allowed\(\)\) void syncNow\(\);\s*\}, 60_000\)/,
-  "Web must reconcile remote user_state changes through a 60-second filtered pull",
+  /const reconcileTimer = window\.setInterval\(\(\) => \{[\s\S]*document\.visibilityState === "visible"[\s\S]*startRealtime\(\)[\s\S]*void syncNow\(\)[\s\S]*\}, 60_000\)/,
+  "Web must retry private Broadcast and reconcile remote user_state changes through a foreground-only 60-second filtered pull",
 );
 assert.ok(
   engine.includes("const DEVICE_LOCAL_SYNC_KEYS = [") &&
