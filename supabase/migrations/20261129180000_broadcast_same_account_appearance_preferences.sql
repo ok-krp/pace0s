@@ -71,3 +71,29 @@ $$;
 
 REVOKE ALL ON FUNCTION pace_private.broadcast_user_state_sync_event()
   FROM PUBLIC, anon, authenticated;
+
+-- Revoke the ability to open the same-account sync topic as soon as the
+-- latest persisted functional consent is withdrawn. The policy checks only
+-- the current user's own legal_consent row and does not expose its JSONB data.
+DROP POLICY IF EXISTS pace_users_receive_own_sync_broadcasts
+  ON realtime.messages;
+
+CREATE POLICY pace_users_receive_own_sync_broadcasts
+  ON realtime.messages
+  FOR SELECT
+  TO authenticated
+  USING (
+    realtime.messages.extension = 'broadcast'
+    AND realtime.topic() = 'pace-user-state:' || (SELECT auth.uid())::text
+    AND EXISTS (
+      SELECT 1
+      FROM (
+        SELECT opts
+        FROM public.legal_consent
+        WHERE user_id = (SELECT auth.uid())
+        ORDER BY updated_at DESC
+        LIMIT 1
+      ) AS current_consent
+      WHERE current_consent.opts -> 'sync_cloud' = 'true'::jsonb
+    )
+  );

@@ -249,6 +249,11 @@ assert.ok(
 const userStateAppearanceBroadcastMigration = read("supabase/migrations/20261129180000_broadcast_same_account_appearance_preferences.sql");
 assert.match(
   userStateAppearanceBroadcastMigration,
+  /CREATE POLICY pace_users_receive_own_sync_broadcasts[\s\S]*realtime\.topic\(\)[\s\S]*FROM public\.legal_consent[\s\S]*ORDER BY updated_at DESC[\s\S]*opts -> 'sync_cloud' = 'true'::jsonb/,
+  "Realtime must reject new same-account sync subscriptions when the latest server-side cloud consent is withdrawn",
+);
+assert.match(
+  userStateAppearanceBroadcastMigration,
   /CREATE OR REPLACE FUNCTION pace_private\.broadcast_user_state_sync_event\(\)[\s\S]*realtime\.send\([\s\S]*'pace-user-state:'/,
   "Same-account appearance changes must emit private low-payload notifications",
 );
