@@ -1363,7 +1363,6 @@ assert.match(
   /\.order\("updated_at", \{ ascending: false \}\)\s*\.order\("created_at", \{ ascending: false \}\)\s*\.order\("id", \{ ascending: false \}\)/,
   "Web consent hydration must use the same deterministic ordering as SQL authorization",
 );
-const flutterCompliance = read("pace_flutter/lib/core/compliance/compliance_service.dart");
 assert.equal(
   (flutterCompliance.match(/\.order\('updated_at', ascending: false\)\s*\.order\('created_at', ascending: false\)\s*\.order\('id', ascending: false\)/g) ?? []).length,
   2,
