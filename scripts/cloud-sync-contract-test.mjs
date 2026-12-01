@@ -37,7 +37,7 @@ assert.doesNotMatch(
   /md:hidden|hidden md:flex/,
   "The custom app navigation must not switch to desktop mode at the tablet breakpoint",
 );
-const syncRpcTrimMigration = read("supabase/migrations/20261127103000_fix_user_state_sync_rpc_trim.sql");
+const syncRpcTrimMigration = read("supabase/migrations/20261127100638_fix_user_state_sync_rpc_trim.sql");
 assert.match(syncRpcTrimMigration, /pg_catalog\.btrim\(p_updated_by\)/,
   "The sync RPC must trim the device identifier using a real pg_catalog function");
 assert.doesNotMatch(syncRpcTrimMigration, /pg_catalog\.trim\(p_updated_by\)/,
