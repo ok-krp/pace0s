@@ -21,23 +21,4 @@ export default defineConfig({
     tailwindcss(),
     viteReact(),
   ],
-  build: {
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          groups: [
-            {
-              name: "vendor",
-              test: /node_modules[\\/]/,
-              minSize: 20_000,
-              maxSize: 380_000,
-              priority: 10,
-              entriesAware: true,
-              entriesAwareMergeThreshold: 80_000,
-            },
-          ],
-        },
-      },
-    },
-  },
 });
