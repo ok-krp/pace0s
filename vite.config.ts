@@ -4,7 +4,7 @@ import { nitro } from "nitro/vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
   resolve: {
     tsconfigPaths: true,
   },
@@ -21,4 +21,27 @@ export default defineConfig({
     tailwindcss(),
     viteReact(),
   ],
-});
+  ...(isSsrBuild === false
+    ? {
+        build: {
+          rolldownOptions: {
+            output: {
+              codeSplitting: {
+                groups: [
+                  {
+                    name: "vendor",
+                    test: /node_modules[\\/]/,
+                    minSize: 20_000,
+                    maxSize: 380_000,
+                    priority: 10,
+                    entriesAware: true,
+                    entriesAwareMergeThreshold: 80_000,
+                  },
+                ],
+              },
+            },
+          },
+        },
+      }
+    : {}),
+}));
