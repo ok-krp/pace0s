@@ -24,6 +24,10 @@ function createSupabaseClient() {
       storage: typeof window !== "undefined" ? localStorage : undefined,
       persistSession: true,
       autoRefreshToken: true,
+      // OAuth redirects return a short-lived, single-use code instead of
+      // placing access/refresh tokens directly in the URL fragment.
+      flowType: "pkce",
+      detectSessionInUrl: true,
     },
   });
 }
