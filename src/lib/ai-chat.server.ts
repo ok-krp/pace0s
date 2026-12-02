@@ -29,14 +29,27 @@ function errorResponse(error: unknown, startedAt: number) {
 async function authenticatedClient(request: Request) { const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, ""); const url = process.env.SUPABASE_URL; const key = process.env.SUPABASE_PUBLISHABLE_KEY; if (!url || !key) fail(503, "cloud_not_configured", "Le Cloud n’est pas configuré côté serveur."); if (!token) fail(401, "no_session", "Session expirée : reconnectez-vous pour continuer la conversation."); const client = createClient<Database>(url, key, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } }); const { data, error } = await client.auth.getUser(token); if (error || !data.user) fail(401, "auth_expired", "Authentification expirée : reconnectez-vous puis renvoyez votre message."); return { client, userId: data.user.id }; }
 function textOf(message: UIMessage) { return message.parts.filter((part) => part.type === "text").map((part) => ("text" in part ? part.text : "")).join("\n"); }
 function modelMessageText(message: unknown) { const candidate = message as { content?: unknown } | null; if (!candidate || !("content" in candidate)) return ""; if (typeof candidate.content === "string") return candidate.content; if (!Array.isArray(candidate.content)) return ""; return candidate.content.map((part) => { const item = part as { type?: unknown; text?: unknown }; return item?.type === "text" && typeof item.text === "string" ? item.text : ""; }).join("\n"); }
-function latestUserIntent(messages: readonly unknown[]) { const lastUser = [...messages].reverse().find((message) => (message as { role?: unknown } | null)?.role === "user"); return modelMessageText(lastUser); }
+function latestUserIntent(messages: readonly unknown[]) {
+  const lastUser = [...messages].reverse().find((message) => (message as { role?: unknown } | null)?.role === "user");
+  if (!lastUser) return "";
+  const parts = (lastUser as { parts?: unknown }).parts;
+  if (Array.isArray(parts)) {
+    return parts.map((part) => {
+      const item = part as { type?: unknown; text?: unknown } | null;
+      return item?.type === "text" && typeof item.text === "string" ? item.text : "";
+    }).filter(Boolean).join("\n");
+  }
+  return modelMessageText(lastUser);
+}
 function requestsNutritionAdd(messages: readonly unknown[]) {
-  const intent = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").normalize("NFD").replace(/\\p{Diacritic}/gu, "").replace(/\\s+/g, " ").trim();
+  const intent = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s+/g, " ").trim();
   if (!intent) return false;
+  // Do not turn a refusal or a request not to log into a write operation.
+  if (/\b(?:n[' ](?:ajoute|ajouter|enregistre|enregistrer|note|noter|consigne|consigner) pas|ne\s+(?:ajoute|ajouter|enregistre|enregistrer|note|noter|consigne|consigner)\s+pas)\b/i.test(intent)) return false;
   // The daily Nutrition chat is a logging surface: explicit add verbs and
   // first-person meal descriptions are treated as append-only log requests.
-  return /\\b(?:ajoute|ajouter|enregistre|enregistrer|note|noter|log(?:ue|uer)?|consigne|consigner)\\b/i.test(intent)
-    || /\\b(?:j'ai mange|je viens de manger|j'ai pris|je viens de prendre|je viens de consommer|ce matin|ce midi|a midi|a dejeuner|au dejeuner|au petit[- ]dejeuner|ce soir|au diner|pour le diner|pour le dejeuner)\\b/i.test(intent);
+  return /\b(?:ajoute|ajouter|enregistre|enregistrer|note|noter|log(?:ue|uer)?|consigne|consigner)\b/i.test(intent)
+    || /\b(?:j'ai mange|je viens de manger|j'ai pris|je viens de prendre|je viens de consommer|ce matin|ce midi|a midi|a dejeuner|au dejeuner|au petit[- ]dejeuner|ce soir|au diner|pour le diner|pour le dejeuner)\b/i.test(intent);
 }
 function explicitlyDeletesWholeMeal(messages: readonly unknown[]) { const text = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); if (!text || /\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(text)) return false; return /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\s+(?:ce|cet|cette|le|la|les|mon|ma|mes)\s+(?:repas|plat)\b/i.test(text); }
 function normalizeFoodName(name: string) { return name.replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "").replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim().toLocaleLowerCase("fr-FR"); }
