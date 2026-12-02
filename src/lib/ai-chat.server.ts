@@ -31,7 +31,7 @@ function textOf(message: UIMessage) { return message.parts.filter((part) => part
 function modelMessageText(message: unknown) { const candidate = message as { content?: unknown } | null; if (!candidate || !("content" in candidate)) return ""; if (typeof candidate.content === "string") return candidate.content; if (!Array.isArray(candidate.content)) return ""; return candidate.content.map((part) => { const item = part as { type?: unknown; text?: unknown }; return item?.type === "text" && typeof item.text === "string" ? item.text : ""; }).join("\n"); }
 function latestUserIntent(messages: readonly unknown[]) { const lastUser = [...messages].reverse().find((message) => (message as { role?: unknown } | null)?.role === "user"); return modelMessageText(lastUser); }
 function requestsNutritionAdd(messages: readonly unknown[]) {
-  const intent = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\\s+/g, " ").trim();
+  const intent = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").normalize("NFD").replace(/\\p{Diacritic}/gu, "").replace(/\\s+/g, " ").trim();
   if (!intent) return false;
   // The daily Nutrition chat is a logging surface: explicit add verbs and
   // first-person meal descriptions are treated as append-only log requests.
