@@ -183,11 +183,11 @@ function NutritionMessage({ message, onApproval }: { message: UIMessage; onAppro
     if (state === "output-available" && output && typeof output === "object") {
       const value = output as Record<string, unknown>;
       if (typeof value.message !== "string") return null;
-      return value.ok === false ? \`Ajout non effectué : \${value.message}\` : value.message;
+      return value.ok === false ? "Ajout non effectué : " + value.message : value.message;
     }
     if (state === "output-error") {
       const error = typeof candidate.errorText === "string" ? candidate.errorText : "Le traitement de l’action a échoué.";
-      return \`Échec de l’action Nutrition : \${error}\`;
+      return "Échec de l’action Nutrition : " + error;
     }
     if (state === "output-denied") return "Ajout refusé : aucune modification n’a été effectuée.";
     return null;
@@ -204,5 +204,5 @@ function NutritionMessage({ message, onApproval }: { message: UIMessage; onAppro
     : hasPendingTool
       ? "Enregistrement du repas en cours…"
       : "L’IA n’a renvoyé aucune confirmation. L’ajout n’est pas confirmé.";
-  return <div className={\`flex \${assistant ? "justify-start" : "justify-end"}\`}><div className={\`max-w-[88%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap \${assistant ? "glass-thin" : "bg-primary text-primary-foreground"}\`}>{visibleText || (assistant ? emptyAssistantFallback : "")}{approvals.map((id) => <div key={id} className="mt-3 flex gap-2"><Button size="sm" onClick={() => onApproval(id, true)}><Check className="size-3.5 mr-1" />Ajouter</Button><Button size="sm" variant="outline" onClick={() => onApproval(id, false)}><X className="size-3.5 mr-1" />Refuser</Button></div>)}</div></div>;
+  return <div className={"flex " + (assistant ? "justify-start" : "justify-end")}><div className={"max-w-[88%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap " + (assistant ? "glass-thin" : "bg-primary text-primary-foreground")}>{visibleText || (assistant ? emptyAssistantFallback : "")}{approvals.map((id) => <div key={id} className="mt-3 flex gap-2"><Button size="sm" onClick={() => onApproval(id, true)}><Check className="size-3.5 mr-1" />Ajouter</Button><Button size="sm" variant="outline" onClick={() => onApproval(id, false)}><X className="size-3.5 mr-1" />Refuser</Button></div>)}</div></div>;
 }
