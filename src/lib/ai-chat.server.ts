@@ -45,11 +45,13 @@ function requestsNutritionAdd(messages: readonly unknown[]) {
   const intent = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s+/g, " ").trim();
   if (!intent) return false;
   // Do not turn a refusal or a request not to log into a write operation.
-  if (/\b(?:n[' ](?:ajoute|ajouter|enregistre|enregistrer|note|noter|consigne|consigner) pas|ne\s+(?:ajoute|ajouter|enregistre|enregistrer|note|noter|consigne|consigner)\s+pas)\b/i.test(intent)) return false;
+  const logVerbs = "(?:ajoute|ajouter|enregistre|enregistrer|note|noter|log(?:ue|uer)?|consigne|consigner)";
+  if (new RegExp("\\\\b(?:n[' ]" + logVerbs + "\\\\s+pas|ne\\\\s+(?:(?:me|te|lui|nous|vous|le|la|les)\\\\s+|l')*" + logVerbs + "\\\\s+pas)\\\\b", "i").test(intent)
+    || /\\b(?:ne\\s+(?:veux|souhaite|voudrais)\\s+pas|n'ai\\s+pas\\s+envie)\\b.*\\b(?:ajoute|ajouter|enregistre|enregistrer|note|noter|consigne|consigner)\\b/i.test(intent)) return false;
   // The daily Nutrition chat is a logging surface: explicit add verbs and
-  // first-person meal descriptions are treated as append-only log requests.
-  return /\b(?:ajoute|ajouter|enregistre|enregistrer|note|noter|log(?:ue|uer)?|consigne|consigner)\b/i.test(intent)
-    || /\b(?:j'ai mange|je viens de manger|j'ai pris|je viens de prendre|je viens de consommer|ce matin|ce midi|a midi|a dejeuner|au dejeuner|au petit[- ]dejeuner|ce soir|au diner|pour le diner|pour le dejeuner)\b/i.test(intent);
+  // first-person statements that clearly report consumed food are log requests.
+  return new RegExp("\\\\b" + logVerbs + "\\\\b", "i").test(intent)
+    || /\\b(?:j'ai mange|je viens de manger|j'ai pris|je viens de prendre|j'ai consomme|je viens de consommer|j'ai bu|je viens de boire|j'ai dejeune|j'ai dine)\\b/i.test(intent);
 }
 function explicitlyDeletesWholeMeal(messages: readonly unknown[]) { const text = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); if (!text || /\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(text)) return false; return /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\s+(?:ce|cet|cette|le|la|les|mon|ma|mes)\s+(?:repas|plat)\b/i.test(text); }
 function normalizeFoodName(name: string) { return name.replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "").replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim().toLocaleLowerCase("fr-FR"); }
