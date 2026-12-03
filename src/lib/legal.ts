@@ -52,7 +52,14 @@ export function writeLocalLegalConsent(opts: LegalConsentOptions) {
 }
 
 export function isLegalCategoryAllowed(category: keyof LegalConsentOptions): boolean {
-  return readLocalLegalConsent()?.opts?.[category] === true;
+  const opts = readLocalLegalConsent()?.opts;
+  if (!opts) return false;
+  if (category === "ai" || category === "ai_processing") {
+    // ai_processing is authoritative. Fall back to the old "ai" flag only
+    // for locally cached consent written before the granular option existed.
+    return typeof opts.ai_processing === "boolean" ? opts.ai_processing : opts.ai === true;
+  }
+  return opts[category] === true;
 }
 
 export function regionLabel(region: LegalRegion): string {
