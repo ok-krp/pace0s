@@ -4,13 +4,10 @@ import type { PaceDatabase } from "./pace-database";
 
 function createSupabaseClient() {
   // Browser-safe Supabase configuration: publishable keys are intended for public clients.
-  // Prefer Vite env vars when configured, with the PaceOS project values as a production-safe fallback.
-  const SUPABASE_URL =
-    import.meta.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "https://cduyjejftorfuxuwhbqt.supabase.co";
+  // Require deployment-specific values. A stale fallback could silently connect a new deployment to a retired Supabase project.
+  const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const SUPABASE_PUBLISHABLE_KEY =
-    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.SUPABASE_PUBLISHABLE_KEY ||
-    "sb_publishable_2C2_WSyuDwMzT8uRB2uO_A_f-J2zTfQ";
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     const missing = [
@@ -27,8 +24,10 @@ function createSupabaseClient() {
       storage: typeof window !== "undefined" ? localStorage : undefined,
       persistSession: true,
       autoRefreshToken: true,
+      // OAuth redirects return a short-lived, single-use code instead of
+      // placing access/refresh tokens directly in the URL fragment.
       flowType: "pkce",
-      detectSessionInUrl: false,
+      detectSessionInUrl: true,
     },
   });
 }
@@ -41,3 +40,16 @@ export const supabase = new Proxy({} as ReturnType<typeof createSupabaseClient>,
     return Reflect.get(_supabase, prop, receiver);
   },
 });
+
+// Pace's Supabase project rejects public Realtime channels. Keep that
+// invariant in one place so a future subscriber cannot silently omit it.
+type RealtimeChannelOptions = NonNullable<Parameters<typeof supabase.channel>[1]>;
+export function createPrivateRealtimeChannel(
+  topic: string,
+  options: Partial<RealtimeChannelOptions> = {},
+) {
+  return supabase.channel(topic, {
+    ...options,
+    config: { ...options.config, private: true },
+  });
+}
