@@ -20,6 +20,7 @@ const atomicConsentMigration = fs.readFileSync("supabase/migrations/202610151115
 const legalFunctions = fs.readFileSync("src/lib/legal.functions.ts", "utf8");
 assert.match(atomicConsentMigration, /save_legal_consent_atomic/);
 assert.match(atomicConsentMigration, /auth\.uid\(\) <> p_user_id/);
+assert.match(atomicConsentMigration, /p_opts is null or jsonb_typeof\(p_opts\) is distinct from 'object'/i);
 assert.match(atomicConsentMigration, /insert into public\.consent_records/);
 assert.match(legalFunctions, /rpc\(\s*"save_legal_consent_atomic"/);
 assert.match(legalFunctions, /\.eq\("legal_version", LEGAL_VERSIONS\.eula\)/);
