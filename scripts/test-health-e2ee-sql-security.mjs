@@ -32,6 +32,50 @@ assert.match(pairing, /create or replace function public\.confirm_pairing_sessio
 assert.match(pairing, /create or replace function public\.create_pairing_envelope/i);
 assert.match(pairing, /create or replace function public\.complete_pairing_session/i);
 assert.match(pairing, /create or replace function public\.get_pairing_session/i);
+assert.equal(
+  (pairing.match(/^CREATE OR REPLACE FUNCTION public\./gim) ?? []).length,
+  6,
+  "pairing migration must define exactly the six expected RPC functions once",
+);
+assert.ok(
+  pairing.includes("if p_secret_hash is null or p_secret_hash !~ '^[0-9a-f]{64}assert.ok((pairing.match(/set search_path to ''/gi) ?? []).length >= 6);
+assert.ok((pairing.match(/has_current_health_e2ee_consent\(\)/gi) ?? []).length >= 6);
+assert.match(pairing, /p_challenge is null or length\(p_challenge\) < 1 or length\(p_challenge\) > 256/i);
+assert.match(pairing, /p_envelope is null or length\(p_envelope\) < 1 or length\(p_envelope\) > 100000/i);
+assert.match(pairing, /p_key_version is null or p_key_version < 1 or p_key_version > 100/i);
+assert.match(pairing, /p_algorithm is distinct from 'ECDH-P256\/HKDF-SHA256\/AES-256-KW'/i);
+
+const invalidSecretBranch = bruteForceFix.slice(
+  bruteForceFix.indexOf("if encode(extensions.digest"),
+  bruteForceFix.indexOf("if jsonb_typeof(p_ephemeral_pub)", bruteForceFix.indexOf("if encode(extensions.digest")),
+);
+assert.ok(invalidSecretBranch.includes("attempt_count = v_attempt"));
+assert.ok(invalidSecretBranch.includes("status = case"));
+assert.match(invalidSecretBranch, /-- Do not raise here: an uncaught exception would roll back attempt_count\.[\s\S]*return;/);
+assert.doesNotMatch(invalidSecretBranch, /raise exception/i);
+
+for (const fn of [
+  "delete_temporary_workout_after_finish",
+  "delete_user_data",
+  "prevent_audit_log_mutation",
+  "set_deletion_request_updated_at",
+  "sync_sport_user_state",
+  "touch_ai_provider_secret_updated_at",
+]) {
+  assert.ok(
+    internalSearchPath.includes(`alter function public.${fn}()`) ||
+      (fn === "delete_user_data" && internalSearchPath.includes("alter function public.delete_user_data(uuid)")),
+    `internal search_path hardening must target existing function ${fn}`,
+  );
+}
+assert.doesNotMatch(internalSearchPath, /alter function public\.handle_new_user\(\)/i);
+
+console.log("Health E2EE SQL security boundary contract: PASS");
+ then"),
+  "pairing secret hash must retain strict SHA-256 hex validation",
+);
+assert.equal((pairing.match(/p_challenge is null/g) ?? []).length, 1);
+assert.equal((pairing.match(/p_envelope is null/g) ?? []).length, 1);
 assert.ok((pairing.match(/security definer/gi) ?? []).length >= 6);
 assert.ok((pairing.match(/set search_path to ''/gi) ?? []).length >= 6);
 assert.ok((pairing.match(/has_current_health_e2ee_consent\(\)/gi) ?? []).length >= 6);
