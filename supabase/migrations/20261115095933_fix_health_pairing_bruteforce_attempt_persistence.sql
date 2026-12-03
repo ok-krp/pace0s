@@ -39,10 +39,8 @@ begin
   end if;
 
   if v_session.expires_at <= now() then
-    update public.health_e2ee_pairing_sessions
-    set status = 'expired', updated_at = now()
-    where id = p_session_id
-      and status not in ('completed','rejected');
+    -- Raising an exception rolls back writes in this transaction; do not
+    -- attempt to persist an expiry update immediately before the exception.
     raise exception 'Session expired';
   end if;
 
@@ -54,7 +52,7 @@ begin
     raise exception 'Invalid state transition';
   end if;
 
-  if encode(digest(convert_to(p_secret_plaintext, 'UTF8'), 'sha256'), 'hex')
+  if encode(extensions.digest(convert_to(p_secret_plaintext, 'UTF8'), 'sha256'), 'hex')
        is distinct from v_session.secret_hash then
     v_attempt := v_session.attempt_count + 1;
 
