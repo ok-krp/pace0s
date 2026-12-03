@@ -94,4 +94,25 @@ assert.match(workspaceMigration, /create or replace function public\.prepare_acc
 assert.match(workspaceMigration, /transferred_workspaces/i);
 assert.match(workspaceMigration, /deleted_private_workspaces/i);
 
+
+const claimStart = source.indexOf("async function claimDeletionRequest");
+const claimEnd = source.indexOf("\n}\n\nexport const deleteMyAccount", claimStart);
+assert.ok(claimStart >= 0 && claimEnd > claimStart, "deletion claim helper must exist");
+const claimHelper = source.slice(claimStart, claimEnd);
+assert.match(claimHelper, /rpc\("claim_account_deletion_request"/);
+assert.match(claimHelper, /already processing/i);
+assert.match(deletionHandler, /claimDeletionRequest\(userId, adminDb\)/);
+assert.ok(
+  deletionHandler.indexOf("claimDeletionRequest(userId, adminDb)") <
+    deletionHandler.indexOf("assertNoSharedSportReferences(adminDb, userId, programIds, exerciseIds)"),
+  "deletion must be serialized before preflight and cleanup",
+);
+assert.match(deletionHandler, /\.eq\("id", request\.id\)/);
+assert.match(workspaceMigration, /create or replace function public\.claim_account_deletion_request/i);
+assert.match(workspaceMigration, /pg_catalog\.pg_advisory_xact_lock/i);
+assert.match(workspaceMigration, /pg_catalog\.hashtextextended\(p_user_id::text, 0\)/i);
+assert.ok(workspaceMigration.includes("v_updated_at > now() - interval '30 minutes'"));
+assert.match(workspaceMigration, /revoke all on function public\.claim_account_deletion_request\(uuid\) from public, anon, authenticated/i);
+assert.match(workspaceMigration, /grant execute on function public\.claim_account_deletion_request\(uuid\) to service_role/i);
+
 console.log("account Storage ownership cleanup contract: PASS");
