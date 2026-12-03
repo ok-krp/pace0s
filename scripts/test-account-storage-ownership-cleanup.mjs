@@ -32,10 +32,37 @@ assert.match(cleanup, /offset \+= 100/);
 const deletionStart = source.indexOf("export const deleteMyAccount");
 assert.ok(deletionStart >= 0, "account deletion handler must exist");
 const deletionHandler = source.slice(deletionStart);
+const sportGuardStart = source.indexOf("async function assertNoSharedSportReferences");
+const sportGuardEnd = source.indexOf("\n}\n\nasync function deleteRowsByIds", sportGuardStart);
+assert.ok(sportGuardStart >= 0 && sportGuardEnd > sportGuardStart, "shared sport preflight must exist");
+const sportGuard = source.slice(sportGuardStart, sportGuardEnd);
+for (const table of [
+  "sport_workout_sessions",
+  "sport_program_items",
+  "sport_workout_exercises",
+  "sport_progression_targets",
+]) {
+  assert.ok(sportGuard.includes(`from("${table}")`), `shared reference preflight must inspect ${table}`);
+}
+assert.match(sportGuard, /\.neq\("user_id", userId\)/);
+assert.match(sportGuard, /\.neq\("sport_programs\.user_id", userId\)/);
+assert.match(sportGuard, /\.neq\("sport_workout_sessions\.user_id", userId\)/);
+assert.match(sportGuard, /blockers\.length/);
+
 assert.ok(
   deletionHandler.indexOf("removeOwnedStorageObjects(adminDb, userId)") <
     deletionHandler.indexOf("for (const table of DELETE_TABLES)"),
   "all owned Storage objects must be removed and verified before SQL deletion",
+);
+assert.ok(
+  deletionHandler.indexOf("assertNoSharedSportReferences(adminDb, userId, programIds, exerciseIds)") <
+    deletionHandler.indexOf("deleteOwnedSportChildren(adminDb, programIds, sessionIds)"),
+  "shared sport references must be checked before child rows are deleted",
+);
+assert.ok(
+  deletionHandler.indexOf("deleteOwnedSportChildren(adminDb, programIds, sessionIds)") <
+    deletionHandler.indexOf("removeOwnedStorageObjects(adminDb, userId)"),
+  "sport child rows must be deleted only after the shared-reference preflight",
 );
 assert.ok(
   deletionHandler.indexOf('adminDb.rpc("prepare_account_deletion"') <
