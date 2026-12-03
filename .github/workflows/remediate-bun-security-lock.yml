@@ -29,7 +29,8 @@ jobs:
       - name: Update vulnerable direct and transitive dependencies
         run: |
           set -euo pipefail
-          bun update cross-spawn@7.1.0 seroval@1.6.11 undici@7.30.1 vite@8.3.3 launch-editor@2.14.2
+          # Vite 8.3.3 also addresses the Vite/launch-editor advisories; launch-editor is not a standalone package in this lockfile.
+          bun update cross-spawn@7.1.0 seroval@1.6.11 undici@7.30.1 vite@8.3.3
           bun update zod@4.6.6
 
       - name: Verify the regenerated lockfile is frozen-installable
