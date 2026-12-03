@@ -1188,8 +1188,21 @@ assert.doesNotMatch(
   /supabaseAdmin/,
   "Nutrition photo analysis must not require a privileged server Supabase key for user-owned Storage objects",
 );
-assert.match(nutritionAiServer, /FALLBACK_AI_MODEL = "google\/gemini-3.5-flash-lite"/, "Photo AI must use a supported, distinct fallback model");
-assert.doesNotMatch(nutritionAiServer, /status === 400/, "Invalid photo requests must not be retried as transient provider-capacity failures");
+assert.ok(
+  nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.5-flash-lite", "google/gemini-3.1-flash-lite"] as const;'),
+  "Photo AI must have two distinct, supported vision fallback models",
+);
+assert.ok(
+  nutritionAiServer.includes("const modelCandidates = [AI_MODEL, ...FALLBACK_AI_MODELS];")
+    && nutritionAiServer.includes("maxRetries: 0,")
+    && nutritionAiServer.includes("model: getGeminiModel(modelName),"),
+  "Photo AI must advance across unique models instead of retrying the same overloaded model",
+);
+assert.ok(
+  nutritionAiServer.includes('typeof candidate?.statusCode === "number"')
+    && nutritionAiServer.includes("if (status === 400 || status === 401 || status === 403) return false;"),
+  "Photo AI must inspect provider statusCode and avoid retries for malformed or unauthorized requests",
+);
 assert.match(
   nutritionAiServer,
   /context\.supabase\.storage\.from\(PHOTO_BUCKET\)\.download\(path!\)/,
