@@ -209,6 +209,7 @@ assert.match(packageScripts["test:sync"], /node --experimental-strip-types scrip
 
 const nutritionAi = read("src/lib/ai-chat.server.ts");
 const aiConsent = read("src/lib/ai-consent.server.ts");
+const nutritionAiServer = read("src/lib/nutrition-ai.functions.ts");
 const nutritionAiChat = read("src/components/NutritionDailyAiChat.tsx");
 const nutritionLog = read("src/lib/nutrition-log.ts");
 const nutritionRoute = read("src/routes/nutrition.tsx");
@@ -1154,7 +1155,6 @@ assert.equal(
   "All web Realtime subscriptions must use the centralized private-channel factory",
 );
 
-const nutritionAiServer = read("src/lib/nutrition-ai.functions.ts");
 assert.doesNotMatch(
   nutritionAiServer,
   /supabaseAdmin/,
