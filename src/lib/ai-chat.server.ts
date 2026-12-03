@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { consumeStream, convertToModelMessages, stepCountIs, streamText, tool, type UIMessage, type ToolExecutionOptions } from "ai";
+import { consumeStream, convertToModelMessages, stepCountIs, streamText, tool, type ToolSet, type UIMessage, type ToolExecutionOptions } from "ai";
 import { z } from "zod";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { hasCurrentAiProcessingConsent } from "./ai-consent.server";
@@ -260,7 +260,7 @@ export async function handleAiChat(request: Request) {
     const runtime = await getAiRuntimeConfig(client, userId, agentType); const preferences = await getPreferencesServer(client, userId);
     if (!ephemeral && newest?.role === "user") { const text = textOf(newest); const { data: exists } = await client.from("ai_messages").select("id").eq("conversation_id", conversationId).eq("user_id", userId).eq("model_message_id", newest.id).maybeSingle(); if (!exists) { const { error } = await client.from("ai_messages").insert({ conversation_id: conversationId, user_id: userId, role: "user", parts: newest.parts as unknown as Json, plain_text: text, model_message_id: newest.id }); if (error) fail(503, "db_write_error", "Votre message n’a pas pu être enregistré."); } }
     const [dataContext, summary] = await Promise.all([agentType === "coach" ? contextForCoach(client, userId, preferences.permissions) : Promise.resolve({}), !ephemeral && preferences.memory_level !== "none" ? rollingSummary(client, userId, conversationId, runtime.gateway, runtime.model) : Promise.resolve("")]);
-    const tools = agentType === "coach"
+    const tools: ToolSet = agentType === "coach"
       ? {
           ...coachTools(client, userId, conversationId, preferences.permissions, messages),
           ...canonicalSportTools(client, userId, preferences.permissions.sport, async (actionType, label, payload, status) => {
