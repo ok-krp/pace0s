@@ -132,16 +132,8 @@ assert.match(
   consentMigration,
   /grant insert \(user_id, consent_type, granted, legal_version, policy_version\)[\s\S]*on public\.consent_records to authenticated/i,
 );
-const granularConsentStart = legalFunctions.indexOf("const records = GRANULAR_TYPES.map");
-const granularConsentEnd = legalFunctions.indexOf(".from(\"consent_records\").insert(records)", granularConsentStart);
-assert.ok(
-  granularConsentStart >= 0 && granularConsentEnd > granularConsentStart,
-  "granular consent write path must remain identifiable",
-);
-assert.doesNotMatch(
-  legalFunctions.slice(granularConsentStart, granularConsentEnd),
-  /created_at\s*:/,
-  "client must not submit the server-owned consent timestamp",
-);
+assert.match(legalFunctions, /rpc\(\s*"save_legal_consent_atomic"/);
+assert.doesNotMatch(legalFunctions, /from\("consent_records"\)\.insert\(/);
+assert.doesNotMatch(legalFunctions, /created_at\s*:/, "client must not submit the server-owned consent timestamp");
 
 console.log("Health E2EE SQL security boundary contract: PASS");
