@@ -11,7 +11,7 @@ const PHOTO_BUCKET = "nutrition-ai";
 const MAX_PHOTO_BYTES = 50 * 1024 * 1024;
 const visionItemSchema = z.object({ name: z.string().min(1).max(200), brand: z.string().nullable().default(null), grams: z.number().min(0).max(50000), kcal: z.number().min(0).max(20000), protein_g: z.number().min(0).max(1000), carbs_g: z.number().min(0).max(1000), fat_g: z.number().min(0).max(1000), fiber_g: z.number().min(0).max(500), sugar_g: z.number().min(0).max(500), sodium_mg: z.number().min(0).max(10000) });
 const visionSchema = z.object({ dish_name: z.string().min(1).max(300), items: z.array(visionItemSchema).max(50), health_score: z.enum(["green", "orange", "red"]), quality: z.enum(["bulking", "cutting", "balanced", "treat"]), confidence: z.number().min(0).max(1), confidence_note: z.string().default(""), notes: z.string().default("") });
-const FALLBACK_AI_MODEL = "google/gemini-3.5-flash-lite";
+const FALLBACK_AI_MODELS = ["google/gemini-3.5-flash-lite", "google/gemini-3.1-flash-lite"] as const;
 
 function getGeminiModel(model = AI_MODEL) {
   const key = process.env.GEMINI_API_KEY;
@@ -20,10 +20,18 @@ function getGeminiModel(model = AI_MODEL) {
 }
 
 function isTransientVisionCapacityError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  const candidate = error as { status?: unknown } | null;
-  const status = typeof candidate?.status === "number" ? candidate.status : 0;
-  return status === 404 || status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504 || /model.*not found|unsupported.*model|high demand|overloaded|resource.?exhausted|rate.?limit|too many requests|temporarily unavailable|timeout/i.test(message);
+  const candidate = error as { status?: unknown; statusCode?: unknown; isRetryable?: unknown; cause?: unknown } | null;
+  const statusValue = typeof candidate?.statusCode === "number" ? candidate.statusCode : candidate?.status;
+  const status = typeof statusValue === "number" ? statusValue : 0;
+  const message = [error, candidate?.cause]
+    .map((value) => value instanceof Error ? value.message : String(value ?? ""))
+    .join(" ");
+
+  // Authentication, permission and malformed-request errors are not fixed by changing models.
+  if (status === 400 || status === 401 || status === 403) return false;
+  return status === 404 || status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504
+    || candidate?.isRetryable === true
+    || /model.*not found|unsupported.*model|high demand|overloaded|resource.?exhausted|rate.?limit|too many requests|temporarily unavailable|timeout/i.test(message);
 }
 
 async function generateFoodVision(prompt: string, imageDataUrl: string, contentType: string) {
@@ -34,14 +42,28 @@ async function generateFoodVision(prompt: string, imageDataUrl: string, contentT
       { type: "file" as const, data: imageDataUrl, mediaType: contentType },
     ],
   }];
+  const modelCandidates = [AI_MODEL, ...FALLBACK_AI_MODELS];
 
-  try {
-    return await generateText({ maxRetries: 0, model: getGeminiModel(), messages });
-  } catch (error) {
-    if (!isTransientVisionCapacityError(error)) throw error;
-    console.warn("[nutrition-ai] Gemini primary model unavailable; trying fallback model.");
-    return await generateText({ maxRetries: 1, model: getGeminiModel(FALLBACK_AI_MODEL), messages });
+  for (const [index, modelName] of modelCandidates.entries()) {
+    try {
+      const response = await generateText({
+        // Do not spend a second attempt on the same overloaded model; move to an independent model.
+        maxRetries: 0,
+        model: getGeminiModel(modelName),
+        messages,
+      });
+      if (index > 0) console.info("[nutrition-ai] Photo vision recovered with fallback model.", { model: modelName });
+      return response;
+    } catch (error) {
+      if (!isTransientVisionCapacityError(error) || index === modelCandidates.length - 1) throw error;
+      console.warn("[nutrition-ai] Photo vision model unavailable; switching to next model.", {
+        failedModel: modelName,
+        nextModel: modelCandidates[index + 1],
+      });
+    }
   }
+
+  throw new Error("Aucun modèle d’analyse photo n’est actuellement disponible.");
 }
 function storagePathForUser(userId: string, path: string) { const normalized = path.replace(/^\/+/, ""); if (!normalized || normalized.includes("..") || !normalized.startsWith(`${userId}/`)) throw new Error("Référence image invalide."); return normalized; }
 
