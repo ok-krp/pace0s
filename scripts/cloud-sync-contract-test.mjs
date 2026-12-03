@@ -215,6 +215,7 @@ const nutritionAiServer = read("src/lib/nutrition-ai.functions.ts");
 const nutritionAiChat = read("src/components/NutritionDailyAiChat.tsx");
 const nutritionLog = read("src/lib/nutrition-log.ts");
 const nutritionRoute = read("src/routes/nutrition.tsx");
+const scanRoute = read("src/routes/scan.tsx");
 assert.match(nutritionLog, /function activeNutritionAccountId\(\)[\s\S]*pace\.__account_scope[\s\S]*scope !== "__guest__"/, "Nutrition local bridge must identify the account whose local snapshot is active");
 assert.match(nutritionLog, /refreshNutritionFromFoodLog\([\s\S]*expectedUserId = options\.expectedUserId \?\? activeNutritionAccountId\(\)[\s\S]*activeNutritionAccountId\(\) !== expectedUserId[\s\S]*user\.id !== expectedUserId/, "An in-flight Nutrition refresh must remain bound to the user who started it");
 assert.match(nutritionLog, /persistNutritionItem\([\s\S]*expectedUserId = activeNutritionAccountId\(\)[\s\S]*user\.id !== expectedUserId/, "Manual Nutrition inserts must remain bound to the account active when the action started");
@@ -1244,7 +1245,7 @@ assert.equal(sleepPersistDecision({ cloudLoaded: true, hasUserEdited: true }), t
 assert.deepEqual(sleepDefaults, { start: "23:30", end: "07:00", quality: 8 });
 
 
-const scanRoute = read("src/routes/scan.tsx");
+
 const photoButtonStart = scanRoute.indexOf('onClick={() => fileRef.current?.click()}');
 const photoButtonEnd = scanRoute.indexOf("</motion.button>", photoButtonStart);
 const photoInputIndex = scanRoute.indexOf("<input ref={fileRef}");
