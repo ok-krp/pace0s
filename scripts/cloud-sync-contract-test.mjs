@@ -53,7 +53,7 @@ assert.ok(visualTheme.includes("aside.pace-desktop-sidebar"),
   "Liquid Glass desktop positioning must not override the mobile drawer");
 assert.ok(!wallpaper.includes("const overlay = isDark") && wallpaper.includes('url("${choice.dataUrl}")') && wallpaper.includes('url("${url}")'),
   "Custom wallpaper colors must be rendered without a tinting overlay");
-assert.ok(settings.includes("settings-tabs-list") && settings.includes("settings-tabs-trigger[data-state=active]") && !settings.includes("text-white drop-shadow-sm"),
+assert.ok(settings.includes("settings-tabs-list") && settings.includes("settings-tabs-trigger") && appStyles.includes('.settings-tabs-trigger[data-state="active"]') && !settings.includes("text-white drop-shadow-sm"),
   "Settings tabs and labels must use the same theme-aware material and foreground tokens");
 const syncRpcTrimMigration = read("supabase/migrations/20261127100638_fix_user_state_sync_rpc_trim.sql");
 assert.match(syncRpcTrimMigration, /pg_catalog\.btrim\(p_updated_by\)/,
