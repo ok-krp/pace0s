@@ -12,15 +12,25 @@ const migrations = await readFile("supabase/migrations/20260902092340_fix_event_
 
 assert.match(
   engine,
-  /const reconcileTimer = window\.setInterval\([\s\S]*document\.visibilityState === "visible" && allowed\(\)[\s\S]*void syncNow\(\)[\s\S]*60_000/,
-  "user_state remote changes must reconcile through a foreground-only 60-second filtered pull",
+  /const reconcileTimer = window\.setInterval\(\(\) => \{[\s\S]*document\.visibilityState === "visible"[\s\S]*reconcileConsentFromServer\(\)[\s\S]*60_000/,
+  "user_state remote changes and server-side consent must reconcile through a foreground-only 60-second cycle",
 );
 assert.equal(engine.includes("location.reload"), false, "sync engine must not reload the app");
 assert.match(engine, /onLocalWrite\(/, "local writes must be observed through an explicit mutation event");
 assert.doesNotMatch(
   engine,
-  /postgres_changes|channel\.subscribe\(|realtimeHealthy|startRealtime|stopRealtime/,
-  "generic user_state Realtime must stay disabled while its documented filters cannot exclude local prefixes",
+  /\.on\(\s*["']postgres_changes["']/,
+  "user_state must not use Postgres Changes where device-local prefix filters cannot be applied before payload delivery",
+);
+assert.match(
+  engine,
+  /const startRealtime = \(\) => \{[\s\S]*session\?\.access_token[\s\S]*allowed\(\)[\s\S]*createPrivateRealtimeChannel\(topic\)[\s\S]*on\("broadcast", \{ event: "user_state_changed" \}/,
+  "Remote changes must use low-payload private Broadcast only while cloud-sync consent is active",
+);
+assert.match(
+  engine,
+  /const stopRealtime = \(\) => \{[\s\S]*supabase\.removeChannel\(previous\)/,
+  "Withdrawing cloud-sync consent must remove the private Broadcast channel",
 );
 assert.match(
   engine,

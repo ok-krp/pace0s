@@ -67,6 +67,8 @@ class PaceComplianceService {
           .select('region,eula_version,privacy_version,consented_at,ip_country,opts')
           .eq('user_id', userId)
           .order('updated_at', ascending: false)
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
           .limit(1);
 
       if (value.auth.currentUser?.id != userId) {
@@ -114,6 +116,8 @@ class PaceComplianceService {
           .select('opts')
           .eq('user_id', user.id)
           .order('updated_at', ascending: false)
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
           .limit(1);
       if (value.auth.currentUser?.id != user.id || rows.isEmpty) return false;
       return legalConsentOptionGranted(rows.first['opts'], 'sync_cloud');

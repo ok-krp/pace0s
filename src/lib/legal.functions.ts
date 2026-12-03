@@ -49,6 +49,8 @@ export const getLegalConsentStatus = createServerFn({ method: "GET" })
       context.supabase
         .from("consent_records")
         .select("consent_type,granted,created_at")
+        .eq("legal_version", LEGAL_VERSIONS.eula)
+        .eq("policy_version", LEGAL_VERSIONS.privacy)
         .order("created_at", { ascending: false }),
     ]);
 
@@ -58,16 +60,36 @@ export const getLegalConsentStatus = createServerFn({ method: "GET" })
     }
 
     const opts = { ...DEFAULT_LEGAL_OPTS };
+    const seenGranularConsents = new Set<(typeof GRANULAR_TYPES)[number]>();
     for (const record of records ?? []) {
       if (!GRANULAR_TYPES.includes(record.consent_type as (typeof GRANULAR_TYPES)[number])) continue;
-      const key = record.consent_type as keyof LegalConsentOptions;
-      if (opts[key] === false) opts[key] = record.granted;
+      const key = record.consent_type as (typeof GRANULAR_TYPES)[number];
+      // Rows arrive newest-first. Preserve the first decision for every category,
+      // including an explicit false; older grants must never resurrect consent.
+      if (seenGranularConsents.has(key)) continue;
+      opts[key] = record.granted;
+      seenGranularConsents.add(key);
     }
 
     const legacy = (legal?.opts as Partial<LegalConsentOptions> | null) ?? {};
-    for (const key of ["analytics", "notifications", "sync_cloud", "ai", "marketing"] as const) {
+    for (const key of ["analytics", "notifications", "sync_cloud"] as const) {
       if (typeof legacy[key] === "boolean") opts[key] = legacy[key];
     }
+    for (const key of GRANULAR_TYPES) {
+      if (!seenGranularConsents.has(key) && typeof legacy[key] === "boolean") {
+        opts[key] = legacy[key];
+      }
+    }
+
+    // "ai" is the pre-granular alias used by older web clients. Keep it
+    // synchronized with the authoritative ai_processing decision.
+    if (!seenGranularConsents.has("ai_processing")) {
+      const legacyAi = typeof legacy.ai_processing === "boolean"
+        ? legacy.ai_processing
+        : legacy.ai === true;
+      opts.ai_processing = legacyAi;
+    }
+    opts.ai = opts.ai_processing;
 
     return {
       required: !legal,
@@ -86,6 +108,9 @@ export const saveLegalConsent = createServerFn({ method: "POST" })
     const country = getRequestCountry();
     const region = legalRegionForCountry(country);
     const now = new Date().toISOString();
+    // The old "ai" flag is a compatibility alias. The granular
+    // ai_processing switch is the single source of truth.
+    const normalizedOpts = { ...data.opts, ai: data.opts.ai_processing };
 
     const { error: legalError } = await context.supabase.from("legal_consent").upsert(
       {
@@ -95,7 +120,7 @@ export const saveLegalConsent = createServerFn({ method: "POST" })
         privacy_version: LEGAL_VERSIONS.privacy,
         ip_country: country,
         consented_at: now,
-        opts: data.opts,
+        opts: normalizedOpts,
       },
       { onConflict: "user_id,eula_version,privacy_version" },
     );
@@ -108,7 +133,7 @@ export const saveLegalConsent = createServerFn({ method: "POST" })
     const records = GRANULAR_TYPES.map((consentType) => ({
       user_id: context.userId,
       consent_type: consentType,
-      granted: data.opts[consentType],
+      granted: normalizedOpts[consentType],
       legal_version: LEGAL_VERSIONS.eula,
       policy_version: LEGAL_VERSIONS.privacy,
       created_at: now,
@@ -120,5 +145,5 @@ export const saveLegalConsent = createServerFn({ method: "POST" })
       throw new Error("Impossible d'enregistrer les consentements détaillés.");
     }
 
-    return { ok: true, region, ipCountry: country, opts: data.opts };
+    return { ok: true, region, ipCountry: country, opts: normalizedOpts };
   });

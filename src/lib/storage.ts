@@ -67,6 +67,52 @@ type StoredProgram = { id: string; items: StoredProgramItem[]; [key: string]: un
 type DomainRecord = { version: 1; updatedAt: string; mutationId: string; value: unknown };
 type LocalWriteDetail = { key: string; value: unknown; updatedAt: string; mutationId: string };
 
+/** Read JSON-backed preferences while remaining compatible with legacy raw strings. */
+function normalizeDarkPreference(value: unknown): "1" | "0" | null {
+  if (value === true || value === 1 || value === "1" || value === "true") return "1";
+  if (value === false || value === 0 || value === "0" || value === "false") return "0";
+  return null;
+}
+
+/** Read JSON-backed preferences while remaining compatible with legacy raw strings. */
+export function readLocalPreference<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    let value: unknown;
+    try { value = JSON.parse(raw); } catch { value = raw; }
+    if (key === "pace.dark") {
+      const normalized = normalizeDarkPreference(value);
+      if (normalized !== null) {
+        return (typeof fallback === "boolean" ? normalized === "1" : normalized) as T;
+      }
+    }
+    return value as T;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Persist a small account preference and immediately enqueue it for cloud sync. */
+export function persistLocalPreference<T>(key: string, value: T): void {
+  if (typeof window === "undefined") return;
+  try {
+    const serialized = JSON.stringify(value);
+    if (localStorage.getItem(key) === serialized) return;
+    localStorage.setItem(key, serialized);
+    const updatedAt = new Date().toISOString();
+    const mutationId = typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${updatedAt}-${Math.random()}`;
+    window.dispatchEvent(new CustomEvent<LocalWriteDetail>(LOCAL_WRITE_EVENT, {
+      detail: { key, value, updatedAt, mutationId },
+    }));
+  } catch (error) {
+    console.warn("[storage] preference persistence failed", key, error);
+  }
+}
+
 function syncLatestOverloadRowsToTraining(value: unknown) {
   if (typeof window === "undefined" || !value || typeof value !== "object" || Array.isArray(value)) return;
   try {

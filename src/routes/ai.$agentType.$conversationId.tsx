@@ -18,6 +18,7 @@ import { clearPendingMessage, describeChatError, logAiDebug, readPendingMessage,
 import { generateLocalAi, getLocalAiProfile, localAiSupported, type LocalAiMessage } from "@/lib/local-ai";
 
 export const Route = createFileRoute("/ai/$agentType/$conversationId")({
+  validateSearch: (search: Record<string, unknown>) => search.mode === "sport" ? { mode: "sport" as const } : {},
   params: { parse: (params) => ({ agentType: params.agentType === "build" ? "build" as const : "coach" as const, conversationId: params.conversationId }) },
   head: ({ params }) => ({ meta: [{ title: `${params.agentType === "build" ? "Assistant IA" : "Coach IA"} — Pace` }, { name: "description", content: "Assistant intelligent Pace avec historique synchronisé et actions transparentes." }, { property: "og:title", content: `${params.agentType === "build" ? "Assistant IA" : "Coach IA"} — Pace` }, { property: "og:description", content: "Assistant intelligent Pace avec historique synchronisé." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: AiConversationPage,
@@ -28,7 +29,7 @@ const SUGGESTIONS: Record<AgentType, string[]> = {
   build: ["Créer un bug : le scan se ferme trop tôt", "Proposer une amélioration pour le suivi du sommeil", "Structurer une fonctionnalité de planification des repas"],
 };
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const LOCAL_SAFE_QUERY = /^(?!.*\b(ajoute|ajouter|supprime|supprimer|modifie|modifier|mets|mettre|crée|créer|enregistre|programme|séance|exercice|nutrition|repas|poids|objectif|calories|macro|scan|photo|bug|développement|donnée|donnees|data)\b).{1,4000}$/is;
+const LOCAL_SAFE_QUERY = /^(?!.*\b(ajoute|ajouter|supprime|supprimer|modifie|modifier|mets|mettre|crée|créer|enregistre|programme|séance|exercice|nutrition|repas|poids|objectif|calories|macro|scan|photo|bug|développement|donnée|donnees|data|habitude|routine|hydratation|eau|sommeil|dormi|travail|note|bu)\b).{1,4000}$/is;
 
 class AiChatErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -42,6 +43,7 @@ class AiChatErrorBoundary extends Component<{ children: ReactNode }, { error: Er
 
 function AiConversationPage() {
   const { agentType, conversationId } = Route.useParams();
+  const { mode } = Route.useSearch();
   const navigate = useNavigate();
   const getConversation = useServerFn(getAiConversation);
   const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null);
@@ -56,7 +58,7 @@ function AiConversationPage() {
     }).catch((error) => toast.error(error instanceof Error ? error.message : "Conversation inaccessible"));
   }, [agentType, conversationId, getConversation, navigate]);
   if (!initialMessages) return <div className="min-h-[60vh] grid place-items-center"><Loader2 className="size-6 animate-spin text-primary" /></div>;
-  return <AiChatErrorBoundary><ChatWorkspace key={`${agentType}-${conversationId}`} agentType={agentType} conversationId={conversationId} initialMessages={initialMessages} title={title} ephemeral={ephemeral} onEphemeralChange={setEphemeral} /></AiChatErrorBoundary>;
+  return <AiChatErrorBoundary><ChatWorkspace key={`${agentType}-${conversationId}-${mode ?? "general"}`} agentType={agentType} mode={mode ?? "general"} conversationId={conversationId} initialMessages={initialMessages} title={title} ephemeral={ephemeral} onEphemeralChange={setEphemeral} /></AiChatErrorBoundary>;
 }
 
 async function persistClientAssistantMessage(conversationId: string, message: UIMessage) {
@@ -76,7 +78,7 @@ const MemoizedMarkdown = memo(function MemoizedMarkdown({ children }: { children
   return <ReactMarkdown>{children}</ReactMarkdown>;
 });
 
-function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephemeral, onEphemeralChange }: { agentType: AgentType; conversationId: string; initialMessages: UIMessage[]; title: string; ephemeral: boolean; onEphemeralChange: (value: boolean) => void }) {
+function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title, ephemeral, onEphemeralChange }: { agentType: AgentType; mode: "general" | "sport"; conversationId: string; initialMessages: UIMessage[]; title: string; ephemeral: boolean; onEphemeralChange: (value: boolean) => void }) {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -118,8 +120,8 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
       } finally { clearTimeout(timeout); }
     },
     prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30) } }),
-    body: { conversationId, agentType, ephemeral },
-  }), [agentType, conversationId, ephemeral]);
+    body: { conversationId, agentType, ephemeral, contextArea: mode },
+  }), [agentType, conversationId, ephemeral, mode]);
   const sendAutomaticallyWhen = useMemo(() => ({ messages }: { messages: UIMessage[] }) => {
     const last = messages.at(-1);
     if (!last || last.role !== "assistant") return false;
@@ -148,7 +150,7 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
     setFailure(null);
     if (!file) savePendingMessage(conversationId, messageText);
     try {
-      const localEligible = agentType === "coach" && !file && LOCAL_SAFE_QUERY.test(clean) && getLocalAiProfile() !== "cloud";
+      const localEligible = agentType === "coach" && mode === "general" && !file && LOCAL_SAFE_QUERY.test(clean) && getLocalAiProfile() !== "cloud";
       if (localEligible) {
         const history: LocalAiMessage[] = messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-6).map((message) => ({ role: message.role, content: message.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n") })).filter((message) => message.content.trim().length > 0);
         const localResponse = await generateLocalAi([{ role: "system", content: "Tu es Pace, un coach sportif et nutritionnel concis. Réponds en français. Tu ne modifies jamais les données et ne prétends jamais avoir effectué une action. Si une question demande une action, explique que l'action doit passer par PaceOS." }, ...history, { role: "user", content: messageText }]);
