@@ -48,6 +48,13 @@ assert.match(workspaceMigration, /on delete restrict/i);
 assert.match(workspaceMigration, /create or replace function public\.prepare_account_deletion/i);
 assert.match(workspaceMigration, /revoke all on function public\.prepare_account_deletion\(uuid\) from public, anon, authenticated/i);
 assert.match(workspaceMigration, /grant execute on function public\.prepare_account_deletion\(uuid\) to service_role/i);
+assert.match(workspaceMigration, /create or replace function public\.claim_account_deletion_request/i);
+assert.match(workspaceMigration, /pg_catalog\.pg_advisory_xact_lock/i);
+assert.match(workspaceMigration, /pg_catalog\.hashtextextended\(p_user_id::text, 0\)/i);
+assert.match(workspaceMigration, /status in \('pending', 'processing'\)/i);
+assert.match(workspaceMigration, /v_updated_at > now\(\) - interval '30 minutes'/i);
+assert.match(workspaceMigration, /revoke all on function public\.claim_account_deletion_request\(uuid\) from public, anon, authenticated/i);
+assert.match(workspaceMigration, /grant execute on function public\.claim_account_deletion_request\(uuid\) to service_role/i);
 
 assert.match(earlyPairingFix, /extensions\.digest\(convert_to\(p_secret_plaintext, 'UTF8'\), 'sha256'\)/i);
 assert.doesNotMatch(earlyPairingFix, /set status = 'expired'/i);
