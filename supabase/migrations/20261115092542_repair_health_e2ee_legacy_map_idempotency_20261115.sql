@@ -25,7 +25,7 @@ begin
     raise exception 'Health E2EE cloud-sync consent is required';
   end if;
 
-  if jsonb_typeof(p_records) <> 'array' then
+  if p_records is null or jsonb_typeof(p_records) is distinct from 'array' then
     raise exception 'Invalid migration payload';
   end if;
 
