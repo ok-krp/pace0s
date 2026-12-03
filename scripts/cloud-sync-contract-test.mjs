@@ -49,6 +49,9 @@ assert.ok(appStyles.includes(".pace-main-scroll::-webkit-scrollbar") &&
   "The page scrollbar must be hidden without disabling native touch scrolling");
 assert.ok(dashboard.includes('className="pace-dashboard"') && appStyles.includes("justify-content: safe center"),
   "Dashboard cards must be vertically centered when there is room, without clipping long pages");
+assert.ok(visualTheme.includes('[data-visual-theme="signal"] [data-nav-slot]') &&
+  visualTheme.includes("touch-action:pan-y") && !/data-nav-slot[^{}]*\\{[^}]*touch-action:none/.test(visualTheme),
+  "Signal navigation slots must allow vertical touch scrolling rather than disabling all touch gestures");
 assert.ok(visualTheme.includes("aside.pace-desktop-sidebar"),
   "Liquid Glass desktop positioning must not override the mobile drawer");
 assert.ok(!wallpaper.includes("const overlay = isDark") && wallpaper.includes('url("${choice.dataUrl}")') && wallpaper.includes('url("${url}")'),
