@@ -17,7 +17,7 @@ begin
   if auth.uid() is null or auth.uid() <> p_user_id then
     raise exception 'Authenticated account mismatch';
   end if;
-  if jsonb_typeof(p_opts) <> 'object' then
+  if p_opts is null or jsonb_typeof(p_opts) is distinct from 'object' then
     raise exception 'Invalid consent options';
   end if;
 
