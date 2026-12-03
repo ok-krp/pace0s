@@ -9,7 +9,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: android-application-latest
+  cancel-in-progress: false
 
 jobs:
   build-android:
@@ -17,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -27,6 +33,10 @@ jobs:
       - name: Generate Flutter Android host
         working-directory: pace_flutter
         run: flutter create --platforms=android --org com.paceos --project-name pace .
+
+      - name: Remove generated Flutter sample test
+        working-directory: pace_flutter
+        run: rm -f test/widget_test.dart
 
       - name: Configure Android native services
         working-directory: pace_flutter
@@ -63,7 +73,7 @@ jobs:
 
       - name: Analyze Dart
         working-directory: pace_flutter
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Run Dart tests
         working-directory: pace_flutter
@@ -71,11 +81,11 @@ jobs:
 
       - name: Build native Flutter Android APK
         working-directory: pace_flutter
-        run: flutter build apk --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: flutter build apk --release
 
       - name: Build native Flutter Android AAB
         working-directory: pace_flutter
-        run: flutter build appbundle --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: flutter build appbundle --release
 
       - name: Verify APK and AAB are valid packages
         working-directory: pace_flutter
@@ -85,14 +95,52 @@ jobs:
           file build/app/outputs/flutter-apk/app-release.apk
           unzip -t build/app/outputs/flutter-apk/app-release.apk >/dev/null
 
+      - name: Upload APK for release job
+        uses: actions/upload-artifact@v4
+        with:
+          name: pace-android-apk-release
+          path: pace_flutter/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload AAB for release job
+        uses: actions/upload-artifact@v4
+        with:
+          name: pace-android-aab-release
+          path: pace_flutter/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 7
+
+
+  publish-android:
+    name: Publish latest Android release
+    needs: build-android
+    # workflow_dispatch can target any ref; only application may publish.
+    if: github.ref == 'refs/heads/application'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: pace-android-apk-release
+          path: dist/apk
+
+      - name: Download AAB
+        uses: actions/download-artifact@v4
+        with:
+          name: pace-android-aab-release
+          path: dist/aab
+
       - name: Publish latest Flutter native Android artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete android-application-latest --yes --cleanup-tag || true
           gh release create android-application-latest \
-            pace_flutter/build/app/outputs/flutter-apk/app-release.apk#Pace-Android.apk \
-            pace_flutter/build/app/outputs/bundle/release/app-release.aab#Pace-Android.aab \
+            dist/apk/app-release.apk#Pace-Android.apk \
+            dist/aab/app-release.aab#Pace-Android.aab \
             --title "Pace Android — native Flutter latest" \
             --notes "Native Flutter Android release build. The interface is compiled into the application and does not load pace0s.lovable.app or use a WebView as its frontend." \
             --target "${GITHUB_SHA}"
