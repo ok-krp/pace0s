@@ -20,13 +20,26 @@ function safeNext(next: string): string {
 }
 
 function getAppOrigin(): string {
+  const configured = import.meta.env.VITE_SITE_URL?.trim().replace(/\/$/, "");
+  if (configured) return configured;
+
+  // Vercel's per-deployment hostnames are disposable. OAuth must return to the
+  // durable branch alias so the callback never targets an expired deployment.
+  const hostname = window.location.hostname.toLowerCase();
+  const stableVercelHosts = new Set([
+    "pace0s.vercel.app",
+    "pace0s-ok-s-projects25.vercel.app",
+    "pace0s-git-main-ok-s-projects25.vercel.app",
+  ]);
+  if (hostname.endsWith(".vercel.app") && !stableVercelHosts.has(hostname)) {
+    return "https://pace0s-git-feature-account-synced-appear-df964a-ok-s-projects25.vercel.app";
+  }
+
   return window.location.origin;
 }
 
 function getRedirectUrl(target: string): string {
-  const callback = new URL("/auth/callback", getAppOrigin() + "/");
-  callback.searchParams.set("next", target);
-  return callback.toString();
+  return new URL(target, `${getAppOrigin()}/`).toString();
 }
 
 function validatePassword(password: string, email: string): string | null {
