@@ -14,7 +14,7 @@ export const NAV_REGISTRY: Record<NavItemKey, { label: string; icon: typeof Layo
 type Group = { id: string; label: string; items: NavItemKey[] };
 const GROUPS: Group[] = [{ id: "assistant", label: "Intelligence Artificielle", items: ["/assistant", "/development", "/ai-activity"] }, { id: "nutrition", label: "Nutrition", items: ["/nutrition", "/courses"] }, { id: "activite", label: "Activité", items: ["/body", "/sport", "/watch", "/sleep", "/calendar", "/work"] }, { id: "finance", label: "Finance", items: ["/finance"] }];
 const getNavItem = (key: string) => NAV_REGISTRY[key as NavItemKey];
-const NavLink = memo(function NavLink({ to, active, onClick, draggable = false, dragging = false }: { to: NavItemKey; active: boolean; onClick?: () => void; draggable?: boolean; dragging?: boolean }) { const it = getNavItem(to); if (!it) return null; const Icon = it.icon; const className = `group flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-[background,box-shadow,color,transform,opacity] duration-200 ${interactiveRing} ${dragging ? "scale-[1.04] opacity-70 z-10 shadow-lg bg-primary/10 cursor-grabbing" : ""} ${active ? "text-foreground font-medium bg-[rgb(var(--glass-tint)/calc(var(--glass-tint-strength)+0.16))] shadow-[inset_0_1px_0_0_color-mix(in_oklab,white_calc(var(--glass-edge)*55%),transparent),0_0_0_1px_color-mix(in_oklab,var(--primary)_14%,transparent),0_6px_18px_-12px_color-mix(in_oklab,var(--primary)_50%,transparent)]" : "text-muted-foreground hover:bg-[rgb(var(--glass-tint)/calc(var(--glass-tint-strength)*0.5))]"} ${draggable ? "touch-none select-none" : ""}`; return <NativeNavLink to={to} onClick={onClick} className={className}><Icon className={`size-4 shrink-0 ${active ? "text-primary" : ""}`} /><span>{it.label}</span></NativeNavLink>; });
+const NavLink = memo(function NavLink({ to, active, onClick, draggable = false, dragging = false }: { to: NavItemKey; active: boolean; onClick?: () => void; draggable?: boolean; dragging?: boolean }) { const it = getNavItem(to); if (!it) return null; const Icon = it.icon; const className = `group flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-[background,box-shadow,color,transform,opacity] duration-200 ${interactiveRing} ${dragging ? "scale-[1.04] opacity-70 z-10 shadow-lg bg-primary/10 cursor-grabbing" : ""} ${active ? "text-foreground font-medium bg-[rgb(var(--glass-tint)/calc(var(--glass-tint-strength)+0.16))] shadow-[inset_0_1px_0_0_color-mix(in_oklab,white_calc(var(--glass-edge)*55%),transparent),0_0_0_1px_color-mix(in_oklab,var(--primary)_14%,transparent),0_6px_18px_-12px_color-mix(in_oklab,var(--primary)_50%,transparent)]" : "text-muted-foreground hover:bg-[rgb(var(--glass-tint)/calc(var(--glass-tint-strength)*0.5))]"} ${draggable ? "touch-pan-y select-none" : ""}`; return <NativeNavLink to={to} onClick={onClick} className={className}><Icon className={`size-4 shrink-0 ${active ? "text-primary" : ""}`} /><span>{it.label}</span></NativeNavLink>; });
 
 function GroupedNav({ currentPath, onNavigate }: { currentPath: string; onNavigate?: () => void }) {
   const [openMap, setOpenMap] = useLocalState<Record<string, boolean>>("pace.sidebar.groups", { assistant: true, nutrition: true, activite: true, finance: true });
@@ -105,7 +105,7 @@ function SidebarContent({ currentPath, onNavigate }: { currentPath: string; onNa
       <span className="flex-1 text-left">Rechercher…</span>
       <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-muted font-mono">⌘K</kbd>
     </button>
-    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+    <div className="pace-sidebar-scroll flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
       <GroupedNav currentPath={currentPath} onNavigate={onNavigate} />
     </div>
     <BottomNav currentPath={currentPath} onNavigate={onNavigate} />
@@ -115,7 +115,7 @@ function SidebarContent({ currentPath, onNavigate }: { currentPath: string; onNa
 
 export function AppSidebar() {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  return <aside className="fixed left-3 top-3 bottom-3 z-[100] hidden xl:flex w-72 min-h-0 flex-none flex-col overflow-hidden px-3 py-5 glass-card rounded-3xl border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)] isolate">
+  return <aside className="pace-desktop-sidebar fixed left-3 top-3 bottom-3 z-[100] hidden xl:flex w-72 min-h-0 flex-none flex-col overflow-hidden px-3 py-5 glass-card rounded-3xl border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)] isolate">
     <SidebarContent currentPath={path} />
   </aside>;
 }
@@ -150,15 +150,15 @@ export function MobileTopBar() {
       />
       <aside
         aria-label="Navigation mobile"
-        className="fixed inset-y-0 left-0 z-[9999] w-[280px] h-full max-w-[calc(100vw-1.5rem)] transform bg-[#050507] border-r border-white/10 p-4 shadow-2xl transition-transform duration-300 ease-in-out translate-x-0 xl:hidden overflow-hidden"
+        className="pace-mobile-drawer glass-card fixed inset-y-0 left-0 z-[9999] flex h-dvh w-[280px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden p-4 shadow-2xl transition-transform duration-300 ease-in-out translate-x-0 xl:hidden"
       >
         <div className="flex h-full min-h-0 flex-col">
           <div className="flex items-center justify-between flex-none pb-3">
-            <div className="text-xs font-semibold uppercase tracking-[0.16em] text-white/45">Navigation</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Navigation</div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="size-9 grid place-items-center rounded-md text-white/65"
+              className="size-9 grid place-items-center rounded-md text-muted-foreground hover:text-foreground"
               aria-label="Fermer le menu"
             >
               <span aria-hidden="true" className="text-xl leading-none">×</span>

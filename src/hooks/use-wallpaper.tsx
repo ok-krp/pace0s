@@ -468,13 +468,10 @@ export function applyWallpaper(choice: WallpaperChoice) {
   const isDark = root.classList.contains("dark");
 
   if ("kind" in choice && choice.kind === "custom") {
-    const overlay = isDark
-      ? "linear-gradient(180deg, rgba(0,0,0,0.16), rgba(0,0,0,0.28))"
-      : "linear-gradient(180deg, rgba(255,255,255,0.04), rgba(0,0,0,0.10))";
     if ("dataUrl" in choice) {
       releaseWallpaperObjectUrl(root.dataset.wallpaperPath);
       delete root.dataset.wallpaperPath;
-      root.style.setProperty("--wallpaper", `${overlay}, url("${choice.dataUrl}")`);
+      root.style.setProperty("--wallpaper", `url("${choice.dataUrl}")`);
     } else {
       const previousPath = root.dataset.wallpaperPath;
       if (previousPath !== choice.storagePath) {
@@ -500,7 +497,7 @@ export function applyWallpaper(choice: WallpaperChoice) {
         // promise (for example after a dark-mode change). Its callback owns the
         // current render; an older callback must not revoke the active URL.
         if (renderVersion !== wallpaperRenderVersion) return;
-        root.style.setProperty("--wallpaper", `${overlay}, url("${url}")`);
+        root.style.setProperty("--wallpaper", `url("${url}")`);
       }).catch((error) => console.warn("[wallpaper] image download failed", error));
     }
     root.style.setProperty("--glass-tint", isDark ? "10 14 22" : "255 255 255");

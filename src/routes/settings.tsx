@@ -122,13 +122,13 @@ function SettingsPage() {
       <PageHeader title="Paramètres" subtitle="Réglages, IA et compte réunis dans une interface stable." />
       <style>{`\n        .settings-panel { overflow: hidden; }\n        .settings-accordion > [data-slot=accordion-item] { border-bottom: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent); }\n        .settings-accordion > [data-slot=accordion-item]:last-child { border-bottom: 0; }\n        .settings-accordion [data-slot=accordion-trigger] { min-height: 56px; padding: 10px 8px; font-size: 14px; font-weight: 600; }\n        .settings-accordion [data-slot=accordion-content] > div { padding: 4px 8px 16px; }\n        .settings-row { min-height: 52px; border-radius: 12px; }\n        .settings-row:hover { background: color-mix(in oklab, var(--foreground) 4%, transparent); }\n        .settings-subsection { padding-top: 14px; }\n        .settings-subsection + .settings-subsection { margin-top: 14px; border-top: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent); }\n        .settings-subtitle { margin-bottom: 10px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); }\n      `}</style>
       <Tabs defaultValue="settings" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="settings">Paramètres</TabsTrigger>
-          <TabsTrigger value="subscription"><CreditCard className="size-3.5 mr-1.5" />Abonnement</TabsTrigger>
+        <TabsList className="settings-tabs-list">
+          <TabsTrigger className="settings-tabs-trigger" value="settings">Paramètres</TabsTrigger>
+          <TabsTrigger className="settings-tabs-trigger" value="subscription"><CreditCard className="size-3.5 mr-1.5" />Abonnement</TabsTrigger>
         </TabsList>
 
         <TabsContent value="settings">
-          <div className="glass-card rounded-3xl border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)] p-3 sm:p-5 settings-panel">
+          <div className="glass-card p-3 sm:p-5 settings-panel">
             <Accordion type="multiple" className="settings-accordion">
               <AccordionItem value="appearance">
                 <AccordionTrigger>Apparence & appareil</AccordionTrigger>
@@ -324,5 +324,5 @@ function PlanCard({ plan, name, price, annual, features, highlighted = false, cu
 */
 
 function Row({ icon, label, desc, children }: { icon: React.ReactNode; label: string; desc: string; children: React.ReactNode }) {
-  return <div className="settings-row flex items-center gap-3 px-2 py-3"><div className="size-8 shrink-0 grid place-items-center text-muted-foreground">{icon}</div><div className="flex-1 min-w-0"><div className="font-medium text-sm text-white drop-shadow-sm">{label}</div><div className="text-xs text-muted-foreground leading-relaxed">{desc}</div></div>{children}</div>;
+  return <div className="settings-row flex items-center gap-3 px-2 py-3"><div className="size-8 shrink-0 grid place-items-center text-muted-foreground">{icon}</div><div className="flex-1 min-w-0"><div className="font-medium text-sm text-foreground">{label}</div><div className="text-xs text-muted-foreground leading-relaxed">{desc}</div></div>{children}</div>;
 }
