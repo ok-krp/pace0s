@@ -14,6 +14,14 @@ on:
       - "scripts/cloud-sync-contract-test.mjs"
       - "scripts/test-account-storage-ownership-cleanup.mjs"
       - "scripts/test-health-e2ee-sql-security.mjs"
+      - "scripts/test-granular-consent-resolution.mjs"
+      - "src/lib/legal.ts"
+      - "src/lib/ai-consent.server.ts"
+      - "src/lib/ai-chat.server.ts"
+      - "src/lib/nutrition-ai.functions.ts"
+      - "src/lib/sport-progression.server.ts"
+      - "src/lib/push.functions.ts"
+      - "src/integrations/supabase/types.ts"
       - "package.json"
       - ".github/workflows/cloud-sync-audit.yml"
   push:
@@ -32,6 +40,14 @@ on:
       - "scripts/cloud-sync-contract-test.mjs"
       - "scripts/test-account-storage-ownership-cleanup.mjs"
       - "scripts/test-health-e2ee-sql-security.mjs"
+      - "scripts/test-granular-consent-resolution.mjs"
+      - "src/lib/legal.ts"
+      - "src/lib/ai-consent.server.ts"
+      - "src/lib/ai-chat.server.ts"
+      - "src/lib/nutrition-ai.functions.ts"
+      - "src/lib/sport-progression.server.ts"
+      - "src/lib/push.functions.ts"
+      - "src/integrations/supabase/types.ts"
       - "package.json"
       - ".github/workflows/cloud-sync-audit.yml"
 
@@ -46,6 +62,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run test:account-storage-cleanup
       - run: npm run test:health-e2ee-sql-security
+      - run: npm run test:granular-consent
       - run: npm run test:sync
       # TanStack Router generates src/routeTree.gen.ts during the Vite build.
       # Run the build before typecheck so newly added file routes are included.
