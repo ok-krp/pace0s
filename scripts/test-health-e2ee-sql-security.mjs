@@ -78,6 +78,11 @@ assert.ok(
 );
 assert.equal((pairing.match(/p_challenge is null/g) ?? []).length, 1);
 assert.equal((pairing.match(/p_envelope is null/g) ?? []).length, 1);
+assert.equal(
+  (pairing.match(/p_ephemeral_pub is null or jsonb_typeof\(p_ephemeral_pub\) is distinct from 'object'/g) ?? []).length,
+  2,
+  "initiator and recipient ephemeral keys must reject SQL NULL",
+);
 assert.ok((pairing.match(/security definer/gi) ?? []).length >= 6);
 assert.ok((pairing.match(/set search_path to ''/gi) ?? []).length >= 6);
 assert.ok((pairing.match(/has_current_health_e2ee_consent\(\)/gi) ?? []).length >= 6);
