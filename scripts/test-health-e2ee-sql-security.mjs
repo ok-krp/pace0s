@@ -29,6 +29,11 @@ const coachFoodMigration = fs.readFileSync(
   "supabase/migrations/20261115102407_fix_coach_ai_food_conversation_ownership.sql",
   "utf8",
 );
+const consentMigration = fs.readFileSync(
+  "supabase/migrations/20261115100523_harden_consent_and_deletion_request_inputs.sql",
+  "utf8",
+);
+const legalFunctions = fs.readFileSync("src/lib/legal.functions.ts", "utf8");
 
 assert.match(migration, /p_records is null or jsonb_typeof\(p_records\) is distinct from 'array'/i);
 assert.match(migration, /jsonb_array_length\(p_records\) > 100/i);
@@ -109,5 +114,22 @@ assert.match(coachFoodMigration, /set search_path to ''/i);
 assert.match(coachFoodMigration, /p_user_id is distinct from auth\.uid\(\)/i);
 assert.match(coachFoodMigration, /c\.id = p_conversation_id and c\.user_id = auth\.uid\(\)/i);
 assert.doesNotMatch(coachFoodMigration, /alter function public\.insert_coach_ai_food_idempotent_v2/i);
+
+assert.match(consentMigration, /new\.created_at := clock_timestamp\(\)/i);
+assert.match(
+  consentMigration,
+  /grant insert \(user_id, consent_type, granted, legal_version, policy_version\)[\s\S]*on public\.consent_records to authenticated/i,
+);
+const granularConsentStart = legalFunctions.indexOf("const records = GRANULAR_TYPES.map");
+const granularConsentEnd = legalFunctions.indexOf(".from(\"consent_records\").insert(records)", granularConsentStart);
+assert.ok(
+  granularConsentStart >= 0 && granularConsentEnd > granularConsentStart,
+  "granular consent write path must remain identifiable",
+);
+assert.doesNotMatch(
+  legalFunctions.slice(granularConsentStart, granularConsentEnd),
+  /created_at\s*:/,
+  "client must not submit the server-owned consent timestamp",
+);
 
 console.log("Health E2EE SQL security boundary contract: PASS");
