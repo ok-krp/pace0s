@@ -718,11 +718,11 @@ assert.ok(
   "AI consent decisions must be scoped to the current legal and privacy versions",
 );
 assert.ok(
-  aiConsent.includes('typeof opts?.ai_processing === "boolean"') && aiConsent.includes("return opts.ai === true"),
+  aiConsent.includes('typeof opts?.ai_processing === "boolean"') && aiConsent.includes("return opts?.ai === true"),
   "Legacy AI consent may be used only when the granular option is absent",
 );
 assert.equal(
-  (nutritionAiServer.match(/hasCurrentAiProcessingConsent\\(context\\.supabase, context\\.userId\\)/g) ?? []).length,
+  (nutritionAiServer.match(/hasCurrentAiProcessingConsent\(context\.supabase, context\.userId\)/g) ?? []).length,
   2,
   "Photo analysis and nutrition advice must use the shared current AI consent check",
 );
