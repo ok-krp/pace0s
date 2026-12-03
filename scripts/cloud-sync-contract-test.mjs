@@ -209,10 +209,13 @@ assert.match(packageScripts["test:sync"], /node --experimental-strip-types scrip
 
 const nutritionAi = read("src/lib/ai-chat.server.ts");
 const aiConsent = read("src/lib/ai-consent.server.ts");
+const legalConsentFunctions = read("src/lib/legal.functions.ts");
+const legalConsentClient = read("src/lib/legal.ts");
 const nutritionAiServer = read("src/lib/nutrition-ai.functions.ts");
 const nutritionAiChat = read("src/components/NutritionDailyAiChat.tsx");
 const nutritionLog = read("src/lib/nutrition-log.ts");
 const nutritionRoute = read("src/routes/nutrition.tsx");
+const scanRoute = read("src/routes/scan.tsx");
 assert.match(nutritionLog, /function activeNutritionAccountId\(\)[\s\S]*pace\.__account_scope[\s\S]*scope !== "__guest__"/, "Nutrition local bridge must identify the account whose local snapshot is active");
 assert.match(nutritionLog, /refreshNutritionFromFoodLog\([\s\S]*expectedUserId = options\.expectedUserId \?\? activeNutritionAccountId\(\)[\s\S]*activeNutritionAccountId\(\) !== expectedUserId[\s\S]*user\.id !== expectedUserId/, "An in-flight Nutrition refresh must remain bound to the user who started it");
 assert.match(nutritionLog, /persistNutritionItem\([\s\S]*expectedUserId = activeNutritionAccountId\(\)[\s\S]*user\.id !== expectedUserId/, "Manual Nutrition inserts must remain bound to the account active when the action started");
@@ -727,6 +730,31 @@ assert.equal(
   2,
   "Photo analysis and nutrition advice must use the shared current AI consent check",
 );
+assert.ok(
+  legalConsentFunctions.includes('.eq("legal_version", LEGAL_VERSIONS.eula)')
+    && legalConsentFunctions.includes('.eq("policy_version", LEGAL_VERSIONS.privacy)'),
+  "Consent hydration must ignore decisions from older legal/policy versions",
+);
+assert.ok(
+  legalConsentFunctions.includes("const seenGranularConsents = new Set")
+    && legalConsentFunctions.includes("if (seenGranularConsents.has(key)) continue;"),
+  "Consent hydration must retain the newest row for each granular category, including explicit denials",
+);
+assert.ok(
+  legalConsentFunctions.includes("opts.ai = opts.ai_processing")
+    && legalConsentFunctions.includes("const normalizedOpts = { ...data.opts, ai: data.opts.ai_processing };"),
+  "The legacy AI consent alias must mirror the canonical ai_processing decision on reads and writes",
+);
+assert.ok(
+  legalConsentClient.includes('category === "ai" || category === "ai_processing"')
+    && legalConsentClient.includes("typeof opts.ai_processing === \"boolean\" ? opts.ai_processing : opts.ai === true"),
+  "The local AI permission guard must prefer the canonical granular consent and only fall back to legacy cache data",
+);
+assert.ok(
+  nutritionRoute.includes('isLegalCategoryAllowed("ai_processing")')
+    && scanRoute.includes('isLegalCategoryAllowed("ai_processing")'),
+  "Both Nutrition photo entry points must check the canonical AI-processing consent",
+);
 assert.ok(nutritionAiChat.includes("nutritionLogMode: true"), "Daily Nutrition chat must identify itself as meal-logging mode");
 assert.ok(
   nutritionAiChat.includes('state === "output-error"') && nutritionAiChat.includes("Échec de l’action Nutrition"),
@@ -1217,7 +1245,7 @@ assert.equal(sleepPersistDecision({ cloudLoaded: true, hasUserEdited: true }), t
 assert.deepEqual(sleepDefaults, { start: "23:30", end: "07:00", quality: 8 });
 
 
-const scanRoute = read("src/routes/scan.tsx");
+
 const photoButtonStart = scanRoute.indexOf('onClick={() => fileRef.current?.click()}');
 const photoButtonEnd = scanRoute.indexOf("</motion.button>", photoButtonStart);
 const photoInputIndex = scanRoute.indexOf("<input ref={fileRef}");
