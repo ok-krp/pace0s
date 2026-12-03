@@ -208,6 +208,7 @@ assert.match(packageScripts["test:sync"], /node --experimental-strip-types scrip
 
 
 const nutritionAi = read("src/lib/ai-chat.server.ts");
+const aiConsent = read("src/lib/ai-consent.server.ts");
 const nutritionAiChat = read("src/components/NutritionDailyAiChat.tsx");
 const nutritionLog = read("src/lib/nutrition-log.ts");
 const nutritionRoute = read("src/routes/nutrition.tsx");
@@ -706,6 +707,24 @@ assert.ok(
 assert.ok(
   nutritionAi.includes('toolChoice: mustLogNutrition ? { type: "tool", toolName: "add_food" } : "auto"'),
   "Meal logging requests must force add_food rather than relying on model discretion",
+);
+assert.ok(nutritionAi.includes("hasCurrentAiProcessingConsent(client, userId)"), "Coach and Nutrition AI must share the same server-side consent decision");
+assert.ok(
+  aiConsent.includes('if (granular) return granular.granted === true;'),
+  "An explicit current granular AI denial must never fall back to an older legacy grant",
+);
+assert.ok(
+  aiConsent.includes('.eq("legal_version", LEGAL_VERSIONS.eula)') && aiConsent.includes('.eq("policy_version", LEGAL_VERSIONS.privacy)'),
+  "AI consent decisions must be scoped to the current legal and privacy versions",
+);
+assert.ok(
+  aiConsent.includes('typeof opts?.ai_processing === "boolean"') && aiConsent.includes("return opts.ai === true"),
+  "Legacy AI consent may be used only when the granular option is absent",
+);
+assert.equal(
+  (nutritionAiServer.match(/hasCurrentAiProcessingConsent\\(context\\.supabase, context\\.userId\\)/g) ?? []).length,
+  2,
+  "Photo analysis and nutrition advice must use the shared current AI consent check",
 );
 assert.ok(nutritionAiChat.includes("nutritionLogMode: true"), "Daily Nutrition chat must identify itself as meal-logging mode");
 assert.ok(
