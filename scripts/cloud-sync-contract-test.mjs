@@ -208,6 +208,8 @@ assert.match(packageScripts["test:sync"], /node --experimental-strip-types scrip
 
 
 const nutritionAi = read("src/lib/ai-chat.server.ts");
+const aiConsent = read("src/lib/ai-consent.server.ts");
+const nutritionAiServer = read("src/lib/nutrition-ai.functions.ts");
 const nutritionAiChat = read("src/components/NutritionDailyAiChat.tsx");
 const nutritionLog = read("src/lib/nutrition-log.ts");
 const nutritionRoute = read("src/routes/nutrition.tsx");
@@ -687,6 +689,49 @@ assert.doesNotMatch(nutritionAi, /Si le même plat est ajouté au même repas, c
 assert.match(nutritionAi, /Déplacement refusé : demande explicite de déplacement absente/);
 assert.match(nutritionAi, /Remplacement refusé : demande explicite de modification absente/);
 assert.match(nutritionAi, /Une demande d’ajout est toujours un ajout append-only/);
+assert.ok(
+  nutritionAi.includes("function latestUserIntent") && nutritionAi.includes("parts?: unknown") && nutritionAi.includes('item?.type === "text"'),
+  "AI intent detection must read UIMessage.parts, not only model-message content",
+);
+assert.ok(
+  nutritionAi.includes("function requestsNutritionAdd") && nutritionAi.includes("function describesNutritionMeal"),
+  "Coach Nutrition must recognize explicit add requests and meal descriptions",
+);
+assert.ok(
+  nutritionAi.includes('const mustLogNutrition = agentType === "coach"') && nutritionAi.includes("nutritionLogMode && describesNutritionMeal"),
+  "Dedicated Nutrition chat must force a log action for meal descriptions",
+);
+assert.ok(
+  nutritionAi.includes('const explicitNutritionAdd = mustLogNutrition && name === "add_food"'),
+  "Explicit Nutrition additions must not be blocked by a redundant tool approval",
+);
+assert.ok(
+  nutritionAi.includes('toolChoice: mustLogNutrition ? { type: "tool", toolName: "add_food" } : "auto"'),
+  "Meal logging requests must force add_food rather than relying on model discretion",
+);
+assert.ok(nutritionAi.includes("hasCurrentAiProcessingConsent(client, userId)"), "Coach and Nutrition AI must share the same server-side consent decision");
+assert.ok(
+  aiConsent.includes('if (granular) return granular.granted === true;'),
+  "An explicit current granular AI denial must never fall back to an older legacy grant",
+);
+assert.ok(
+  aiConsent.includes('.eq("legal_version", LEGAL_VERSIONS.eula)') && aiConsent.includes('.eq("policy_version", LEGAL_VERSIONS.privacy)'),
+  "AI consent decisions must be scoped to the current legal and privacy versions",
+);
+assert.ok(
+  aiConsent.includes('typeof opts?.ai_processing === "boolean"') && aiConsent.includes("return opts?.ai === true"),
+  "Legacy AI consent may be used only when the granular option is absent",
+);
+assert.equal(
+  (nutritionAiServer.match(/hasCurrentAiProcessingConsent\(context\.supabase, context\.userId\)/g) ?? []).length,
+  2,
+  "Photo analysis and nutrition advice must use the shared current AI consent check",
+);
+assert.ok(nutritionAiChat.includes("nutritionLogMode: true"), "Daily Nutrition chat must identify itself as meal-logging mode");
+assert.ok(
+  nutritionAiChat.includes('state === "output-error"') && nutritionAiChat.includes("Échec de l’action Nutrition"),
+  "Daily Nutrition chat must show failed tool actions instead of silently displaying only assistant prose",
+);
 
 const aiNutritionSyncStart = nutritionAi.indexOf("async function syncNutritionStateFromDb");
 const aiNutritionSyncEnd = nutritionAi.indexOf("async function mirrorAiFoodToNutritionState", aiNutritionSyncStart);
@@ -1110,12 +1155,13 @@ assert.equal(
   "All web Realtime subscriptions must use the centralized private-channel factory",
 );
 
-const nutritionAiServer = read("src/lib/nutrition-ai.functions.ts");
 assert.doesNotMatch(
   nutritionAiServer,
   /supabaseAdmin/,
   "Nutrition photo analysis must not require a privileged server Supabase key for user-owned Storage objects",
 );
+assert.match(nutritionAiServer, /FALLBACK_AI_MODEL = "google\/gemini-3.5-flash-lite"/, "Photo AI must use a supported, distinct fallback model");
+assert.doesNotMatch(nutritionAiServer, /status === 400/, "Invalid photo requests must not be retried as transient provider-capacity failures");
 assert.match(
   nutritionAiServer,
   /context\.supabase\.storage\.from\(PHOTO_BUCKET\)\.download\(path!\)/,

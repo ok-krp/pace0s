@@ -90,7 +90,7 @@ function DailyChat({ conversationId, day }: { conversationId: string; day: strin
 
 function DailyChatSession({ conversationId, initialMessages, failure, setFailure }: { conversationId: string; initialMessages: UIMessage[]; failure: string | null; setFailure: (value: string | null) => void }) {
   const bottomRef = useRef<HTMLDivElement>(null); const inputRef = useRef<HTMLTextAreaElement>(null); const autoApprovalKeyRef = useRef<string | null>(null); const [input, setInput] = useState("");
-  const transport = useMemo(() => new DefaultChatTransport({ api: "/api/ai-chat", fetch: async (url, init) => { const { data, error } = await supabase.auth.getSession(); if (error || !data.session) throw new Error("Authentification expirée : reconnectez-vous puis renvoyez votre message."); const headers = new Headers(init?.headers); headers.set("Authorization", `Bearer ${data.session.access_token}`); return fetch(url, { ...init, headers }); }, prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30) } }), body: { conversationId, agentType: "coach", ephemeral: false } }), [conversationId]);
+  const transport = useMemo(() => new DefaultChatTransport({ api: "/api/ai-chat", fetch: async (url, init) => { const { data, error } = await supabase.auth.getSession(); if (error || !data.session) throw new Error("Authentification expirée : reconnectez-vous puis renvoyez votre message."); const headers = new Headers(init?.headers); headers.set("Authorization", `Bearer ${data.session.access_token}`); return fetch(url, { ...init, headers }); }, prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30) } }), body: { conversationId, agentType: "coach", ephemeral: false, nutritionLogMode: true } }), [conversationId]);
   const sendAutomaticallyWhen = useMemo(() => ({ messages }: { messages: UIMessage[] }) => { const last = messages.at(-1); if (!last || last.role !== "assistant") return false; const responses = last.parts.filter((part) => { const candidate = part as unknown as Record<string, unknown>; const approval = candidate.approval; return candidate.state === "approval-responded" && typeof approval === "object" && approval !== null && typeof (approval as Record<string, unknown>).id === "string"; }).map((part) => { const approval = (part as unknown as Record<string, unknown>).approval as Record<string, unknown>; return `${approval.id}:${approval.approved === true ? "approved" : "denied"}`; }); if (!responses.length) return false; const key = `${last.id}:${responses.join("|")}`; if (autoApprovalKeyRef.current === key) return false; autoApprovalKeyRef.current = key; return true; }, []);
   const refreshCanonicalNutrition = async () => {
     // Coach IA completion must never replace the local journal with a partial
@@ -175,11 +175,31 @@ function NutritionMessage({ message, onApproval }: { message: UIMessage; onAppro
   }).filter((id): id is string => Boolean(id));
   const toolMessages = message.parts.map((part) => {
     const candidate = part as unknown as Record<string, unknown>;
+    const state = candidate.state;
     const output = candidate.output;
-    if (candidate.state !== "output-available" || !output || typeof output !== "object") return null;
-    const value = output as Record<string, unknown>;
-    return typeof value.message === "string" ? value.message : null;
+    if (state === "output-available" && output && typeof output === "object") {
+      const value = output as Record<string, unknown>;
+      if (typeof value.message !== "string") return null;
+      return value.ok === false ? "Ajout non effectué : " + value.message : value.message;
+    }
+    if (state === "output-error") {
+      const error = typeof candidate.errorText === "string" ? candidate.errorText : "Le traitement de l’action a échoué.";
+      return "Échec de l’action Nutrition : " + error;
+    }
+    if (state === "output-denied") return "Ajout refusé : aucune modification n’a été effectuée.";
+    return null;
   }).filter((value): value is string => Boolean(value));
+  const hasPendingTool = message.parts.some((part) => {
+    const candidate = part as unknown as Record<string, unknown>;
+    return typeof candidate.type === "string"
+      && candidate.type.startsWith("tool-")
+      && ["input-streaming", "input-available", "approval-responded"].includes(String(candidate.state));
+  });
   const visibleText = [text, ...toolMessages].filter(Boolean).join("\n");
-  return <div className={`flex ${assistant ? "justify-start" : "justify-end"}`}><div className={`max-w-[88%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap ${assistant ? "glass-thin" : "bg-primary text-primary-foreground"}`}>{visibleText || (assistant ? "Action nutrition en cours…" : "")}{approvals.map((id) => <div key={id} className="mt-3 flex gap-2"><Button size="sm" onClick={() => onApproval(id, true)}><Check className="size-3.5 mr-1" />Ajouter</Button><Button size="sm" variant="outline" onClick={() => onApproval(id, false)}><X className="size-3.5 mr-1" />Refuser</Button></div>)}</div></div>;
+  const emptyAssistantFallback = approvals.length
+    ? "Autorisation nécessaire pour ajouter ce repas."
+    : hasPendingTool
+      ? "Enregistrement du repas en cours…"
+      : "L’IA n’a renvoyé aucune confirmation. L’ajout n’est pas confirmé.";
+  return <div className={"flex " + (assistant ? "justify-start" : "justify-end")}><div className={"max-w-[88%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap " + (assistant ? "glass-thin" : "bg-primary text-primary-foreground")}>{visibleText || (assistant ? emptyAssistantFallback : "")}{approvals.map((id) => <div key={id} className="mt-3 flex gap-2"><Button size="sm" onClick={() => onApproval(id, true)}><Check className="size-3.5 mr-1" />Ajouter</Button><Button size="sm" variant="outline" onClick={() => onApproval(id, false)}><X className="size-3.5 mr-1" />Refuser</Button></div>)}</div></div>;
 }

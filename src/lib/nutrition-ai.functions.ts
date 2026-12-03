@@ -3,7 +3,7 @@ import { z } from "zod";
 import { generateText } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { LEGAL_VERSIONS } from "./legal";
+import { hasCurrentAiProcessingConsent } from "./ai-consent.server";
 import { AI_MODEL, PHOTO_INSTRUCTIONS, extractJson, foodAnalysisSchema } from "./nutrition-ai.shared";
 import { calculateReferenceBasedNutrition, findDishReference, scaleDishReference } from "./nutrition-engine";
 
@@ -11,7 +11,7 @@ const PHOTO_BUCKET = "nutrition-ai";
 const MAX_PHOTO_BYTES = 50 * 1024 * 1024;
 const visionItemSchema = z.object({ name: z.string().min(1).max(200), brand: z.string().nullable().default(null), grams: z.number().min(0).max(50000), kcal: z.number().min(0).max(20000), protein_g: z.number().min(0).max(1000), carbs_g: z.number().min(0).max(1000), fat_g: z.number().min(0).max(1000), fiber_g: z.number().min(0).max(500), sugar_g: z.number().min(0).max(500), sodium_mg: z.number().min(0).max(10000) });
 const visionSchema = z.object({ dish_name: z.string().min(1).max(300), items: z.array(visionItemSchema).max(50), health_score: z.enum(["green", "orange", "red"]), quality: z.enum(["bulking", "cutting", "balanced", "treat"]), confidence: z.number().min(0).max(1), confidence_note: z.string().default(""), notes: z.string().default("") });
-const FALLBACK_AI_MODEL = "google/gemini-3.6-flash";
+const FALLBACK_AI_MODEL = "google/gemini-3.5-flash-lite";
 
 function getGeminiModel(model = AI_MODEL) {
   const key = process.env.GEMINI_API_KEY;
@@ -23,7 +23,7 @@ function isTransientVisionCapacityError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error ?? "");
   const candidate = error as { status?: unknown } | null;
   const status = typeof candidate?.status === "number" ? candidate.status : 0;
-  return status === 400 || status === 404 || status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504 || /model.*not found|unsupported.*model|high demand|overloaded|resource.?exhausted|rate.?limit|too many requests|temporarily unavailable|timeout/i.test(message);
+  return status === 404 || status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504 || /model.*not found|unsupported.*model|high demand|overloaded|resource.?exhausted|rate.?limit|too many requests|temporarily unavailable|timeout/i.test(message);
 }
 
 async function generateFoodVision(prompt: string, imageDataUrl: string, contentType: string) {
@@ -46,9 +46,14 @@ async function generateFoodVision(prompt: string, imageDataUrl: string, contentT
 function storagePathForUser(userId: string, path: string) { const normalized = path.replace(/^\/+/, ""); if (!normalized || normalized.includes("..") || !normalized.startsWith(`${userId}/`)) throw new Error("Référence image invalide."); return normalized; }
 
 export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).validator((d: { storagePath?: string; vision?: unknown; goal?: string; hint?: string }) => z.object({ storagePath: z.string().min(3).max(500).optional(), vision: visionSchema.optional(), goal: z.string().max(300).optional(), hint: z.string().max(300).optional() }).refine((value) => Boolean(value.storagePath || value.vision), "Analyse photo manquante.").parse(d)).handler(async ({ data, context }) => {
-  const { data: consent, error: consentError } = await context.supabase.from("legal_consent").select("opts").eq("user_id", context.userId).eq("eula_version", LEGAL_VERSIONS.eula).eq("privacy_version", LEGAL_VERSIONS.privacy).maybeSingle();
-  if (consentError) throw new Error(consentError.message);
-  if ((consent?.opts as { ai?: boolean } | null)?.ai !== true) return { error: "Consentement Analyse IA requis", result: null };
+  let aiConsentGranted = false;
+  try {
+    aiConsentGranted = await hasCurrentAiProcessingConsent(context.supabase, context.userId);
+  } catch (error) {
+    console.error("[nutrition-ai] photo consent lookup failed", error);
+    return { error: "Impossible de vérifier le consentement Analyse IA.", result: null };
+  }
+  if (!aiConsentGranted) return { error: "Consentement Analyse IA requis", result: null };
   const path = data.storagePath ? storagePathForUser(context.userId, data.storagePath) : null;
   try {
     let parsed: z.infer<typeof visionSchema>;
@@ -95,8 +100,13 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
 });
 
 export const nutritionAdvice = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).validator((d: { summary: string }) => z.object({ summary: z.string().min(1).max(4000) }).parse(d)).handler(async ({ data, context }) => {
-  const { data: consent, error: consentError } = await context.supabase.from("legal_consent").select("opts").eq("user_id", context.userId).eq("eula_version", LEGAL_VERSIONS.eula).eq("privacy_version", LEGAL_VERSIONS.privacy).maybeSingle();
-  if (consentError) throw new Error(consentError.message);
-  if ((consent?.opts as { ai?: boolean } | null)?.ai !== true) return { advice: null, error: "Consentement Analyse IA requis" };
+  let aiConsentGranted = false;
+  try {
+    aiConsentGranted = await hasCurrentAiProcessingConsent(context.supabase, context.userId);
+  } catch (error) {
+    console.error("[nutrition-ai] advice consent lookup failed", error);
+    return { advice: null, error: "Impossible de vérifier le consentement Analyse IA." };
+  }
+  if (!aiConsentGranted) return { advice: null, error: "Consentement Analyse IA requis" };
   try { const { text } = await generateText({ model: getGeminiModel(), messages: [{ role: "user", content: `Tu es un coach nutrition. À partir du résumé ci-dessous, donne 3 conseils ULTRA courts (1 ligne chacun), actionnables, en français, au format "• conseil". Pas de salutation, pas d’introduction. Ne recalcule jamais les macros dans ce texte : si des macros sont nécessaires, elles doivent provenir du Pace Nutrition Engine.\n\nRésumé :\n${data.summary}` }] }); return { advice: text, error: null }; } catch (e) { return { advice: null, error: e instanceof Error ? e.message : "Erreur IA" }; }
 });

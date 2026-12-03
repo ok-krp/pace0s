@@ -1,0 +1,42 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+import { LEGAL_VERSIONS, type LegalConsentOptions } from "./legal";
+
+type ConsentClient = SupabaseClient<Database>;
+
+/**
+ * Resolve the current AI-processing decision consistently across Coach and
+ * Nutrition. A current granular decision (including an explicit denial) wins;
+ * only accounts without a current granular row may fall back to the current
+ * legal-consent snapshot.
+ */
+export async function hasCurrentAiProcessingConsent(client: ConsentClient, userId: string): Promise<boolean> {
+  const { data: granular, error: granularError } = await client
+    .from("consent_records")
+    .select("granted")
+    .eq("user_id", userId)
+    .eq("consent_type", "ai_processing")
+    .eq("legal_version", LEGAL_VERSIONS.eula)
+    .eq("policy_version", LEGAL_VERSIONS.privacy)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (granularError) throw new Error("Impossible de vérifier le consentement IA.");
+  if (granular) return granular.granted === true;
+
+  const { data: legacy, error: legacyError } = await client
+    .from("legal_consent")
+    .select("opts")
+    .eq("user_id", userId)
+    .eq("eula_version", LEGAL_VERSIONS.eula)
+    .eq("privacy_version", LEGAL_VERSIONS.privacy)
+    .order("consented_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (legacyError) throw new Error("Impossible de vérifier le consentement IA.");
+  const opts = (legacy?.opts as Partial<LegalConsentOptions> | null) ?? null;
+  if (typeof opts?.ai_processing === "boolean") return opts.ai_processing;
+  return opts?.ai === true;
+}
