@@ -12,6 +12,7 @@ on:
       - "src/lib/storage.ts"
       - "supabase/migrations/**"
       - "scripts/cloud-sync-contract-test.mjs"
+      - "scripts/test-account-storage-ownership-cleanup.mjs"
       - "package.json"
       - ".github/workflows/cloud-sync-audit.yml"
   push:
@@ -28,6 +29,7 @@ on:
       - "src/lib/storage.ts"
       - "supabase/migrations/**"
       - "scripts/cloud-sync-contract-test.mjs"
+      - "scripts/test-account-storage-ownership-cleanup.mjs"
       - "package.json"
       - ".github/workflows/cloud-sync-audit.yml"
 
@@ -40,6 +42,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
+      - run: npm run test:account-storage-cleanup
       - run: npm run test:sync
       # TanStack Router generates src/routeTree.gen.ts during the Vite build.
       # Run the build before typecheck so newly added file routes are included.
