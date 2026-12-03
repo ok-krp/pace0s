@@ -687,6 +687,31 @@ assert.doesNotMatch(nutritionAi, /Si le même plat est ajouté au même repas, c
 assert.match(nutritionAi, /Déplacement refusé : demande explicite de déplacement absente/);
 assert.match(nutritionAi, /Remplacement refusé : demande explicite de modification absente/);
 assert.match(nutritionAi, /Une demande d’ajout est toujours un ajout append-only/);
+assert.ok(
+  nutritionAi.includes("function latestUserIntent") && nutritionAi.includes("parts?: unknown") && nutritionAi.includes('item?.type === "text"'),
+  "AI intent detection must read UIMessage.parts, not only model-message content",
+);
+assert.ok(
+  nutritionAi.includes("function requestsNutritionAdd") && nutritionAi.includes("function describesNutritionMeal"),
+  "Coach Nutrition must recognize explicit add requests and meal descriptions",
+);
+assert.ok(
+  nutritionAi.includes('const mustLogNutrition = agentType === "coach"') && nutritionAi.includes("nutritionLogMode && describesNutritionMeal"),
+  "Dedicated Nutrition chat must force a log action for meal descriptions",
+);
+assert.ok(
+  nutritionAi.includes('const explicitNutritionAdd = mustLogNutrition && name === "add_food"'),
+  "Explicit Nutrition additions must not be blocked by a redundant tool approval",
+);
+assert.ok(
+  nutritionAi.includes('toolChoice: mustLogNutrition ? { type: "tool", toolName: "add_food" } : "auto"'),
+  "Meal logging requests must force add_food rather than relying on model discretion",
+);
+assert.ok(nutritionAiChat.includes("nutritionLogMode: true"), "Daily Nutrition chat must identify itself as meal-logging mode");
+assert.ok(
+  nutritionAiChat.includes('state === "output-error"') && nutritionAiChat.includes("Échec de l’action Nutrition"),
+  "Daily Nutrition chat must show failed tool actions instead of silently displaying only assistant prose",
+);
 
 const aiNutritionSyncStart = nutritionAi.indexOf("async function syncNutritionStateFromDb");
 const aiNutritionSyncEnd = nutritionAi.indexOf("async function mirrorAiFoodToNutritionState", aiNutritionSyncStart);
@@ -1116,6 +1141,8 @@ assert.doesNotMatch(
   /supabaseAdmin/,
   "Nutrition photo analysis must not require a privileged server Supabase key for user-owned Storage objects",
 );
+assert.match(nutritionAiServer, /FALLBACK_AI_MODEL = "google\/gemini-3.5-flash-lite"/, "Photo AI must use a supported, distinct fallback model");
+assert.doesNotMatch(nutritionAiServer, /status === 400/, "Invalid photo requests must not be retried as transient provider-capacity failures");
 assert.match(
   nutritionAiServer,
   /context\.supabase\.storage\.from\(PHOTO_BUCKET\)\.download\(path!\)/,
