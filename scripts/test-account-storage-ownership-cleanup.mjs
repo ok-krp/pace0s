@@ -77,6 +77,7 @@ assert.match(inventoryMigration, /to_jsonb\(o\) ->> 'owner'/i);
 assert.doesNotMatch(inventoryMigration, /o\.owner\s*=/i);
 assert.match(inventoryMigration, /'nutrition-ai', 'pace-wallpapers'/i);
 assert.ok(inventoryMigration.includes("split_part(o.name, '/', 1) = p_user_id::text"));
+assert.match(inventoryMigration, /to_jsonb\(o\) ->> 'owner' is null[\s\S]*to_jsonb\(o\) ->> 'owner'\) = p_user_id::text/i);
 assert.match(
   inventoryMigration,
   /revoke all on function public\.list_account_storage_objects\(uuid\) from public, anon, authenticated/i,
