@@ -127,6 +127,28 @@ async function removeOwnedStorageObjects(adminDb: any, userId: string): Promise<
       }
     }
   }
+
+  // A successful Storage API response is not enough to prove that every owned
+  // object was removed. Re-query the authoritative ownership list before any
+  // SQL rows or the Auth identity are deleted.
+  const remainingObjects = await readAllRows(
+    "list_account_storage_objects_after_cleanup",
+    () => adminDb.rpc("list_account_storage_objects", { p_user_id: userId }),
+  );
+  if (remainingObjects.length > 0) {
+    const remainingBuckets = [
+      ...new Set(
+        remainingObjects
+          .map((object) => object.bucket_id)
+          .filter((bucket): bucket is string => typeof bucket === "string" && bucket.length > 0),
+      ),
+    ];
+    console.error("account storage cleanup incomplete", {
+      remaining_count: remainingObjects.length,
+      buckets: remainingBuckets,
+    });
+    throw new Error("cleanup:storage:objects-remain");
+  }
 }
 
 export const exportMyData = createServerFn({ method: "POST" })
