@@ -147,6 +147,8 @@ export function useHealthToday() {
         }
       }
 
+      if (!isCurrent()) return;
+
       const migrationKey = `pace-health-e2ee-migrated:${user.id}`;
       const migrationAttemptsKey = `pace-health-e2ee-migration-attempts:${user.id}`;
       if (dedupeBackfillReady && localStorage.getItem(migrationKey) !== "1") {
@@ -223,9 +225,10 @@ export function useHealthToday() {
   useEffect(() => {
     const handler = () => void refresh();
     const onLegalChanged = () => {
-      const consent = window.localStorage.getItem("pace.legal.consent");
+      let consent: string | null = null;
       let opts: Record<string, unknown> | null = null;
       try {
+        consent = window.localStorage.getItem("pace.legal.consent");
         opts = consent ? (JSON.parse(consent) as { opts?: Record<string, unknown> }).opts ?? null : null;
       } catch {
         opts = null;
