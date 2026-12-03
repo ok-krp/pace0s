@@ -72,7 +72,11 @@ assert.ok(
 
 assert.match(inventoryMigration, /security definer/i);
 assert.match(inventoryMigration, /set search_path = ''/i);
-assert.match(inventoryMigration, /o\.owner_id = p_user_id::text or o\.owner = p_user_id/i);
+assert.match(inventoryMigration, /o\.owner_id = p_user_id::text/i);
+assert.match(inventoryMigration, /to_jsonb\(o\) ->> 'owner'/i);
+assert.doesNotMatch(inventoryMigration, /o\.owner\s*=/i);
+assert.match(inventoryMigration, /'nutrition-ai', 'pace-wallpapers'/i);
+assert.match(inventoryMigration, /split_part\(o\.name, '\/', 1\) = p_user_id::text/i);
 assert.match(
   inventoryMigration,
   /revoke all on function public\.list_account_storage_objects\(uuid\) from public, anon, authenticated/i,
