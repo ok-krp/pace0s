@@ -26,6 +26,10 @@ as $$
         o.owner_id is null
         and o.bucket_id in ('nutrition-ai', 'pace-wallpapers')
         and split_part(o.name, '/', 1) = p_user_id::text
+        and (
+          to_jsonb(o) ->> 'owner' is null
+          or (to_jsonb(o) ->> 'owner') = p_user_id::text
+        )
       )
     )
   order by o.bucket_id, o.name;
