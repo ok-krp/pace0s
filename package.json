@@ -16,7 +16,8 @@
     "format": "prettier --write .",
     "test:health-e2ee": "node --experimental-strip-types scripts/health-e2ee-protocol-test.mjs",
     "test:health-e2ee-realtime": "node scripts/health-e2ee-realtime-contract-test.mjs",
-    "test:account-storage-cleanup": "node scripts/test-account-storage-ownership-cleanup.mjs"
+    "test:account-storage-cleanup": "node scripts/test-account-storage-ownership-cleanup.mjs",
+    "test:health-e2ee-sql-security": "node scripts/test-health-e2ee-sql-security.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.10",
