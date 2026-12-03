@@ -2,35 +2,35 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const migration = fs.readFileSync(
-  "supabase/migrations/20261115092542_repair_health_e2ee_legacy_map_idempotency_20261115.sql",
+  "supabase/migrations/20261203210001_repair_health_e2ee_legacy_map_idempotency.sql",
   "utf8",
 );
 const workspaceMigration = fs.readFileSync(
-  "supabase/migrations/20261115094844_account_deletion_shared_workspace_safety.sql",
+  "supabase/migrations/20261203210002_account_deletion_shared_workspace_safety.sql",
   "utf8",
 );
 const earlyPairingFix = fs.readFileSync(
-  "supabase/migrations/20261115095933_fix_health_pairing_bruteforce_attempt_persistence.sql",
+  "supabase/migrations/20261203210004_fix_health_pairing_bruteforce_attempt_persistence.sql",
   "utf8",
 );
 const pairingSearchPathFix = fs.readFileSync(
-  "supabase/migrations/20261115100111_fix_health_pairing_pgcrypto_search_path.sql",
+  "supabase/migrations/20261203210005_fix_health_pairing_pgcrypto_search_path.sql",
   "utf8",
 );
 const pairing = fs.readFileSync(
-  "supabase/migrations/20261115102219_harden_e2ee_pairing_consent_and_inputs.sql",
+  "supabase/migrations/20261203210008_harden_e2ee_pairing_consent_and_inputs.sql",
   "utf8",
 );
 const internalSearchPath = fs.readFileSync(
-  "supabase/migrations/20261115100928_harden_internal_security_definer_search_paths.sql",
+  "supabase/migrations/20261203210007_harden_internal_security_definer_search_paths.sql",
   "utf8",
 );
 const coachFoodMigration = fs.readFileSync(
-  "supabase/migrations/20261115102407_fix_coach_ai_food_conversation_ownership.sql",
+  "supabase/migrations/20261203210009_fix_coach_ai_food_conversation_ownership.sql",
   "utf8",
 );
 const consentMigration = fs.readFileSync(
-  "supabase/migrations/20261115100523_harden_consent_and_deletion_request_inputs.sql",
+  "supabase/migrations/20261203210006_harden_consent_and_deletion_request_inputs.sql",
   "utf8",
 );
 const legalFunctions = fs.readFileSync("src/lib/legal.functions.ts", "utf8");

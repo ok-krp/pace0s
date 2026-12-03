@@ -3,11 +3,11 @@ import fs from "node:fs";
 
 const source = fs.readFileSync("src/lib/privacy.functions.ts", "utf8");
 const inventoryMigration = fs.readFileSync(
-  "supabase/migrations/20261115095044_account_storage_owner_listing.sql",
+  "supabase/migrations/20261203210003_account_storage_owner_listing.sql",
   "utf8",
 );
 const workspaceMigration = fs.readFileSync(
-  "supabase/migrations/20261115094844_account_deletion_shared_workspace_safety.sql",
+  "supabase/migrations/20261203210002_account_deletion_shared_workspace_safety.sql",
   "utf8",
 );
 
