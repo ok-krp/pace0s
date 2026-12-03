@@ -13,6 +13,10 @@ const bruteForceFix = fs.readFileSync(
   "supabase/migrations/20261115100111_fix_health_pairing_pgcrypto_search_path.sql",
   "utf8",
 );
+const internalSearchPath = fs.readFileSync(
+  "supabase/migrations/20261115100928_harden_internal_security_definer_search_paths.sql",
+  "utf8",
+);
 
 assert.match(migration, /p_records is null or jsonb_typeof\(p_records\) is distinct from 'array'/i);
 assert.match(migration, /jsonb_array_length\(p_records\) > 100/i);
@@ -44,5 +48,21 @@ assert.ok(invalidSecretBranch.includes("attempt_count = v_attempt"));
 assert.ok(invalidSecretBranch.includes("status = case"));
 assert.match(invalidSecretBranch, /-- Do not raise here: an uncaught exception would roll back attempt_count\.[\s\S]*return;/);
 assert.doesNotMatch(invalidSecretBranch, /raise exception/i);
+
+for (const fn of [
+  "delete_temporary_workout_after_finish",
+  "delete_user_data",
+  "prevent_audit_log_mutation",
+  "set_deletion_request_updated_at",
+  "sync_sport_user_state",
+  "touch_ai_provider_secret_updated_at",
+]) {
+  assert.ok(
+    internalSearchPath.includes(`alter function public.${fn}()`) ||
+      (fn === "delete_user_data" && internalSearchPath.includes("alter function public.delete_user_data(uuid)")),
+    `internal search_path hardening must target existing function ${fn}`,
+  );
+}
+assert.doesNotMatch(internalSearchPath, /handle_new_user/i);
 
 console.log("Health E2EE SQL security boundary contract: PASS");
