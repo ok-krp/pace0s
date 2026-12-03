@@ -103,6 +103,112 @@ async function readRowsForIds(
   return rows;
 }
 
+async function readOwnedIds(adminDb: any, table: string, userId: string): Promise<string[]> {
+  const rows = await readAllRows(
+    "account_deletion:" + table,
+    () => adminDb.from(table).select("id").eq("user_id", userId).order("id", { ascending: true }),
+  );
+  return rows.flatMap((row) => (typeof row.id === "string" ? [row.id] : []));
+}
+
+/**
+ * Fail before deleting any user-owned rows if a user-owned sport catalogue
+ * is still referenced by another account. RESTRICT foreign keys would otherwise
+ * fail late in the deletion sequence, after partial erasure.
+ */
+async function assertNoSharedSportReferences(
+  adminDb: any,
+  userId: string,
+  programIds: string[],
+  exerciseIds: string[],
+): Promise<void> {
+  const blockers: string[] = [];
+
+  for (let offset = 0; offset < programIds.length; offset += ID_BATCH_SIZE) {
+    const batch = programIds.slice(offset, offset + ID_BATCH_SIZE);
+    const { data, error } = await adminDb
+      .from("sport_workout_sessions")
+      .select("id")
+      .in("program_id", batch)
+      .neq("user_id", userId)
+      .limit(1);
+    if (error) throw new Error("cleanup:shared_sport_programs:check");
+    if (data?.length) blockers.push("programmes references par des seances dautres comptes");
+  }
+
+  for (let offset = 0; offset < exerciseIds.length; offset += ID_BATCH_SIZE) {
+    const batch = exerciseIds.slice(offset, offset + ID_BATCH_SIZE);
+    const [programItems, workoutExercises, progressionTargets] = await Promise.all([
+      adminDb
+        .from("sport_program_items")
+        .select("id,sport_programs!inner(user_id)")
+        .in("exercise_id", batch)
+        .neq("sport_programs.user_id", userId)
+        .limit(1),
+      adminDb
+        .from("sport_workout_exercises")
+        .select("id,sport_workout_sessions!inner(user_id)")
+        .in("exercise_id", batch)
+        .neq("sport_workout_sessions.user_id", userId)
+        .limit(1),
+      adminDb
+        .from("sport_progression_targets")
+        .select("id")
+        .in("exercise_id", batch)
+        .neq("user_id", userId)
+        .limit(1),
+    ]);
+
+    for (const result of [programItems, workoutExercises, progressionTargets]) {
+      if (result.error) throw new Error("cleanup:shared_sport_exercises:check");
+      if (result.data?.length) blockers.push("exercices personnels utilises par un autre compte");
+    }
+  }
+
+  if (blockers.length) {
+    throw new Error(
+      "Resolve shared sport references before deleting the account: " +
+        [...new Set(blockers)].join(", ") + ".",
+    );
+  }
+}
+
+async function deleteRowsByIds(adminDb: any, table: string, column: string, ids: string[]): Promise<void> {
+  for (let offset = 0; offset < ids.length; offset += ID_BATCH_SIZE) {
+    const { error } = await adminDb
+      .from(table)
+      .delete()
+      .in(column, ids.slice(offset, offset + ID_BATCH_SIZE));
+    if (error) throw new Error("cleanup:" + table);
+  }
+}
+
+async function deleteOwnedSportChildren(
+  adminDb: any,
+  programIds: string[],
+  sessionIds: string[],
+): Promise<void> {
+  const workoutExercises = sessionIds.length
+    ? await readRowsForIds(
+        "sport_workout_exercises",
+        sessionIds,
+        (ids) => adminDb
+          .from("sport_workout_exercises")
+          .select("id")
+          .in("session_id", ids)
+          .order("id", { ascending: true }),
+      )
+    : [];
+  const workoutExerciseIds = workoutExercises.flatMap((row) =>
+    typeof row.id === "string" ? [row.id] : [],
+  );
+
+  await deleteRowsByIds(adminDb, "sport_workout_sets", "workout_exercise_id", workoutExerciseIds);
+  await deleteRowsByIds(adminDb, "sport_workout_exercises", "session_id", sessionIds);
+  await deleteRowsByIds(adminDb, "sport_program_items", "program_id", programIds);
+}
+
+
 async function removeOwnedStorageObjects(adminDb: any, userId: string): Promise<void> {
   const objects = await readAllRows(
     "list_account_storage_objects",
@@ -322,31 +428,16 @@ export const deleteMyAccount = createServerFn({ method: "POST" })
     }
 
     try {
-      const [{ data: programs, error: programsError }, { data: sessions, error: sessionsError }] = await Promise.all([
-        adminDb.from("sport_programs").select("id").eq("user_id", userId),
-        adminDb.from("sport_workout_sessions").select("id").eq("user_id", userId),
+      // Discover and validate every owned sport parent before erasing any
+      // personal data. Cross-account references must be resolved first so a
+      // later RESTRICT-FK failure cannot leave a partially deleted account.
+      const [programIds, sessionIds, exerciseIds] = await Promise.all([
+        readOwnedIds(adminDb, "sport_programs", userId),
+        readOwnedIds(adminDb, "sport_workout_sessions", userId),
+        readOwnedIds(adminDb, "sport_exercises", userId),
       ]);
-      if (programsError || sessionsError) throw new Error("cleanup:sport_parents");
-      const programIds = (programs ?? []).map((row: any) => row.id);
-      const sessionIds = (sessions ?? []).map((row: any) => row.id);
-      const workoutExercises = sessionIds.length
-        ? (await adminDb.from("sport_workout_exercises").select("id").in("session_id", sessionIds))
-        : { data: [], error: null };
-      if (workoutExercises.error) throw new Error("cleanup:sport_workout_exercises");
-      const workoutExerciseIds = (workoutExercises.data ?? []).map((row: any) => row.id);
-
-      if (workoutExerciseIds.length) {
-        const { error } = await adminDb.from("sport_workout_sets").delete().in("workout_exercise_id", workoutExerciseIds);
-        if (error) throw new Error("cleanup:sport_workout_sets");
-      }
-      if (sessionIds.length) {
-        const { error } = await adminDb.from("sport_workout_exercises").delete().in("session_id", sessionIds);
-        if (error) throw new Error("cleanup:sport_workout_exercises");
-      }
-      if (programIds.length) {
-        const { error } = await adminDb.from("sport_program_items").delete().in("program_id", programIds);
-        if (error) throw new Error("cleanup:sport_program_items");
-      }
+      await assertNoSharedSportReferences(adminDb, userId, programIds, exerciseIds);
+      await deleteOwnedSportChildren(adminDb, programIds, sessionIds);
 
       await removeOwnedStorageObjects(adminDb, userId);
 
