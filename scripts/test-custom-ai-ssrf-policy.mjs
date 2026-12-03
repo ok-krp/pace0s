@@ -9,6 +9,12 @@ assert.match(guard, /await lookup\(host, \{ all: true \}\)/);
 assert.match(guard, /redirect: "manual"/);
 assert.match(provider, /provider === "custom" \? publicOnlyFetch : fetch/);
 assert.match(provider, /if \(provider === "custom"\) assertSafeApiUrl\(url\)/);
+// BYOK model discovery sends the provider key in the request headers too;
+// custom URLs must use the DNS/IP and redirect guard, not native fetch.
+assert.match(
+  provider,
+  /fetchProviderModels[\\s\\S]*\\(provider === "custom" \\? publicOnlyFetch : fetch\\)\\(url/,
+);
 
 // Exercise the IP policy itself, not only source-code patterns.
 for (const ip of [
