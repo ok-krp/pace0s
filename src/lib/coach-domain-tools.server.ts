@@ -167,6 +167,118 @@ export function coachDomainTools(
         return { ok: true, message };
       }),
     }),
+    manage_finance: tool({
+      description: "Enregistrer, modifier ou supprimer les transactions et actifs dans Finance. Les données existantes sont fournies sous finance. Une dépense doit être négative et un revenu positif. Toute suppression exige une demande explicite et l'identifiant exact. Cet outil enregistre des données ; il ne donne pas de conseil en investissement.",
+      inputSchema: z.object({
+        operation: z.enum(["add_transaction", "update_transaction", "delete_transaction", "add_asset", "update_asset", "delete_asset"]),
+        transactionId: z.string().min(1).optional(),
+        assetId: z.string().min(1).optional(),
+        date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(),
+        amount: z.number().positive().max(100000000).optional(),
+        direction: z.enum(["expense", "income"]).optional(),
+        category: z.enum(["Vêtements", "Alimentation", "Transport", "Loisirs", "Santé", "Logement", "Salaire", "Investissement", "Autre"]).optional(),
+        note: z.string().max(300).optional(),
+        shipping: z.number().min(0).max(1000000).optional(),
+        assetType: z.enum(["Crypto", "Action", "ETF", "Immobilier", "Business", "Épargne"]).optional(),
+        name: z.string().trim().min(1).max(120).optional(),
+        invested: z.number().min(0).max(100000000).optional(),
+        current: z.number().min(0).max(100000000).optional(),
+      }),
+      execute: logged(async (input, options) => {
+        if (!permissions.finance) return { ok: false, message: "Permission Finance désactivée dans les réglages IA." };
+        const intent = getLatestUserText(requestMessages);
+        const explicitDelete = /\\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\\b/i.test(intent)
+          && !/\\bne\\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\\b/i.test(intent);
+        if (input.operation.startsWith("delete_") && !explicitDelete) return { ok: false, message: "Suppression financière refusée : demande explicite requise." };
+        const txRaw = unwrap(await readState(client, userId, "pace.tx"));
+        const assetRaw = unwrap(await readState(client, userId, "pace.assets"));
+        const transactions = Array.isArray(txRaw) ? txRaw as Array<{ id: string; date: string; amount: number; cat: string; note?: string; shipping?: number }> : [];
+        const assets = Array.isArray(assetRaw) ? assetRaw as Array<{ id: string; type: string; name: string; invested: number; current: number }> : [];
+        if (input.operation.endsWith("transaction")) {
+          if (input.operation === "add_transaction") {
+            if (input.amount == null || !input.direction || !input.category) return { ok: false, message: "Montant, sens et catégorie obligatoires." };
+            const id = options.toolCallId || crypto.randomUUID();
+            if (!transactions.some((item) => item.id === id)) {
+              const amount = input.direction === "expense" ? -Math.abs(input.amount) : Math.abs(input.amount);
+              await writeState(client, userId, "pace.tx", [{ id, date: input.date ?? new Date().toISOString().slice(0, 10), amount, cat: input.category, ...(input.note ? { note: input.note } : {}), ...(input.shipping != null ? { shipping: input.shipping } : {}) }, ...transactions]);
+            }
+            const message = (input.direction === "expense" ? "Dépense" : "Revenu") + " enregistré : " + input.amount + " €.";
+            await logAction("manage_finance", message, input, "executed");
+            return { ok: true, message };
+          }
+          if (!input.transactionId) return { ok: false, message: "Identifiant exact de transaction requis." };
+          const index = transactions.findIndex((item) => item.id === input.transactionId);
+          if (index < 0) return { ok: false, message: "Transaction introuvable." };
+          if (input.operation === "delete_transaction") {
+            await writeState(client, userId, "pace.tx", transactions.filter((item) => item.id !== input.transactionId));
+            const message = "Transaction supprimée de Finance.";
+            await logAction("manage_finance", message, input, "executed");
+            return { ok: true, message };
+          }
+          const previous = transactions[index];
+          const signed = input.amount == null ? previous.amount : input.direction === "income" || (input.direction == null && previous.amount > 0) ? Math.abs(input.amount) : -Math.abs(input.amount);
+          const next = transactions.map((item) => item.id === input.transactionId ? { ...item, ...(input.date ? { date: input.date } : {}), amount: signed, ...(input.category ? { cat: input.category } : {}), ...(input.note !== undefined ? { note: input.note } : {}), ...(input.shipping !== undefined ? { shipping: input.shipping } : {}) } : item);
+          await writeState(client, userId, "pace.tx", next);
+          const message = "Transaction mise à jour dans Finance.";
+          await logAction("manage_finance", message, input, "executed");
+          return { ok: true, message };
+        }
+        if (input.operation === "add_asset") {
+          if (!input.assetType || !input.name || input.invested == null || input.current == null) return { ok: false, message: "Type, nom, capital investi et valeur actuelle requis." };
+          const id = options.toolCallId || crypto.randomUUID();
+          if (!assets.some((item) => item.id === id)) await writeState(client, userId, "pace.assets", [...assets, { id, type: input.assetType, name: input.name, invested: input.invested, current: input.current }]);
+          const message = "Actif ajouté au portefeuille : " + input.name + ".";
+          await logAction("manage_finance", message, input, "executed");
+          return { ok: true, message };
+        }
+        if (!input.assetId) return { ok: false, message: "Identifiant exact d'actif requis." };
+        const index = assets.findIndex((item) => item.id === input.assetId);
+        if (index < 0) return { ok: false, message: "Actif introuvable." };
+        if (input.operation === "delete_asset") {
+          await writeState(client, userId, "pace.assets", assets.filter((item) => item.id !== input.assetId));
+          const message = "Actif supprimé de Finance.";
+          await logAction("manage_finance", message, input, "executed");
+          return { ok: true, message };
+        }
+        const next = assets.map((item) => item.id === input.assetId ? { ...item, ...(input.assetType ? { type: input.assetType } : {}), ...(input.name ? { name: input.name } : {}), ...(input.invested != null ? { invested: input.invested } : {}), ...(input.current != null ? { current: input.current } : {}) } : item);
+        await writeState(client, userId, "pace.assets", next);
+        const message = "Actif mis à jour dans Finance.";
+        await logAction("manage_finance", message, input, "executed");
+        return { ok: true, message };
+      }),
+    }),
+    manage_body_metrics: tool({
+      description: "Enregistrer ou corriger des mesures corporelles dans le calendrier : poids en kg, muscle et graisse en pourcentage. Les valeurs existantes sont fournies sous bodyMetrics. Pour supprimer une mesure, il faut une demande explicite et une date précise.",
+      inputSchema: z.object({
+        operation: z.enum(["set", "delete"]),
+        date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(),
+        weightKg: z.number().min(20).max(400).optional(),
+        musclePct: z.number().min(0).max(100).optional(),
+        fatPct: z.number().min(0).max(100).optional(),
+      }).refine((value) => value.operation === "delete" || value.weightKg != null || value.musclePct != null || value.fatPct != null, "Au moins une mesure est requise."),
+      execute: logged(async (input) => {
+        if (!permissions.profile) return { ok: false, message: "Permission Profil désactivée." };
+        const date = input.date ?? new Date().toISOString().slice(0, 10);
+        const intent = getLatestUserText(requestMessages);
+        const explicitDelete = /\\b(?:supprime|supprimer|efface|effacer|retire|retirer)\\b/i.test(intent)
+          && !/\\bne\\s+(?:supprime|supprimer|efface|effacer|retire|retirer)\\b/i.test(intent);
+        if (input.operation === "delete" && (!explicitDelete || !input.date)) return { ok: false, message: "Suppression d'une mesure refusée : demande explicite et date exacte requises." };
+        const raw = unwrap(await readState(client, userId, "pace.weight"));
+        const entries = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, { w?: number; muscle?: number; fat?: number }> : {};
+        if (input.operation === "delete") {
+          if (!entries[date]) return { ok: false, message: "Aucune mesure trouvée à cette date." };
+          const next = { ...entries }; delete next[date];
+          await writeState(client, userId, "pace.weight", next);
+          const message = "Mesure corporelle du " + date + " supprimée.";
+          await logAction("manage_body_metrics", message, input, "executed");
+          return { ok: true, message };
+        }
+        await writeState(client, userId, "pace.weight", { ...entries, [date]: { ...entries[date], ...(input.weightKg != null ? { w: input.weightKg } : {}), ...(input.musclePct != null ? { muscle: input.musclePct } : {}), ...(input.fatPct != null ? { fat: input.fatPct } : {}) } });
+        const message = "Mesures corporelles du " + date + " enregistrées.";
+        await logAction("manage_body_metrics", message, input, "executed");
+        return { ok: true, message };
+      }),
+    }),
     manage_note: tool({
       description: "Créer, modifier ou supprimer une note dans Travail · Notes. Les notes existantes sont fournies sous work.notes. Modification/suppression exigent l'identifiant exact ; suppression uniquement sur demande explicite. Contenu texte uniquement.",
       inputSchema: z.object({ operation: z.enum(["add", "update", "delete"]), noteId: z.string().min(1).optional(), title: z.string().max(120).optional(), content: z.string().max(12000).optional(), pinned: z.boolean().optional(), color: z.enum(["default", "amber", "rose", "emerald", "sky", "violet"]).optional() }),
