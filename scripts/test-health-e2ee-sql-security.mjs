@@ -25,6 +25,10 @@ const internalSearchPath = fs.readFileSync(
   "supabase/migrations/20261115100928_harden_internal_security_definer_search_paths.sql",
   "utf8",
 );
+const coachFoodMigration = fs.readFileSync(
+  "supabase/migrations/20261115102407_fix_coach_ai_food_conversation_ownership.sql",
+  "utf8",
+);
 
 assert.match(migration, /p_records is null or jsonb_typeof\(p_records\) is distinct from 'array'/i);
 assert.match(migration, /jsonb_array_length\(p_records\) > 100/i);
@@ -99,5 +103,11 @@ for (const fn of [
   );
 }
 assert.doesNotMatch(internalSearchPath, /alter function public\.handle_new_user\(\)/i);
+
+assert.match(coachFoodMigration, /create or replace function public\.insert_coach_ai_food_idempotent_v2/i);
+assert.match(coachFoodMigration, /set search_path to ''/i);
+assert.match(coachFoodMigration, /p_user_id is distinct from auth\.uid\(\)/i);
+assert.match(coachFoodMigration, /c\.id = p_conversation_id and c\.user_id = auth\.uid\(\)/i);
+assert.doesNotMatch(coachFoodMigration, /alter function public\.insert_coach_ai_food_idempotent_v2/i);
 
 console.log("Health E2EE SQL security boundary contract: PASS");
