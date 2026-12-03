@@ -17,7 +17,7 @@ const bruteForceFix = fs.readFileSync(
 assert.match(migration, /p_records is null or jsonb_typeof\(p_records\) is distinct from 'array'/i);
 assert.match(migration, /jsonb_array_length\(p_records\) > 100/i);
 assert.match(migration, /legacy\.user_id = auth\.uid\(\)/i);
-assert.match(migration, /migration_map\.user_id <> auth\.uid\(\)/i);
+assert.match(migration, /existing_map_user <> auth\.uid\(\)/i);
 assert.match(migration, /on conflict \(user_id, dedupe_hash\) do nothing/i);
 assert.match(migration, /revoke all on function public\.migrate_health_legacy_chunk\(jsonb\) from public/i);
 assert.match(migration, /grant execute on function public\.migrate_health_legacy_chunk\(jsonb\) to authenticated/i);
