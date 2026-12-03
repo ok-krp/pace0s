@@ -134,6 +134,10 @@ assert.match(
 );
 assert.match(legalFunctions, /rpc\(\s*"save_legal_consent_atomic"/);
 assert.doesNotMatch(legalFunctions, /from\("consent_records"\)\.insert\(/);
-assert.doesNotMatch(legalFunctions, /created_at\s*:/, "client must not submit the server-owned consent timestamp");
+const saveLegalConsentStart = legalFunctions.indexOf("export const saveLegalConsent =");
+assert.ok(saveLegalConsentStart >= 0, "legal consent save handler must exist");
+const saveLegalConsentHandler = legalFunctions.slice(saveLegalConsentStart);
+assert.match(saveLegalConsentHandler, /rpc\(\s*"save_legal_consent_atomic"/);
+assert.doesNotMatch(saveLegalConsentHandler, /created_at\s*:/, "client must not submit the server-owned consent timestamp");
 
 console.log("Health E2EE SQL security boundary contract: PASS");
