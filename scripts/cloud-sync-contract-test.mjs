@@ -37,7 +37,7 @@ assert.doesNotMatch(
   /md:hidden|hidden md:flex/,
   "The custom app navigation must not switch to desktop mode at the tablet breakpoint",
 );
-const syncRpcTrimMigration = read("supabase/migrations/20261127103000_fix_user_state_sync_rpc_trim.sql");
+const syncRpcTrimMigration = read("supabase/migrations/20261127100638_fix_user_state_sync_rpc_trim.sql");
 assert.match(syncRpcTrimMigration, /pg_catalog\.btrim\(p_updated_by\)/,
   "The sync RPC must trim the device identifier using a real pg_catalog function");
 assert.doesNotMatch(syncRpcTrimMigration, /pg_catalog\.trim\(p_updated_by\)/,
@@ -50,7 +50,29 @@ assert.match(syncRpcTrimMigration, /NOTIFY pgrst, 'reload schema'/,
   "The migration must refresh the PostgREST schema cache after replacing the RPC");
 
 const engine = read("src/hooks/use-cloud-sync-engine.tsx");
+const legalConsentSource = read("src/lib/legal.ts");
 const storage = read("src/lib/storage.ts");
+const domainStore = read("src/lib/domain-store.ts");
+const visualThemeToggle = read("src/components/VisualThemeToggle.tsx");
+const appearanceSettingsSource = read("src/routes/settings.tsx");
+assert.ok(storage.includes('function normalizeDarkPreference(value: unknown)'), "Dark-mode storage must normalize legacy raw and JSON values");
+assert.ok(storage.includes('value === true || value === 1 || value === "1" || value === "true"'), "Dark-mode storage must recognize all historical truthy representations");
+assert.ok(storage.includes('value === false || value === 0 || value === "0" || value === "false"'), "Dark-mode storage must recognize all historical falsy representations");
+assert.ok(rootShell.includes('const darkValue = read("pace.dark", "0")'), "The first HTML paint must parse the raw dark-mode value without assuming its JSON type");
+assert.ok(rootShell.includes('darkValue === true || darkValue === 1 || darkValue === "1" || darkValue === "true"'), "The first HTML paint must support booleans, numbers and strings for the dark preference");
+assert.ok(visualThemeToggle.includes('readLocalPreference<string>(DARK_MODE_KEY, "0")'), "The visual-theme toggle must consume the normalized dark preference");
+assert.ok(appearanceSettingsSource.includes('readLocalPreference<string>("pace.dark", "0")'), "Settings must consume the normalized dark preference");
+const darkPreferenceCases = [
+  [true, "1"], [1, "1"], ["1", "1"], ["true", "1"],
+  [false, "0"], [0, "0"], ["0", "0"], ["false", "0"],
+];
+const normalizeDarkPreferenceForTest = (value) =>
+  value === true || value === 1 || value === "1" || value === "true" ? "1"
+    : value === false || value === 0 || value === "0" || value === "false" ? "0"
+      : null;
+for (const [input, expected] of darkPreferenceCases) {
+  assert.equal(normalizeDarkPreferenceForTest(input), expected);
+}
 const supabaseTypes = read("src/integrations/supabase/types.ts");
 const supabaseClient = read("src/integrations/supabase/client.ts");
 const supabaseConfig = read("supabase/config.toml");
@@ -225,48 +247,71 @@ assert.ok(
     userStateBroadcastHardeningMigration.includes("realtime.topic() = 'pace-user-state:'"),
   "Realtime authorization must only allow Broadcast reads on the authenticated user's own topic",
 );
-const nutritionRealtimeMigration = read("supabase/migrations/20261111220000_enable_food_log_realtime_sync.sql");
-const domainStore = read("src/lib/domain-store.ts");
-const wallpaperKeys = [
-  "pace.wallpaper",
-  "pace.domain.wallpaper",
-  "lt.wallpaper",
-  "lt.domain.wallpaper",
-];
-assert.ok(
-  engine.includes("const WALLPAPER_SYNC_KEYS = [") &&
-    wallpaperKeys.every((key) => engine.includes(`"${key}"`)),
-  "Web must explicitly identify every canonical and legacy wallpaper key",
-);
-assert.ok(
-  engine.includes('.not("key", "in", DEVICE_LOCAL_PULL_FILTER)'),
-  "Web must filter device-local state in PostgREST before downloading JSONB values",
-);
-assert.ok(
-  engine.includes("const topic = `pace-user-state:${user.id}`;") &&
-    engine.includes("realtimeChannel = createPrivateRealtimeChannel(topic)") &&
-    engine.includes('.on("broadcast", { event: "user_state_changed" }'),
-  "Web must receive private low-payload Broadcast notifications for the authenticated account",
-);
-
+const userStateAppearanceBroadcastMigration = read("supabase/migrations/20261129180000_broadcast_same_account_appearance_preferences.sql");
 assert.match(
-  engine,
-  /message\.payload as \{ key\?: unknown \}[\s\S]*isSyncableKey\(payload\.key\)[\s\S]*void syncNow\(\)/,
-  "Web Broadcast callbacks must validate the key and pull authoritative state rather than trusting notification payloads",
+  userStateAppearanceBroadcastMigration,
+  /CREATE POLICY pace_users_receive_own_sync_broadcasts[\s\S]*realtime\.topic\(\)[\s\S]*FROM public\.legal_consent[\s\S]*ORDER BY updated_at DESC[\s\S]*opts -> 'sync_cloud' = 'true'::jsonb/,
+  "Realtime must reject new same-account sync subscriptions when the latest server-side cloud consent is withdrawn",
 );
 assert.match(
-  engine,
-  /let syncInFlight: Promise<void> \| null = null;[\s\S]*let syncRequested = false;[\s\S]*if \(syncInFlight\)[\s\S]*syncRequested = true;[\s\S]*while \(syncRequested/,
-  "Web Realtime bursts must coalesce into serialized sync cycles without dropping the final notification",
+  userStateAppearanceBroadcastMigration,
+  /CREATE OR REPLACE FUNCTION pace_private\.broadcast_user_state_sync_event\(\)[\s\S]*realtime\.send\([\s\S]*'pace-user-state:'/,
+  "Same-account appearance changes must emit private low-payload notifications",
+);
+assert.doesNotMatch(
+  userStateAppearanceBroadcastMigration,
+  /'pace\.dark'|'pace\.visual-theme'|'pace\.wallpaper'|'pace\.domain\.dark'|'pace\.domain\.visual-theme'|'pace\.domain\.wallpaper'/,
+  "Same-account theme, dark mode and wallpaper keys must not be excluded from private Broadcast",
+);
+const broadcastFunctionStart = userStateAppearanceBroadcastMigration.indexOf(
+  "CREATE OR REPLACE FUNCTION pace_private.broadcast_user_state_sync_event()",
+);
+const broadcastFunctionEnd = userStateAppearanceBroadcastMigration.indexOf(
+  "REVOKE ALL ON FUNCTION pace_private.broadcast_user_state_sync_event()",
+  broadcastFunctionStart,
+);
+const broadcastFunction = userStateAppearanceBroadcastMigration.slice(
+  broadcastFunctionStart,
+  broadcastFunctionEnd,
+);
+assert.doesNotMatch(
+  broadcastFunction,
+  /,\s*\]\s*THEN/,
+  "The additive Broadcast migration must keep PostgreSQL ARRAY constructors syntactically valid",
 );
 assert.match(
   engine,
-  /const reconcileTimer = window\.setInterval\(\(\) => \{\s*if \(document\.visibilityState === "visible" && allowed\(\)\) void syncNow\(\);\s*\}, 60_000\)/,
-  "Web must reconcile remote user_state changes through a 60-second filtered pull",
+  /const startRealtime = \(\) => \{[\s\S]*session\?\.access_token[\s\S]*allowed\(\)[\s\S]*createPrivateRealtimeChannel\(topic\)/,
+  "Private user_state Broadcast must only start when cloud-sync consent is active",
+);
+assert.match(
+  engine,
+  /const onLegalChanged = \(\) => \{[\s\S]*startRealtime\(\)[\s\S]*syncNow\(\)[\s\S]*stopRealtime\(\)/,
+  "Consent changes must start or immediately stop the private sync channel",
+);
+assert.match(
+  engine,
+  /let consentConfirmed = false;[\s\S]*const allowed = \(\) => consentConfirmed/,
+  "Web cloud sync must fail closed until the current account's server-side consent has been checked",
+);
+assert.match(
+  engine,
+  /from\("legal_consent"\)[\s\S]*select\("opts"\)[\s\S]*eq\("user_id", user\.id\)[\s\S]*order\("updated_at", \{ ascending: false \}\)[\s\S]*sync_cloud === true/,
+  "Web sync must read the latest persisted sync_cloud option for the authenticated account",
+);
+assert.match(
+  engine,
+  /const localOptions = readLocalLegalConsent\(\)\?\.opts \?\? DEFAULT_LEGAL_OPTS;[\s\S]*writeLocalLegalConsent\([\s\S]*sync_cloud: serverAllowsSync/,
+  "Server consent reconciliation must update only local sync_cloud while preserving all other local consent options",
+);
+assert.match(
+  engine,
+  /const reconcileTimer = window\.setInterval\(\(\) => \{[\s\S]*document\.visibilityState === "visible"[\s\S]*reconcileConsentFromServer\(\)[\s\S]*\}, 60_000\)/,
+  "Web must revalidate server consent and reconcile remote user_state changes through a foreground-only 60-second filtered pull",
 );
 assert.ok(
   engine.includes("const DEVICE_LOCAL_SYNC_KEYS = [") &&
-    ["pace.sport.active","pace.legal.consent","pace.billing.device_id","pace.watch.last_metrics","pace.ai.conversations","pace.ai.deleted_conversations","pace.dark","pace.visual-theme","pace.domain.outbox"]
+    ["pace.sport.active","pace.legal.consent","pace.billing.device_id","pace.watch.last_metrics","pace.ai.conversations","pace.ai.deleted_conversations","pace.domain.outbox"]
       .every((key) => engine.includes(`"${key}"`)) &&
     engine.includes("const DEVICE_LOCAL_SYNC_PREFIXES = [") &&
     ["pace.__","pace.ai.pending:","pace.ai.debug","pace.local-ai.","pace.ai.local.","pace.privacy.","pace.finance.","pace.ble.","pace.import."]
@@ -280,6 +325,40 @@ assert.equal(`^${"pace.__".replaceAll(".", "[.]")}`, "^pace[.]__",
   "The internal-key regex must treat underscores literally instead of as SQL LIKE wildcards");
 assert.match(engine, /function isSyncableKey\(key: string\)[\s\S]*!isDeviceLocalSyncKey\(key\)/,
   "Web pushes, queues and bootstrap must reject device-local keys");
+const wallpaperGuardStart = engine.indexOf("function isInlineWallpaperValue(");
+const wallpaperGuardEnd = engine.indexOf("function isSyncableRecord", wallpaperGuardStart);
+const wallpaperGuard = engine.slice(wallpaperGuardStart, wallpaperGuardEnd);
+assert.ok(
+  wallpaperGuardStart >= 0 &&
+    wallpaperGuardEnd > wallpaperGuardStart &&
+    wallpaperGuard.includes('typeof wallpaper.storagePath !== "string"') &&
+    wallpaperGuard.includes("wallpaper.storagePath.trim().length === 0"),
+  "Web may sync custom wallpapers only as non-empty private Storage object paths",
+);
+assert.ok(
+  engine.includes("if (!isSyncableRecord(key, row.value, user.id)) continue;"),
+  "Web remote pulls must reject inline image data, device-local paths and malformed custom wallpaper records",
+);
+assert.ok(
+  engine.includes("const ownerPrefix = `\u0024{userId}/`;") &&
+    engine.includes("const objectName = storagePath.slice(ownerPrefix.length);") &&
+    engine.includes("/^[A-Za-z0-9._-]+$/.test(objectName)"),
+  "Web must reject wallpaper object paths outside the account folder or containing nested, traversal-like, or encoded names",
+);
+const webWallpaperPreserveStart = engine.indexOf("const localWallpaperOverride =");
+const webWallpaperPreserveEnd = engine.indexOf("const localIsEmpty", webWallpaperPreserveStart);
+const webWallpaperPreserve = engine.slice(webWallpaperPreserveStart, webWallpaperPreserveEnd);
+assert.ok(
+  webWallpaperPreserveStart >= 0 &&
+    webWallpaperPreserveEnd > webWallpaperPreserveStart &&
+    webWallpaperPreserve.includes("isInlineWallpaperValue(key, localStoredValue)") &&
+    webWallpaperPreserve.includes("isInlineWallpaperValue(key, localDomain.value)") &&
+    webWallpaperPreserve.includes("meta[key] = updatedAt") &&
+    webWallpaperPreserve.includes("continue;"),
+  "Web remote pulls must preserve a device-local custom wallpaper fallback until upload or explicit replacement",
+);
+
+
 assert.ok(
   engine.includes("for (const prefix of ALL_DEVICE_LOCAL_SYNC_PREFIXES)") &&
     engine.includes('.not("key", "in", DEVICE_LOCAL_PULL_FILTER)') &&
@@ -289,10 +368,10 @@ assert.ok(
   "Web PostgREST pulls must exclude device-local keys and legacy prefixes before downloading JSONB values",
 );
 assert.ok(
-  engine.includes("...WALLPAPER_SYNC_KEYS") &&
+  !engine.includes("...WALLPAPER_SYNC_KEYS") &&
     engine.includes("...DEVICE_LOCAL_SYNC_KEYS") &&
     engine.includes("const EXCLUDED = new Set<string>"),
-  "Web sync must retain wallpaper and explicit device-local exclusions",
+  "Web sync must allow account wallpaper metadata while retaining unrelated device-local exclusions",
 );
 
 
@@ -306,8 +385,136 @@ assert.match(
 const flutterNutrition = read("pace_flutter/lib/features/nutrition/nutrition_page.dart");
 const flutterApp = read("pace_flutter/lib/app/pace_app.dart");
 const flutterSettings = read("pace_flutter/lib/features/more/more_page.dart");
+const flutterConsentLoadStart = flutterSettings.indexOf("Future<void> _loadConsent() async {");
+const flutterConsentLoadEnd = flutterSettings.indexOf("Future<void> _setConsent", flutterConsentLoadStart);
+const flutterConsentLoad = flutterSettings.slice(flutterConsentLoadStart, flutterConsentLoadEnd);
+assert.ok(
+  flutterConsentLoadStart >= 0 &&
+    flutterConsentLoadEnd > flutterConsentLoadStart &&
+    flutterConsentLoad.includes("await _migrateLocalWallpaperToCloud();") &&
+    flutterConsentLoad.includes("catch (_) {}") &&
+    flutterConsentLoad.indexOf("await widget.sync.syncNow();") > flutterConsentLoad.indexOf("catch (_) {}"),
+  "A missing private wallpaper bucket must not block theme and preset synchronization on startup",
+);
+assert.ok(
+  flutterSettings.includes("String _wallpaperSubtitle()") &&
+    flutterSettings.includes("choice['localPath'] is String") &&
+    flutterSettings.includes("image conservée sur cet appareil"),
+  "Native settings must not claim a local-only custom wallpaper is already cloud-synchronized",
+);
+
 const flutterLocalStore = read("pace_flutter/lib/core/storage/local_store.dart");
 const flutterLocalStoreTest = read("pace_flutter/test/local_store_account_scope_test.dart");
+const flutterTest = read("pace_flutter/test/cloud_sync_contract_test.dart");
+const flutterTheme = read("pace_flutter/lib/ui/pace_theme.dart");
+const flutterAppearance = read("pace_flutter/lib/core/appearance/appearance_sharing_service.dart");
+assert.match(flutterSync, /static bool isSyncableValue\([\s\S]*required String userId[\s\S]*isLocalOnlyWallpaperValue[\s\S]*storagePath\.startsWith\('\$userId\/'\)/,
+  "Flutter may synchronize only portable wallpaper Storage paths owned by the active account");
+assert.ok(flutterSync.includes("SyncService.isSyncableValue(key, localStore.read(key), userId: userId)") &&
+  flutterSync.includes("SyncService.isSyncableValue(key, operation['value'], userId: userId)") &&
+  flutterSync.includes("SyncService.isSyncableValue(key, row['value'], userId: userId)"),
+  "Flutter push, outbox and remote-pull paths must all validate wallpaper ownership against the active account");
+assert.ok(flutterTest.includes("another-user/wallpaper.jpg") &&
+  flutterTest.includes("user-id/nested/wallpaper.jpg"),
+  "Flutter unit tests must reject wallpaper object paths owned by another user or nested outside the expected object namespace");
+assert.ok(
+  flutterSync.includes("static bool isLocalOnlyWallpaperValue(String key, dynamic value)") &&
+    flutterSync.includes("candidate['dataUrl'] is String || candidate['localPath'] is String") &&
+    flutterSync.includes("candidate['storagePath']"),
+  "Flutter must identify device-local custom wallpaper overrides separately from portable Storage paths",
+);
+const nativeWallpaperPreserveStart = flutterSync.indexOf("if (SyncService.isLocalOnlyWallpaperValue(");
+const nativeWallpaperPreserveEnd = flutterSync.indexOf("final localUpdatedAt", nativeWallpaperPreserveStart);
+const nativeWallpaperPreserve = flutterSync.slice(nativeWallpaperPreserveStart, nativeWallpaperPreserveEnd);
+assert.ok(
+  nativeWallpaperPreserveStart >= 0 &&
+    nativeWallpaperPreserveEnd > nativeWallpaperPreserveStart &&
+    nativeWallpaperPreserve.includes("localStore.markSyncedAt(key, remoteUpdatedAt)") &&
+    nativeWallpaperPreserve.includes("continue;"),
+  "Flutter remote pulls must not replace a local custom wallpaper while its Storage upload is unavailable",
+);
+
+assert.match(flutterSettings, /ImagePicker\(\)[\s\S]*ImageSource\.gallery[\s\S]*pace-wallpapers[\s\S]*storagePath/,
+  "Flutter settings must support choosing a custom wallpaper and uploading it to private Storage when consent is enabled");
+assert.match(
+  flutterSettings,
+  /bool _isCurrentWallpaperAccount\(String\? userId\)[\s\S]*mounted[\s\S]*currentUser\?\.id == userId[\s\S]*currentAccountId == userId/,
+  "Native wallpaper writes must be scoped to the same authenticated and active local account",
+);
+const wallpaperMigrationStart = flutterSettings.indexOf("Future<void> _migrateLocalWallpaperToCloud()");
+const wallpaperMigrationEnd = flutterSettings.indexOf("String _wallpaperSubtitle()", wallpaperMigrationStart);
+const wallpaperMigration = flutterSettings.slice(wallpaperMigrationStart, wallpaperMigrationEnd);
+assert.match(
+  wallpaperMigration,
+  /upload\([\s\S]*if \(!_isCurrentWallpaperAccount\(userId\) \|\| !_syncCloudConsent\) return;[\s\S]*localStore\.write\('pace\.wallpaper'/,
+  "Local-to-cloud wallpaper migration must revalidate account ownership after the Storage request and before saving its path",
+);
+const wallpaperChooseStart = flutterSettings.indexOf("Future<void> _chooseWallpaper()");
+const wallpaperChooseEnd = flutterSettings.indexOf("@override", wallpaperChooseStart);
+const wallpaperChoose = flutterSettings.slice(wallpaperChooseStart, wallpaperChooseEnd);
+assert.ok(
+  wallpaperChooseStart >= 0 &&
+    wallpaperChooseEnd > wallpaperChooseStart &&
+    wallpaperChoose.includes("if (picked == null || !_isCurrentWallpaperAccount(userId)) return;") &&
+    wallpaperChoose.includes("if (!_isCurrentWallpaperAccount(userId) || !_syncCloudConsent) return;") &&
+    (wallpaperChoose.match(/if \(!_isCurrentWallpaperAccount\(userId\)\) return;/g) ?? []).length >= 2,
+  "Wallpaper picker uploads and local fallbacks must not write into a different account after an asynchronous operation",
+);
+assert.ok(
+  flutterSettings.includes("Image locale. Active la synchronisation pour la partager.") &&
+    flutterSettings.includes("choice['localPath'] is String"),
+  "Flutter must keep a local wallpaper usable without cloud consent and explain how to share it",
+);
+assert.ok(
+  flutterApp.includes("pace.visual-theme") &&
+    flutterApp.includes("pace.dark") &&
+    flutterApp.includes("addChangeListener") &&
+    flutterApp.includes("_onLocalStoreChange"),
+  "Flutter must apply account-synced visual theme and dark-mode changes immediately after local or remote writes",
+);
+assert.ok(
+  flutterTheme.includes("class PaceWallpaperBackground") &&
+    flutterTheme.includes("pace-wallpapers") &&
+    flutterTheme.includes("Image.file(") &&
+    flutterTheme.includes("Image.memory("),
+  "Flutter must render local and private-Storage wallpapers behind the native application",
+);
+assert.ok(
+  flutterTheme.includes("purgeInactiveWallpaperCaches") &&
+    flutterTheme.includes("isWallpaperCachePathAllowed") &&
+    flutterTheme.includes("path == accountWallpaperPath") &&
+    flutterTheme.includes("path == sharedWallpaperPath"),
+  "Flutter must retain only the selected account wallpaper and exact active shared wallpaper, not stale objects from the same owner",
+);
+assert.ok(
+  flutterAppearance.includes("bool get hasResolvedAppearance") &&
+    flutterAppearance.includes("_hasResolvedAppearance = true") &&
+    flutterApp.includes("if (_appearanceSharing.hasResolvedAppearance)"),
+  "Native cache cleanup must wait until the current account's consent and shared appearance have been resolved",
+);
+assert.ok(
+  flutterApp.includes("_hasReconciledWallpaperCache") &&
+    flutterApp.includes("previousAccountId != nextAccountId") &&
+    flutterApp.includes("previousOwnerId != nextOwnerId") &&
+    flutterApp.includes("accountWallpaperPath: nextAccountWallpaperPath") &&
+    flutterApp.includes("sharedWallpaperPath: nextWallpaperPath"),
+  "Flutter must reconcile cached wallpapers against exact selected account and shared paths",
+);
+assert.ok(
+  flutterTheme.includes("localStore.currentAccountId == userId") &&
+    flutterTheme.includes("storagePath.startsWith('$userId/')") &&
+    flutterTheme.includes("storagePath.startsWith('$ownerId/')") &&
+    flutterTheme.includes("pathOwnerId != null") &&
+    flutterTheme.includes("RegExp(r'^[A-Za-z0-9._-]+") &&
+    flutterTheme.includes("hasMatch(filename)"),
+  "Flutter must authorize either the active account's own wallpaper or the exact owner-scoped shared object path before downloading it",
+);
+assert.match(flutterTheme, /final neutral = glass \|\| visualTheme == 'signal'[\s\S]*seedColor: neutral \? const Color\(0xFF777777\)/,
+  "Flutter Signal and Liquid Glass must use the neutral grayscale palette across devices");
+assert.match(flutterTheme, /Uri\.encodeComponent\(path\)[\s\S]*pace_wallpaper_\$cacheName\.cache/,
+  "Flutter private wallpaper cache filenames must remain stable across app launches");
+assert.match(flutterLocalStore, /Future<void> applyRemote\([\s\S]*_notifyChange\(key\)/,
+  "Remote theme and wallpaper updates must notify the Flutter UI without requiring an app restart");
 const syncSchedulerStart = flutterSync.indexOf("void _scheduleSync()");
 const syncSchedulerEnd = flutterSync.indexOf("/// A durable local write", syncSchedulerStart);
 assert.ok(
@@ -349,7 +556,7 @@ assert.match(flutterSync, /_cloudSyncConsent = null/, "A failed consent lookup m
 assert.match(flutterNutrition, /impossible de vérifier le consentement cloud/, "Nutrition must explain when consent lookup is unavailable instead of falsely claiming consent was denied");
 assert.match(flutterSync, /Future<void> _pushPending\(\)[\s\S]*userId == null[\s\S]*localStore\.currentAccountId != userId[\s\S]*!_hasCachedCloudSyncConsent\(userId\)[\s\S]*\{\s*return;/, "Flutter must not push local outbox mutations without an authenticated matching account and sync_cloud consent");
 assert.match(flutterSync, /Future<void> _pullRemote\(\)[\s\S]*localStore\.currentAccountId != userId[\s\S]*client\?\.auth\.currentUser\?\.id != userId[\s\S]*!_hasCachedCloudSyncConsent\(userId\)[\s\S]*\{\s*return;/, "Flutter must not pull remote state for a mismatched account or without sync_cloud consent");
-assert.match(flutterSync, /static const Set<String> excludedSyncKeys = \{[\s\S]*\x27pace\.wallpaper\x27[\s\S]*\x27pace\.domain\.wallpaper\x27[\s\S]*\x27pace\.finance\.pin\.hash\x27/, "Native sync must keep both canonical wallpaper keys device-local");
+assert.match(flutterSync, /static const Set<String> excludedSyncKeys = \{[\s\S]*\x27pace\.ai\.conversations\x27[\s\S]*\x27pace\.finance\.pin\.hash\x27/, "Native sync must keep AI transcripts and finance PINs device-local");
 assert.match(flutterSync, /static String get excludedRemotePullKeysFilter[\s\S]*excludedRemotePullKeys\.map\(\(key\) =>/,
   "Native PostgREST exact-key filter must be generated from the canonical device-local exclusion set");
 assert.doesNotMatch(flutterSync, /onPostgresChanges\([\s\S]{0,300}table: 'user_state'/,
@@ -370,7 +577,7 @@ assert.match(flutterLocalStore, /__local_store_version': 2[\s\S]*__accounts/, "F
 assert.match(flutterLocalStore, /void addMutationListener\(LocalMutationListener listener\)[\s\S]*_notifyMutation\(key\)/, "Durable native local mutations must expose a sync notification without coupling storage to Supabase");
 const mutationListenerIndex = flutterSync.indexOf("localStore.addMutationListener(_onLocalMutation)");
 const localMutationHandlerIndex = flutterSync.indexOf("void _onLocalMutation(String key)");
-const deviceLocalCheckIndex = flutterSync.indexOf("!SyncService.isSyncableKey(key)", localMutationHandlerIndex);
+const deviceLocalCheckIndex = flutterSync.indexOf("!SyncService.isSyncableValue(key, localStore.read(key), userId: userId)", localMutationHandlerIndex);
 const discardDeviceLocalIndex = flutterSync.indexOf("discardOperationForAccount(userId, operation)", deviceLocalCheckIndex);
 const scheduleEligibleMutationIndex = flutterSync.indexOf("_scheduleSync();", discardDeviceLocalIndex);
 assert.ok(
@@ -381,10 +588,10 @@ assert.ok(
     scheduleEligibleMutationIndex > discardDeviceLocalIndex,
   "Flutter must immediately sync eligible local writes and purge device-local outbox items without uploading them",
 );
-assert.match(flutterSync, /static const Set<String> excludedSyncKeys = \{[\s\S]*\x27pace\.ai\.conversations\x27[\s\S]*\x27pace\.wallpaper\x27[\s\S]*\x27pace\.finance\.pin\.hash\x27/, "Native user_state writes must explicitly exclude AI transcripts, wallpapers and finance PIN keys");
+assert.match(flutterSync, /static const Set<String> excludedSyncKeys = \{[\s\S]*\x27pace\.ai\.conversations\x27[\s\S]*\x27pace\.finance\.pin\.hash\x27/, "Native user_state writes must explicitly exclude AI transcripts and finance PIN keys");
 assert.match(flutterSync, /Future<void> _pullRemote\(\)[\s\S]*excludedRemotePullKeysFilter[\s\S]*excludedRemotePullKeyPatterns/, "Native pulls must exclude canonical/legacy device-local keys in PostgREST before downloading rows");
 assert.match(flutterSync, /localStore\.read\('__cloud_sync_last_pull_at'\)[\s\S]*query\.gt\([\s\S]*'updated_at'[\s\S]*localStore\.write\([\s\S]*'__cloud_sync_last_pull_at'[\s\S]*enqueueSync: false/, "Native cloud pulls must persist an account-scoped cursor and fetch only recently changed user_state rows after the initial bootstrap");
-assert.match(flutterSync, /Future<void> _pushPending\(\)[\s\S]*!SyncService\.isSyncableKey\(key\)[\s\S]*discardOperationForAccount\(userId, operation\)/, "Previously queued device-local keys must be removed from the owning outbox without reaching Supabase");
+assert.match(flutterSync, /Future<void> _pushPending\(\)[\s\S]*!SyncService\.isSyncableValue\(key, operation\['value'\], userId: userId\)[\s\S]*discardOperationForAccount\(userId, operation\)/, "Previously queued device-local keys and foreign-owner wallpaper paths must be removed from the owning outbox without reaching Supabase");
 assert.match(flutterLocalStore, /Future<void> discardOperationForAccount\([\s\S]*final scope = \x27account:\$userId\x27[\s\S]*snapshot\[\x27__outbox\x27\] = outbox/, "Device-local outbox cleanup must update the originating account only");
 assert.ok(
   flutterApp.includes("Timer.periodic(") &&
@@ -620,7 +827,7 @@ assert.ok(webNutritionRealtimeStart >= 0 && webNutritionRealtimeEnd > webNutriti
 const webNutritionRealtime = nutritionLog.slice(webNutritionRealtimeStart, webNutritionRealtimeEnd);
 assert.doesNotMatch(webNutritionRealtime, /event: "DELETE"/, "Web must not subscribe to unfilterable DELETE events; the bounded refresh reconciles removals");
 assert.doesNotMatch(flutterSync, /event: PostgresChangeEvent\.delete/, "Flutter must not subscribe to unfilterable food_log DELETE events");
-assert.doesNotMatch(nutritionRealtimeMigration, /ALTER TABLE public\.food_log REPLICA IDENTITY FULL/i, "food_log Realtime migration must not enable FULL identity for unfilterable DELETE events");
+assert.doesNotMatch(read("supabase/migrations/20261111220000_enable_food_log_realtime_sync.sql"), /ALTER TABLE public\.food_log REPLICA IDENTITY FULL/i, "food_log Realtime migration must not enable FULL identity for unfilterable DELETE events");
 assert.match(nutritionLog, /nutritionRefreshChain = nutritionRefreshChain\.then\(task, task\)/, "Concurrent Nutrition hydration requests must be serialized");
 assert.match(nutritionLog, /lastBridgedNutrition = nextSnapshot;[\s\S]*writeDomain\(DOMAIN_ITEMS, nextSnapshot\)/, "A Realtime refresh must not echo stale local rows back into food_log");
 assert.match(nutritionLog, /const changed = JSON\.stringify\(current\[day\] \?\? \[\]\) !== JSON\.stringify\(mergedRows\);[\s\S]*if \(changed\) \{[\s\S]*writeDomain/, "A Realtime refresh must not enqueue identical full Nutrition snapshots");
@@ -637,8 +844,8 @@ assert.match(flutterSync, /Future<void> upsertNutritionFoodLogItem\([\s\S]*from\
 assert.match(flutterSync, /pendingFoodLog[\s\S]*upsertNutritionFoodLogItem[\s\S]*final rows = await client!/, "Flutter must retry pending canonical meal inserts and retain them locally until visible in food_log");
 assert.match(flutterNutrition, /'id': newFoodLogUuid\(\),[\s\S]*'pendingFoodLog': true/, "Flutter must give a manual meal a stable UUID before network persistence");
 
-assert.match(nutritionRealtimeMigration, /ALTER PUBLICATION supabase_realtime ADD TABLE public\.food_log/, "Supabase migration must publish food_log for account-scoped Realtime");
-assert.match(nutritionRealtimeMigration, /duplicate_object/, "food_log Realtime publication migration must be idempotent");
+assert.match(read("supabase/migrations/20261111220000_enable_food_log_realtime_sync.sql"), /ALTER PUBLICATION supabase_realtime ADD TABLE public\.food_log/, "Supabase migration must publish food_log for account-scoped Realtime");
+assert.match(read("supabase/migrations/20261111220000_enable_food_log_realtime_sync.sql"), /duplicate_object/, "food_log Realtime publication migration must be idempotent");
 
 assert.doesNotMatch(domainStore, /MAX_IDENTICAL_NUTRITION_ITEMS_PER_DAY|MAX_NUTRITION_ITEMS_PER_DAY|count >=/, "Nutrition sanitization must not silently deduplicate or truncate valid meal entries");
 assert.doesNotMatch(nutritionLog, /recentAdds|addFingerprint/, "Identical intentional food entries must not be dropped by a client-side fingerprint cooldown");
@@ -665,7 +872,7 @@ assert.match(read("src/components/RecipesView.tsx"), /void addNutritionItem\([\s
 assert.match(read("src/components/RecipesView.tsx"), /Repas enregistré sur cet appareil\./, "Recipe quick-add must identify local-only saves when cloud sync consent is disabled");
 
 assert.match(engine, /setInterval\s*\(.*60(?:000|_000)/s, "sync engine must reconcile periodically");
-assert.match(engine, /const reconcileTimer = window\.setInterval\([\s\S]*document\.visibilityState === "visible" && allowed\(\)[\s\S]*void syncNow\(\)[\s\S]*60_000/, "Web must reconcile filtered user_state snapshots every 60 seconds while visible");
+assert.match(engine, /const reconcileTimer = window\.setInterval\([\s\S]*document\.visibilityState === "visible"[\s\S]*reconcileConsentFromServer\(\)[\s\S]*60_000/, "Web must reconcile server-side consent and filtered user_state snapshots every 60 seconds while visible");
 assert.match(engine, /document\.visibilityState === "visible"/, "periodic reconciliation must be foreground-only");
 assert.equal(/setInterval\s*\(/.test(storage), false, "storage must not poll for local changes");
 assert.match(storage, /pace\.local\.write/);
@@ -698,17 +905,21 @@ assert.match(engine, /isLegalCategoryAllowed\("sync_cloud"\)/, "cross-device syn
 const syncSettings = read("src/components/CloudSyncSettings.tsx");
 assert.match(syncSettings, /isLegalCategoryAllowed\("sync_cloud"\)/, "Settings must show the actual cross-device sync consent");
 assert.match(syncSettings, /Désactivée — active/, "Settings must not claim synchronization is active when consent is off");
-assert.doesNotMatch(engine, /startRealtime|stopRealtime|realtimeHealthy|postgres_changes/,
-  "Web user_state sync must not create a generic Realtime subscription");
-assert.match(engine, /const onOnline = \(\) => \{\s*void syncNow\(\);\s*\}/,
-  "Web must reconcile immediately after network recovery");
-assert.match(engine, /const onLegalChanged = \(\) => \{\s*if \(allowed\(\)\) void syncNow\(\);\s*else setStatus\("idle"\);\s*\}/,
-  "Web must reconcile immediately when cloud-sync consent is enabled");
+assert.doesNotMatch(
+  engine,
+  /\.on\(\s*["']postgres_changes["']/,
+  "Web user_state sync must not create an unfiltered Postgres Changes subscription",
+);
+assert.match(engine, /const startRealtime = \(\) => \{[\s\S]*allowed\(\)[\s\S]*createPrivateRealtimeChannel\(topic\)/,
+  "Web user_state sync must use an authenticated private Broadcast channel only after consent");
+assert.match(engine, /const onOnline = \(\) => \{\s*void reconcileConsentFromServer\(\);\s*\}/, "Web must revalidate server-side consent before restoring private Broadcast and syncing after network recovery");
+assert.match(engine, /const onLegalChanged = \(\) => \{[\s\S]*if \(allowed\(\)\) \{\s*startRealtime\(\);\s*void syncNow\(\);\s*\}[\s\S]*else \{\s*stopRealtime\(\);\s*setStatus\("idle"\);\s*\}/,
+  "Web must start its private Broadcast on consent activation and remove it immediately on withdrawal");
 assert.match(engine, /const offLocal = onLocalWrite\([\s\S]*queueItem\(\{ key, value, updatedAt, mutationId \}, user\.id\);\s*if \(allowed\(\)\) void pushItem/, "Local mutations must remain queued under the authenticated account while cloud sync consent is off, and push only after opt-in");
 assert.match(engine, /if \(!isSyncableKey\(key\) \|\| grouped\.has\(key\)\) continue;/,
   "Legacy raw app-state bootstrap must use the shared device-local sync predicate");
 assert.ok(
-  ["pace.legal.consent","pace.billing.device_id","pace.watch.last_metrics","pace.dark","pace.visual-theme"]
+  ["pace.legal.consent","pace.billing.device_id","pace.watch.last_metrics"]
     .every((key) => engine.includes(`"${key}"`)),
   "Device-bound consent, billing, watch and appearance settings must remain device-local",
 );
@@ -726,7 +937,8 @@ assert.doesNotMatch(engine.slice(engine.indexOf("for (const [key, bucket] of gro
 
 assert.match(read("src/lib/legal.ts"), /sync_cloud: false/, "cloud sync must remain opt-in by default");
 assert.match(nutritionLog, /isNutritionDeviceSyncEnabled\(\).*isLegalCategoryAllowed\("sync_cloud"\)/s, "Nutrition UI must be able to explain when cross-device sync is disabled");
-assert.doesNotMatch(engine, /postgres_changes|channel\.subscribe\(/, "Web state sync must not subscribe to user_state Realtime");
+assert.doesNotMatch(engine, /\.on\(\s*["']postgres_changes["']/, "Web state sync must not subscribe to Postgres Changes where device-local filters cannot be enforced before payload delivery");
+assert.match(engine, /\.subscribe\(\(state, error\) => \{[\s\S]*SUBSCRIBED[\s\S]*user_state Broadcast/, "Web state sync must subscribe to the private Broadcast channel after cloud-sync consent is confirmed");
 assert.equal(/location\.reload\s*\(/.test(engine), false, "sync must never reload the page");
 
 // Internal persistence keys never become cloud records.
@@ -972,10 +1184,189 @@ assert.ok(scanRoute.includes("preparePhotoForAi(file)"),
 assert.ok(scanRoute.includes("file.size > MAX_NUTRITION_PHOTO_BYTES"),
   "The scan route must use the shared 25 MiB source-photo limit");
 const nutritionPhoto = read("src/lib/nutrition-photo.ts");
-assert.ok(nutritionPhoto.includes("const MAX_UPLOAD_BYTES = 6.5 * 1024 * 1024;"),
+const nutritionStorageMigration = read("supabase/migrations/20260830170000_nutrition_ai_storage.sql");
+assert.ok(nutritionPhoto.includes("const MAX_NUTRITION_UPLOAD_BYTES = 6.5 * 1024 * 1024;"),
   "Both nutrition photo entry points must share the 6.5 MiB compressed upload target");
+assert.match(nutritionStorageMigration,
+  /values \('nutrition-ai', 'nutrition-ai', false, 8388608, array\['image\/jpeg','image\/png','image\/webp'\]/,
+  "The private nutrition bucket must keep its declared 8 MiB limit and supported image MIME types");
+assert.ok(
+  nutritionPhoto.includes("const maxSides = [1600, 1280, 1024, 800, 640]") &&
+    nutritionPhoto.includes("const qualities = [0.82, 0.68, 0.54, 0.4]") &&
+    nutritionPhoto.includes("if (blob.size <= MAX_NUTRITION_UPLOAD_BYTES)") &&
+    nutritionPhoto.includes("Cette photo reste trop volumineuse après compression."),
+  "Photo compression must verify the final Blob size and reject it rather than attempting an upload over the private bucket limit",
+);
 
-console.log("cloud-sync-contract-test: PASS");
 
 assert.match(engine, /pruneEquivalentConflicts\(\);\s*if \(!navigator\.onLine\)/, "syncNow must prune equivalent conflicts before queue flush");
 assert.match(engine, /remainingConflicts = currentConflicts\.filter\(\(item\) => item\.key !== key\)/, "queued equivalent values must clear stale conflicts");
+
+
+const appearanceSyncEngine = engine;
+assert.match(
+  appearanceSyncEngine,
+  /if \(!Number\.isFinite\(previousPullTime\)\) \{[\s\S]*Bootstrap pre-existing local domain state/,
+  "The broad local-state bootstrap must run only on a complete first pull, never on an incremental pull",
+);
+assert.match(
+  appearanceSyncEngine,
+  /const APPEARANCE_BOOTSTRAP_KEY = "pace\.__appearance_sync_bootstrapped:v1"/,
+  "Appearance preference migration must be tracked once per account and version",
+);
+assert.match(
+  appearanceSyncEngine,
+  /const APPEARANCE_SYNC_KEY_FAMILIES = \[[\s\S]*pace\.visual-theme[\s\S]*pace\.dark[\s\S]*pace\.wallpaper/,
+  "The legacy appearance bootstrap must cover theme, dark mode and wallpaper preference",
+);
+assert.match(
+  appearanceSyncEngine,
+  /\.select\("key"\)[\s\S]*\.in\("key", appearanceRemoteKeys\)/,
+  "Appearance bootstrap must check existing canonical and legacy rows with a lightweight key-only query",
+);
+assert.match(
+  appearanceSyncEngine,
+  /family\.remoteKeys\.some\(\(key\) => existingAppearanceKeys\.has\(key\)\)/,
+  "An existing canonical or legacy server preference must never be overwritten by a stale local copy",
+);
+assert.match(
+  appearanceSyncEngine,
+  /!isSyncableRecord\(family\.localKey, value, user\.id\)/,
+  "Appearance bootstrap must retain the wallpaper path ownership and inline-image safety filters",
+);
+assert.match(
+  appearanceSyncEngine,
+  /if \(seededAppearanceKeys\.size > 0\) \{[\s\S]*await flushQueue\(\)/,
+  "Missing appearance preferences must be sent through the normal acknowledged outbox",
+);
+assert.match(
+  appearanceSyncEngine,
+  /remainingQueueKeys[\s\S]*localStorage\.setItem\(appearanceBootstrapMarker, "done"\)/,
+  "The appearance bootstrap marker must not be completed while a seeded preference remains queued",
+);
+
+
+const latestAppearanceConsentMigration = read(
+  "supabase/migrations/20261129190000_enforce_latest_appearance_consent.sql",
+);
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE OR REPLACE FUNCTION pace_private\.has_current_cloud_sync_consent\(p_user_id uuid\)[\s\S]*ORDER BY lc\.updated_at DESC, lc\.created_at DESC, lc\.id DESC[\s\S]*LIMIT 1/,
+  "Appearance sharing must derive consent from exactly the latest legal_consent row, not any historical opt-in",
+);
+for (const functionName of [
+  "public.create_appearance_share_invite()",
+  "public.accept_appearance_share_invite(p_token text)",
+  "public.get_shared_appearance()",
+  "public.pace_can_read_shared_wallpaper(",
+  "pace_private.broadcast_shared_appearance_event()",
+]) {
+  const start = latestAppearanceConsentMigration.indexOf(
+    "CREATE OR REPLACE FUNCTION " + functionName,
+  );
+  assert.ok(start >= 0, "Latest-consent migration must replace an appearance function");
+  const end = latestAppearanceConsentMigration.indexOf("$function$;", start);
+  assert.ok(end > start, "Latest-consent appearance function must be complete");
+  assert.match(
+    latestAppearanceConsentMigration.slice(start, end),
+    /pace_private\.has_current_cloud_sync_consent/,
+    "Appearance functions must reject historical consent when the latest consent is false",
+  );
+}
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE TRIGGER pace_broadcast_shared_appearance_consent_revocation[\s\S]*AFTER INSERT OR UPDATE OF opts ON public\.legal_consent/,
+  "A newly inserted policy-version opt-out must revoke active shares as well as an in-place update",
+);
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE POLICY pace_users_receive_shared_appearance_events[\s\S]*ORDER BY updated_at DESC, created_at DESC, id DESC[\s\S]*opts -> 'sync_cloud' = 'true'::jsonb/,
+  "Cross-account Realtime subscriptions must also require the latest persisted consent",
+);
+const consentRows = [
+  { updated_at: "2026-11-01T10:00:00.000Z", created_at: "2026-11-01T10:00:00.000Z", id: "a", sync_cloud: true },
+  { updated_at: "2026-11-29T10:00:00.000Z", created_at: "2026-11-29T10:00:00.000Z", id: "b", sync_cloud: false },
+];
+const latestConsent = [...consentRows].sort((a, b) =>
+  b.updated_at.localeCompare(a.updated_at) ||
+  b.created_at.localeCompare(a.created_at) ||
+  b.id.localeCompare(a.id),
+)[0];
+assert.equal(latestConsent.sync_cloud, false,
+  "A newer opt-out must take precedence over a historical opt-in");
+
+assert.match(
+  latestAppearanceConsentMigration,
+  /UPDATE pace_private\.appearance_shares AS s[\s\S]*SET revoked_at = pg_catalog\.now\(\)[\s\S]*NOT pace_private\.has_current_cloud_sync_consent\(s\.owner_user_id\)[\s\S]*NOT pace_private\.has_current_cloud_sync_consent\(s\.recipient_user_id\)/,
+  "Existing active shares for already-withdrawn accounts must be permanently revoked during migration, not revived by a later opt-in",
+);
+assert.match(
+  latestAppearanceConsentMigration,
+  /UPDATE pace_private\.appearance_share_invites AS i[\s\S]*SET consumed_at = pg_catalog\.now\(\)[\s\S]*NOT pace_private\.has_current_cloud_sync_consent\(i\.owner_user_id\)/,
+  "Existing unused invitations for already-withdrawn accounts must be invalidated during migration",
+);
+
+assert.match(
+  latestAppearanceConsentMigration,
+  /PERFORM 1[\s\S]*FROM auth\.users AS u[\s\S]*FOR UPDATE[\s\S]*appearance_share_limit_reached/,
+  "Concurrent invite acceptances must serialize on the owner and enforce the ten-recipient cap at acceptance time",
+);
+
+const inviteCreateStart = latestAppearanceConsentMigration.indexOf(
+  "CREATE OR REPLACE FUNCTION public.create_appearance_share_invite()",
+);
+const inviteCreateEnd = latestAppearanceConsentMigration.indexOf("$function$;", inviteCreateStart);
+const inviteCreateBlock = latestAppearanceConsentMigration.slice(inviteCreateStart, inviteCreateEnd);
+assert.match(
+  inviteCreateBlock,
+  /PERFORM 1 FROM auth\.users AS u WHERE u\.id = v_user_id FOR UPDATE[\s\S]*has_current_cloud_sync_consent/,
+  "Invite creation must serialize with a concurrent consent withdrawal before checking consent",
+);
+const inviteAcceptStart = latestAppearanceConsentMigration.indexOf(
+  "CREATE OR REPLACE FUNCTION public.accept_appearance_share_invite(p_token text)",
+);
+const inviteAcceptEnd = latestAppearanceConsentMigration.indexOf("$function$;", inviteAcceptStart);
+const inviteAcceptBlock = latestAppearanceConsentMigration.slice(inviteAcceptStart, inviteAcceptEnd);
+assert.match(
+  inviteAcceptBlock,
+  /WHERE u\.id IN \(v_invite\.owner_user_id, v_recipient_id\)[\s\S]*ORDER BY u\.id[\s\S]*FOR UPDATE[\s\S]*FOR UPDATE[\s\S]*has_current_cloud_sync_consent/,
+  "Invite acceptance must lock both accounts in deterministic order and revalidate the token before creating a share",
+);
+const consentRevocationStart = latestAppearanceConsentMigration.indexOf(
+  "CREATE OR REPLACE FUNCTION pace_private.broadcast_shared_appearance_consent_revocation()",
+);
+const consentRevocationEnd = latestAppearanceConsentMigration.indexOf("$function$;", consentRevocationStart);
+const consentRevocationBlock = latestAppearanceConsentMigration.slice(consentRevocationStart, consentRevocationEnd);
+assert.match(
+  consentRevocationBlock,
+  /PERFORM 1 FROM auth\.users AS u WHERE u\.id = v_user_id FOR UPDATE[\s\S]*has_current_cloud_sync_consent/,
+  "Consent withdrawal must serialize with invite creation and acceptance before revoking links",
+);
+
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE OR REPLACE FUNCTION pace_private\.has_current_cloud_sync_consent\(p_user_id uuid\)[\s\S]*LANGUAGE sql\s+VOLATILE\s+SECURITY DEFINER/,
+  "The consent lookup used by the AFTER trigger must use a fresh statement snapshot and observe the newly inserted or updated consent row",
+);
+
+assert.match(
+  latestAppearanceConsentMigration,
+  /CREATE POLICY pace_users_receive_own_sync_broadcasts[\s\S]*ORDER BY updated_at DESC, created_at DESC, id DESC[\s\S]*opts -> 'sync_cloud' = 'true'::jsonb/,
+  "Same-account Realtime authorization must use the same deterministic latest-consent ordering",
+);
+const consentReconcileStart = engine.indexOf("const reconcileConsentFromServer = async () =>");
+const consentReconcileEnd = engine.indexOf("const offLocal =", consentReconcileStart);
+assert.ok(consentReconcileStart >= 0 && consentReconcileEnd > consentReconcileStart,
+  "Web server-consent reconciliation must remain identifiable");
+assert.match(
+  engine.slice(consentReconcileStart, consentReconcileEnd),
+  /\.order\("updated_at", \{ ascending: false \}\)\s*\.order\("created_at", \{ ascending: false \}\)\s*\.order\("id", \{ ascending: false \}\)/,
+  "Web consent hydration must use the same deterministic ordering as SQL authorization",
+);
+assert.equal(
+  (flutterCompliance.match(/\.order\('updated_at', ascending: false\)\s*\.order\('created_at', ascending: false\)\s*\.order\('id', ascending: false\)/g) ?? []).length,
+  2,
+  "Flutter consent reads and updates must use the same deterministic latest-row ordering",
+);
+
+console.log("cloud-sync-contract-test: PASS");
