@@ -5,4 +5,7 @@ useDefault = true
 
 [allowlist]
 description = "Supabase sb_publishable keys are intended for public browser clients, not credentials."
-regexes = ['''sb_publishable_[A-Za-z0-9_-]+''']
+regexes = [
+  '''sb_publishable_[A-Za-z0-9_-]+''',
+  '''pace\.health\.e2ee\.dedupe-root\.v1''',
+]
