@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const source = fs.readFileSync("src/lib/privacy.functions.ts", "utf8");
+const inventoryMigration = fs.readFileSync(
+  "supabase/migrations/20261115095044_account_storage_owner_listing.sql",
+  "utf8",
+);
+const workspaceMigration = fs.readFileSync(
+  "supabase/migrations/20261115094844_account_deletion_shared_workspace_safety.sql",
+  "utf8",
+);
+
+const cleanupStart = source.indexOf("async function removeOwnedStorageObjects");
+const cleanupEnd = source.indexOf("\n}\n\nexport const exportMyData", cleanupStart);
+assert.ok(cleanupStart >= 0 && cleanupEnd > cleanupStart, "owned Storage cleanup helper must exist");
+const cleanup = source.slice(cleanupStart, cleanupEnd);
+
+const firstInventory = cleanup.indexOf('adminDb.rpc("list_account_storage_objects"');
+const removeCall = cleanup.indexOf("adminDb.storage.from(bucket).remove");
+const verificationInventory = cleanup.indexOf(
+  'adminDb.rpc("list_account_storage_objects"',
+  firstInventory + 1,
+);
+assert.ok(firstInventory >= 0, "cleanup must enumerate objects through the ownership RPC");
+assert.ok(removeCall > firstInventory, "objects must be enumerated before removal");
+assert.ok(verificationInventory > removeCall, "cleanup must re-enumerate after removal");
+assert.match(cleanup, /remainingObjects\.length > 0/);
+assert.match(cleanup, /cleanup:storage:objects-remain/);
+assert.match(cleanup, /offset \+= 100/);
+
+const deletionStart = source.indexOf("export const deleteMyAccount");
+assert.ok(deletionStart >= 0, "account deletion handler must exist");
+const deletionHandler = source.slice(deletionStart);
+assert.ok(
+  deletionHandler.indexOf("removeOwnedStorageObjects(adminDb, userId)") <
+    deletionHandler.indexOf("for (const table of DELETE_TABLES)"),
+  "all owned Storage objects must be removed and verified before SQL deletion",
+);
+assert.ok(
+  deletionHandler.indexOf('adminDb.rpc("prepare_account_deletion"') <
+    deletionHandler.indexOf("supabaseAdmin.auth.admin.deleteUser(userId)"),
+  "shared workspace ownership must be handled before Auth deletion",
+);
+
+assert.match(inventoryMigration, /security definer/i);
+assert.match(inventoryMigration, /set search_path = ''/i);
+assert.match(inventoryMigration, /o\.owner_id = p_user_id::text or o\.owner = p_user_id/i);
+assert.match(
+  inventoryMigration,
+  /revoke all on function public\.list_account_storage_objects\(uuid\) from public, anon, authenticated/i,
+);
+assert.match(
+  inventoryMigration,
+  /grant execute on function public\.list_account_storage_objects\(uuid\) to service_role/i,
+);
+assert.doesNotMatch(inventoryMigration, /grant execute[^;]+to authenticated/i);
+
+assert.match(workspaceMigration, /on delete set null/i);
+assert.match(workspaceMigration, /on delete restrict/i);
+assert.match(workspaceMigration, /create or replace function public\.prepare_account_deletion/i);
+assert.match(workspaceMigration, /transferred_workspaces/i);
+assert.match(workspaceMigration, /deleted_private_workspaces/i);
+
+console.log("account Storage ownership cleanup contract: PASS");
