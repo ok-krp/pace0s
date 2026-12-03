@@ -177,7 +177,7 @@ export function coachDomainTools(
         const notes = Array.isArray(raw) ? raw as Array<{ id: string; title: string; html: string; pinned: boolean; color: string; createdAt: number; updatedAt: number }> : [];
         const now = Date.now();
         const escapeHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-        const html = input.content == null ? undefined : input.content.split(/\r?\n/).map((line) => "<p>" + escapeHtml(line) + "</p>").join("");
+        const html = input.content == null ? undefined : input.content.split(/\r?\n/).map((line: string) => "<p>" + escapeHtml(line) + "</p>").join("");
         let next = notes; let message = "";
         if (input.operation === "add") {
           if (!input.title?.trim() && !input.content?.trim()) return { ok: false, message: "Titre ou contenu manquant." };

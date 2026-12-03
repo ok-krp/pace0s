@@ -144,7 +144,8 @@ export async function generateSportProgressionServer(context: { supabase: any; u
       ? (savedPrograms.value as Array<{ id?: string; items?: Array<{ exerciseId?: string; sets?: number; repRangeMin?: number; repRangeMax?: number }> }>).find((program) => program.id === completedProgramId)
       : undefined;
     const storedItems = new Map((completedProgram?.items ?? []).map((item) => [String(item.exerciseId), item]));
-    const normalizedItems = new Map((canonicalProgramItems ?? []).map((item: { exercise_id: string; sets: number }) => [item.exercise_id, item]));
+    const normalizedItems = new Map<string, { exercise_id: string; sets: number }>();
+    for (const item of (canonicalProgramItems ?? []) as Array<{ exercise_id: string; sets: number }>) normalizedItems.set(item.exercise_id, item);
     const repRanges = new Map<string, { min: number; max: number; sets?: number }>();
     for (const exercise of typedExercises) {
       const item = storedItems.get(exercise.id);
