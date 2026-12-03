@@ -27,7 +27,7 @@ begin
     raise exception 'Invalid pairing expiration';
   end if;
 
-  if jsonb_typeof(p_ephemeral_pub) <> 'object'
+  if p_ephemeral_pub is null or jsonb_typeof(p_ephemeral_pub) is distinct from 'object'
      or p_ephemeral_pub->>'kty' <> 'EC'
      or p_ephemeral_pub->>'crv' <> 'P-256'
      or coalesce(length(p_ephemeral_pub->>'x'), 0) <> 43
@@ -138,7 +138,7 @@ begin
     return;
   end if;
 
-  if jsonb_typeof(p_ephemeral_pub) <> 'object'
+  if p_ephemeral_pub is null or jsonb_typeof(p_ephemeral_pub) is distinct from 'object'
      or p_ephemeral_pub->>'kty' <> 'EC'
      or p_ephemeral_pub->>'crv' <> 'P-256'
      or coalesce(length(p_ephemeral_pub->>'x'), 0) <> 43
