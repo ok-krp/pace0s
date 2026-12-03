@@ -22,7 +22,7 @@
 [data-visual-theme="signal"] body{letter-spacing:.002em;color:var(--sg-text)!important;background:var(--sg-bg)}
 [data-visual-theme="signal"] .text-foreground,[data-visual-theme="signal"] .text-muted-foreground,[data-visual-theme="signal"] .text-card-foreground,[data-visual-theme="signal"] [class*="text-muted"]{color:var(--sg-text-muted)!important}
 [data-visual-theme="signal"] .text-white{color:var(--sg-text)!important}
-[data-visual-theme="signal"] [data-nav-slot]{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:none}
+[data-visual-theme="signal"] [data-nav-slot]{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:pan-y}
 [data-visual-theme="signal"] [data-nav-slot] *{pointer-events:none}
 [data-visual-theme="signal"] body{letter-spacing:.002em}
 [data-visual-theme="signal"] h1,[data-visual-theme="signal"] h2,[data-visual-theme="signal"] h3,[data-visual-theme="signal"] h4,[data-visual-theme="signal"] h5,[data-visual-theme="signal"] .font-display{letter-spacing:-.028em}
