@@ -19,7 +19,7 @@ assert.equal(opts.marketing, false, "unknown categories must not enable consent"
 const atomicConsentMigration = fs.readFileSync("supabase/migrations/20261203220011_atomic_legal_consent.sql", "utf8");
 const legalFunctions = fs.readFileSync("src/lib/legal.functions.ts", "utf8");
 assert.match(atomicConsentMigration, /save_legal_consent_atomic/);
-assert.match(atomicConsentMigration, /p_user_id is null or auth\.uid\(\) is null or auth\.uid\(\) is distinct from p_user_id/i);
+assert.match(atomicConsentMigration, /p_user_id is null\s+or auth\.uid\(\) is null\s+or auth\.uid\(\) is distinct from p_user_id/i);
 assert.match(atomicConsentMigration, /p_opts is null or jsonb_typeof\(p_opts\) is distinct from 'object'/i);
 assert.match(atomicConsentMigration, /p_eula_version is distinct from '2026-07-10'/i);
 assert.match(atomicConsentMigration, /p_privacy_version is distinct from '2026-07-10'/i);
