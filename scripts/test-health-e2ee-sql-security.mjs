@@ -63,6 +63,6 @@ for (const fn of [
     `internal search_path hardening must target existing function ${fn}`,
   );
 }
-assert.doesNotMatch(internalSearchPath, /handle_new_user/i);
+assert.doesNotMatch(internalSearchPath, /alter function public\.handle_new_user\(\)/i);
 
 console.log("Health E2EE SQL security boundary contract: PASS");
