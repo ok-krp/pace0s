@@ -261,7 +261,15 @@ begin
     raise exception 'Pairing key version is not current';
   end if;
 
-  if p_algorithm <> 'ECDH-P256/HKDF-SHA256/AES-256-KW' then
+  if p_envelope is null or length(p_envelope) < 1 or length(p_envelope) > 100000 then
+    raise exception 'Invalid pairing envelope';
+  end if;
+
+  if p_key_version is null or p_key_version < 1 or p_key_version > 100 then
+    raise exception 'Invalid pairing key version';
+  end if;
+
+  if p_algorithm is distinct from 'ECDH-P256/HKDF-SHA256/AES-256-KW' then
     raise exception 'Invalid pairing algorithm';
   end if;
 
