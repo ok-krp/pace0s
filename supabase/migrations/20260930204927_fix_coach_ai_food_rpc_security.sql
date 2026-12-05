@@ -1,6 +1,14 @@
--- The idempotency ledger is intentionally client-inaccessible. The RPC must therefore
--- run as its owner while still enforcing the caller's authenticated user_id.
-create or replace function public.insert_coach_ai_food_idempotent_v2(
+-- Repair Coach IA Nutrition writes without exposing the idempotency ledger.
+-- This version is pending on the current PaceOS database; keep the function
+-- signature aligned with the deployed v1 RPC used by the app.
+alter table public.food_log
+  drop constraint if exists food_log_source_check;
+
+alter table public.food_log
+  add constraint food_log_source_check
+  check (source = any (array['manual'::text, 'barcode'::text, 'photo'::text, 'recipe'::text, 'coach_ai'::text]));
+
+create or replace function public.insert_coach_ai_food_idempotent(
   p_user_id uuid,
   p_conversation_id uuid,
   p_tool_call_id text,
@@ -13,13 +21,12 @@ create or replace function public.insert_coach_ai_food_idempotent_v2(
   p_fiber_g numeric,
   p_sugar_g numeric,
   p_sodium_mg numeric,
-  p_grams numeric,
-  p_meta jsonb default null
+  p_grams numeric
 )
 returns table(id uuid, log_date date, inserted boolean)
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $function$
 declare
   v_key text := p_conversation_id::text || ':' || p_tool_call_id;
@@ -27,123 +34,92 @@ declare
   v_id uuid;
   v_log_date date;
 begin
-  if p_user_id <> auth.uid() then raise exception 'forbidden'; end if;
-  perform pg_advisory_xact_lock(hashtextextended(v_key, 0));
+  if auth.uid() is null or p_user_id is distinct from auth.uid() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
 
-  insert into public.ai_tool_idempotency(idempotency_key, user_id, conversation_id, tool_name)
+  if p_conversation_id is null
+     or p_tool_call_id is null
+     or pg_catalog.btrim(p_tool_call_id) = ''
+     or p_name is null
+     or pg_catalog.btrim(p_name) = ''
+     or p_meal is null
+     or pg_catalog.btrim(p_meal) = ''
+     or p_grams is null
+     or p_grams < 0 then
+    raise exception 'invalid nutrition entry' using errcode = '22023';
+  end if;
+
+  if not exists (
+    select 1
+    from public.ai_conversations c
+    where c.id = p_conversation_id
+      and c.user_id = p_user_id
+  ) then
+    raise exception 'conversation not owned by caller' using errcode = '42501';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_key, 0));
+
+  insert into public.ai_tool_idempotency (
+    idempotency_key, user_id, conversation_id, tool_name
+  )
   values (v_key, p_user_id, p_conversation_id, 'add_food')
   on conflict (idempotency_key) do nothing;
 
-  select food_log_id into v_reserved
-  from public.ai_tool_idempotency
-  where idempotency_key = v_key;
+  select i.food_log_id
+    into v_reserved
+  from public.ai_tool_idempotency i
+  where i.idempotency_key = v_key
+    and i.user_id = p_user_id
+    and i.conversation_id = p_conversation_id
+    and i.tool_name = 'add_food';
 
   if v_reserved is not null then
-    select fl.id, fl.log_date into v_id, v_log_date
-    from public.food_log fl
-    where fl.id = v_reserved;
+    select f.id, f.log_date
+      into v_id, v_log_date
+    from public.food_log f
+    where f.id = v_reserved
+      and f.user_id = p_user_id;
+
     if v_id is not null then
       return query select v_id, v_log_date, false;
       return;
     end if;
   end if;
 
-  insert into public.food_log(
+  insert into public.food_log (
     user_id, name, meal, kcal, protein_g, carbs_g, fat_g,
-    fiber_g, sugar_g, sodium_mg, source, meta
+    fiber_g, sugar_g, sodium_mg, source
   )
   values (
-    p_user_id, p_name || ' (' || round(p_grams)::text || ' g)', p_meal,
+    p_user_id,
+    pg_catalog.btrim(p_name) || ' (' || pg_catalog.round(p_grams)::text || ' g)',
+    pg_catalog.btrim(p_meal),
     p_kcal, p_protein_g, p_carbs_g, p_fat_g,
-    p_fiber_g, p_sugar_g, p_sodium_mg, 'coach_ai', coalesce(p_meta, '{}'::jsonb)
+    p_fiber_g, p_sugar_g, p_sodium_mg, 'coach_ai'
   )
   returning food_log.id, food_log.log_date into v_id, v_log_date;
 
-  update public.ai_tool_idempotency set food_log_id = v_id where idempotency_key = v_key;
+  update public.ai_tool_idempotency i
+    set food_log_id = v_id
+  where i.idempotency_key = v_key
+    and i.user_id = p_user_id
+    and i.conversation_id = p_conversation_id
+    and i.tool_name = 'add_food';
+
   return query select v_id, v_log_date, true;
 end;
 $function$;
 
-revoke execute on function public.insert_coach_ai_food_idempotent_v2(uuid, uuid, text, text, text, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, jsonb) from anon;
-grant execute on function public.insert_coach_ai_food_idempotent_v2(uuid, uuid, text, text, text, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, jsonb) to authenticated;
-revoke execute on function public.insert_coach_ai_food_idempotent_v2(uuid, uuid, text, text, text, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, jsonb) from public;
+revoke all on function public.insert_coach_ai_food_idempotent(
+  uuid, uuid, text, text, text, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric
+) from public;
 
--- Concurrent devices can update the nutrition state key with disjoint food IDs.
--- Merge that key on the server so a last-writer-wins JSON blob cannot erase
--- another device's additions.
-create or replace function public.upsert_user_state_if_newer(
-  p_user_id uuid,
-  p_key text,
-  p_value jsonb,
-  p_updated_at timestamptz,
-  p_updated_by text
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $function$
-declare
-  server_now timestamptz := pg_catalog.clock_timestamp();
-  committed_at timestamptz;
-  accepted boolean := false;
-  current_value jsonb;
-  next_value jsonb := p_value;
-  day_key text;
-  merged_day jsonb;
-begin
-  if auth.uid() is null or auth.uid() <> p_user_id then raise exception 'not authorized'; end if;
-  if p_key is null or p_key = '' then raise exception 'key is required'; end if;
-  if p_updated_by is null or pg_catalog.length(pg_catalog.trim(p_updated_by)) = 0 then raise exception 'updated_by is required'; end if;
+revoke all on function public.insert_coach_ai_food_idempotent(
+  uuid, uuid, text, text, text, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric
+) from anon;
 
-  if p_key = 'pace.nutrition.items' then
-    select us.value into current_value
-    from public.user_state us
-    where us.user_id = p_user_id and us.key = p_key;
-
-    if jsonb_typeof(current_value) = 'object' and jsonb_typeof(p_value) = 'object' then
-      for day_key in select key from pg_catalog.jsonb_object_keys(current_value) as key loop
-        if jsonb_typeof(current_value -> day_key) = 'array' then
-          if jsonb_typeof(p_value -> day_key) = 'array' then
-            select coalesce(pg_catalog.jsonb_agg(item order by first_ord), '[]'::jsonb)
-            into merged_day
-            from (
-              select distinct on (coalesce(item ->> 'id', item::text))
-                item, ord as first_ord
-              from (
-                select value as item, ord, 0 as source
-                from pg_catalog.jsonb_array_elements(current_value -> day_key) with ordinality
-                union all
-                select value as item, ord, 1 as source
-                from pg_catalog.jsonb_array_elements(p_value -> day_key) with ordinality
-              ) candidates
-              order by coalesce(item ->> 'id', item::text), source desc, ord desc
-            ) deduped;
-            next_value := pg_catalog.jsonb_set(next_value, pg_catalog.array[day_key], merged_day, true);
-          elsif p_value ? day_key then
-            next_value := pg_catalog.jsonb_set(next_value, pg_catalog.array[day_key], current_value -> day_key, true);
-          end if;
-        end if;
-      end loop;
-      for day_key in select key from pg_catalog.jsonb_object_keys(p_value) as key loop
-        if not (current_value ? day_key) then
-          next_value := pg_catalog.jsonb_set(next_value, pg_catalog.array[day_key], p_value -> day_key, true);
-        end if;
-      end loop;
-    end if;
-  end if;
-
-  insert into public.user_state (user_id, key, value, updated_at, updated_by)
-  values (p_user_id, p_key, next_value, server_now, p_updated_by)
-  on conflict (user_id, key) do update
-    set value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by
-    where public.user_state.updated_at < excluded.updated_at
-  returning updated_at into committed_at;
-
-  if found then accepted := true;
-  else
-    select updated_at into committed_at from public.user_state where user_id = p_user_id and key = p_key;
-  end if;
-  return pg_catalog.jsonb_build_object('accepted', accepted, 'updated_at', committed_at);
-end;
-$function$;
+grant execute on function public.insert_coach_ai_food_idempotent(
+  uuid, uuid, text, text, text, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric
+) to authenticated;

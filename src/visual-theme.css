@@ -639,3 +639,8 @@
 /* Settings surfaces are frosted too; never fall back to a zero-blur override. */
 .settings-panel .glass-card,
 .settings-panel .glass-thin { backdrop-filter: blur(6.5px) saturate(115%) !important; -webkit-backdrop-filter: blur(6.5px) saturate(115%) !important; }
+
+
+/* Mobile navigation inherits the same theme material as dashboard cards. */
+[data-visual-theme="signal"] .pace-mobile-drawer { background:var(--sg-chrome)!important; color:var(--sg-text)!important; border:1px solid var(--sg-border)!important; backdrop-filter:blur(18px) saturate(115%)!important; -webkit-backdrop-filter:blur(18px) saturate(115%)!important; box-shadow:var(--glass-elev-2)!important; }
+[data-visual-theme="glass"] .pace-mobile-drawer { background:var(--lg-fill)!important; color:var(--foreground)!important; border:1px solid var(--lg-border)!important; backdrop-filter:blur(34px) saturate(100%)!important; -webkit-backdrop-filter:blur(34px) saturate(100%)!important; }

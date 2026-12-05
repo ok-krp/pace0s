@@ -531,3 +531,101 @@
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
 }
+
+
+/* App viewport and scrolling: only the central workspace scrolls. */
+.pace-app-shell {
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.pace-main-scroll {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.pace-main-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.pace-sidebar-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.pace-sidebar-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.pace-mobile-drawer {
+  isolation: isolate;
+  color: var(--foreground);
+}
+
+/* Symmetric workspace and vertical dashboard centering on desktop only. */
+@media (min-width: 1280px) {
+  .pace-main-content {
+    width: 100%;
+    max-width: 1950px;
+    margin-inline: auto;
+    box-sizing: border-box;
+    flex: 1 0 auto;
+  }
+  .pace-dashboard {
+    min-height: calc(100dvh - 3.5rem);
+    display: flex;
+    flex-direction: column;
+    justify-content: safe center;
+  }
+}
+
+/* Settings navigation uses the same theme-aware glass material as dashboard cards. */
+.settings-tabs-list {
+  height: auto !important;
+  padding: 4px !important;
+  gap: 4px !important;
+  border-radius: 18px !important;
+  background: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--glass-elev-1);
+  backdrop-filter: blur(var(--glass-blur, 14px)) saturate(var(--glass-saturate, 115%));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 14px)) saturate(var(--glass-saturate, 115%));
+}
+.settings-tabs-trigger {
+  min-height: 36px;
+  border-radius: 12px !important;
+  border: 1px solid transparent;
+}
+.settings-tabs-trigger[data-state="active"] {
+  background: var(--surface-elevated) !important;
+  color: var(--foreground) !important;
+  border-color: var(--border) !important;
+  box-shadow: var(--glass-elev-1) !important;
+}
+
+/* Prevent a second document scrollbar; the workspace and dialogs keep their own scroll areas. */
+html:has(.pace-app-shell), body:has(.pace-app-shell) {
+  height: 100%;
+  overflow: hidden;
+  scrollbar-width: none;
+}
+html:has(.pace-app-shell)::-webkit-scrollbar,
+body:has(.pace-app-shell)::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
