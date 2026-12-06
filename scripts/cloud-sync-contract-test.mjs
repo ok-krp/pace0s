@@ -7,21 +7,17 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
 const rootShell = read("src/routes/__root.tsx");
 const appSidebar = read("src/components/AppSidebar.tsx");
-assert.match(
-  rootShell,
-  /pb-20 xl:pb-6 flex flex-col xl:ml-\[312px\]/,
-  "A fixed desktop sidebar must reserve horizontal space only from the wide-screen breakpoint",
-);
+assert.ok(rootShell.includes('className="pace-app-shell h-dvh w-full min-h-0 overflow-hidden flex pace-bg"'),
+  "The application shell must be locked to the viewport without creating a document scrollbar");
+assert.ok(rootShell.includes('className="pace-main-scroll flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto overscroll-y-contain pb-20 xl:pb-6 flex flex-col xl:ml-[312px]"'),
+  "The central workspace must be the only app-level vertical scroll container and reserve the desktop sidebar gutter");
 assert.doesNotMatch(
   rootShell,
   /md:ml-\[312px\]/,
   "Tablet widths must not reserve the desktop sidebar gutter",
 );
-assert.match(
-  rootShell,
-  /max-w-\[1400px\] mx-auto min-h-0 px-3 xl:px-8 pt-2 xl:pt-8/,
-  "Tablet content must use the full available width and wide-screen padding only on desktop",
-);
+assert.ok(rootShell.includes('className="pace-main-content w-full max-w-[1950px] mx-auto min-h-0 px-3 xl:px-8 pt-2 xl:pt-8"'),
+  "Workspace content must be centered with equal gutters around the dashboard");
 assert.match(
   appSidebar,
   /hidden xl:flex w-72/,
@@ -37,6 +33,32 @@ assert.doesNotMatch(
   /md:hidden|hidden md:flex/,
   "The custom app navigation must not switch to desktop mode at the tablet breakpoint",
 );
+const appStyles = read("src/styles.css");
+const visualTheme = read("src/visual-theme.css");
+const wallpaper = read("src/hooks/use-wallpaper.tsx");
+const settings = read("src/routes/settings.tsx");
+const dashboard = read("src/routes/index.tsx");
+assert.ok(appSidebar.includes("pace-sidebar-scroll flex-1 min-h-0 overflow-y-auto"),
+  "The sidebar navigation must keep a dedicated, height-constrained touch scroll area");
+assert.ok(appSidebar.includes('draggable ? "touch-pan-y select-none" : ""'),
+  "Sidebar links must allow native vertical touch scrolling");
+assert.ok(appSidebar.includes("pace-mobile-drawer glass-card") && !appSidebar.includes("bg-[#050507]"),
+  "The mobile drawer must reuse the themed card material rather than a hard-coded black surface");
+assert.ok(appStyles.includes(".pace-main-scroll::-webkit-scrollbar") &&
+  appStyles.includes(".pace-sidebar-scroll::-webkit-scrollbar") && appStyles.includes("touch-action: pan-y"),
+  "The page scrollbar must be hidden without disabling native touch scrolling");
+assert.ok(dashboard.includes('className="pace-dashboard"') && appStyles.includes("justify-content: safe center"),
+  "Dashboard cards must be vertically centered when there is room, without clipping long pages");
+assert.ok(visualTheme.includes('[data-visual-theme="signal"] [data-nav-slot]') &&
+  visualTheme.includes("touch-action:pan-y") && !/data-nav-slot[^{}]*\\{[^}]*touch-action:none/.test(visualTheme),
+  "Signal navigation slots must allow vertical touch scrolling rather than disabling all touch gestures");
+assert.ok(visualTheme.includes("aside.pace-desktop-sidebar"),
+  "Liquid Glass desktop positioning must not override the mobile drawer");
+assert.ok(!wallpaper.includes("const overlay = isDark") && wallpaper.includes('url("${choice.dataUrl}")') && wallpaper.includes('url("${url}")'),
+  "Custom wallpaper colors must be rendered without a tinting overlay");
+const settingsRow = settings.slice(settings.lastIndexOf("function Row"));
+assert.ok(settings.includes("settings-tabs-list") && settings.includes("settings-tabs-trigger") && appStyles.includes('.settings-tabs-trigger[data-state="active"]') && settingsRow.includes("text-sm text-foreground") && !settingsRow.includes("text-white"),
+  "Settings tabs and active settings-row labels must use the same theme-aware material and foreground tokens");
 const syncRpcTrimMigration = read("supabase/migrations/20261127100638_fix_user_state_sync_rpc_trim.sql");
 assert.match(syncRpcTrimMigration, /pg_catalog\.btrim\(p_updated_by\)/,
   "The sync RPC must trim the device identifier using a real pg_catalog function");

@@ -175,7 +175,7 @@ function Dashboard() {
   );
 
   return (
-    <div>
+    <div className="pace-dashboard">
       <PageHeader title={`${intel.greeting} 👋`} subtitle={todayLabel || "Aujourd’hui"} a11yLabel="Tableau de bord Pace" />
       <div className="flex flex-wrap gap-2 mb-4">
         {([
