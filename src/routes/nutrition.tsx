@@ -66,33 +66,40 @@ function NutritionPage() {
   const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
     if (!isLegalCategoryAllowed("ai_processing")) { toast.error("Consentement Analyse IA requis."); return; }
-    if (!file.type.startsWith("image/") || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) { toast.error("Format image non autorisé"); return; }
     if (file.size > MAX_NUTRITION_PHOTO_BYTES) { toast.error("Image trop lourde (max 25 Mo)"); return; }
 
     setBusy(true);
-    const previewUrl = URL.createObjectURL(file);
+    let previewUrl: string | null = null;
     let storagePath: string | null = null;
+    let keepPreview = false;
     try {
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError || !authData.user) throw new Error("Session utilisateur indisponible.");
+
       const analysisFile = await preparePhotoForAi(file);
-      const extension = analysisFile.type === "image/png" ? "png" : analysisFile.type === "image/webp" ? "webp" : "jpg";
-      storagePath = `${authData.user.id}/${crypto.randomUUID()}.${extension}`;
+      previewUrl = URL.createObjectURL(analysisFile);
+      const contentType = analysisFile.type;
+      const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+      storagePath = authData.user.id + "/" + crypto.randomUUID() + "." + extension;
       const { error: uploadError } = await supabase.storage.from("nutrition-ai").upload(storagePath, analysisFile, {
-        contentType: analysisFile.type,
+        contentType,
         upsert: false,
       });
-      if (uploadError) throw new Error(`Envoi de la photo impossible : ${uploadError.message}`);
+      if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
+
       const res = await analyzePhoto({ data: { storagePath } });
-      if (res.error || !res.result) { toast.error(res.error ?? "Analyse échouée"); return; }
-      const r = res.result as FoodAnalysis;
-      setPending({ kind: "photo", photo: previewUrl, result: r, items: r.items, grams: sumItems(r.items).grams, meal: "Déjeuner" });
+      // The server function removes its temporary object in a finally block.
       storagePath = null;
+      if (res.error || !res.result) throw new Error(res.error ?? "Analyse échouée");
+
+      const result = res.result as FoodAnalysis;
+      setPending({ kind: "photo", photo: previewUrl, result, items: result.items, grams: sumItems(result.items).grams, meal: "Déjeuner" });
+      keepPreview = true;
     } catch (err) {
-      URL.revokeObjectURL(previewUrl);
-      if (storagePath) await supabase.storage.from("nutrition-ai").remove([storagePath]).catch(() => undefined);
       toast.error(err instanceof Error ? err.message : "Erreur d’analyse photo");
     } finally {
+      if (storagePath) await supabase.storage.from("nutrition-ai").remove([storagePath]).catch(() => undefined);
+      if (previewUrl && !keepPreview) URL.revokeObjectURL(previewUrl);
       setBusy(false);
     }
   };
@@ -102,7 +109,7 @@ function NutritionPage() {
     <div className="flex justify-center mb-4"><Tabs value={currentTab} className="w-auto"><TabsList className="rounded-full h-10"><TabsTrigger value="nutrition" asChild className="rounded-full px-5"><Link to="/nutrition" search={{ tab: "nutrition" }}>Nutrition & Eau</Link></TabsTrigger><TabsTrigger value="recipes" asChild className="rounded-full px-5"><Link to="/nutrition" search={{ tab: "recipes" }}>Recettes</Link></TabsTrigger></TabsList><TabsContent value="nutrition" /><TabsContent value="recipes" /></Tabs></div>
     <Link to="/recalls" className="mb-4 flex items-center gap-3 rounded-2xl glass-card p-4 hover:opacity-95 transition"><span className="relative shrink-0 text-emerald-500">{recallCount > 0 ? <AlertTriangle className="size-5 text-rose-500" /> : <ShieldCheck className="size-5" />}{recallCount > 0 && <span className="absolute -top-2 -right-2 size-4 rounded-full grid place-items-center bg-rose-500 text-white ring-1 ring-white/40"><AlertTriangle className="size-2.5" /></span>}</span><div className="min-w-0 flex-1"><div className="font-medium">Rappels conso</div><div className="text-xs text-muted-foreground">{recallCount > 0 ? `${recallCount} produit${recallCount > 1 ? "s" : ""} scanné${recallCount > 1 ? "s" : ""} concerné${recallCount > 1 ? "s" : ""} par un rappel` : "Aucun rappel actif sur tes produits scannés"}</div></div><span className="text-[10px] uppercase tracking-wider text-muted-foreground/70 shrink-0">Ouvrir →</span></Link>
     {currentTab === "nutrition" ? <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch"><section className="min-w-0 flex flex-col"><div className="mb-3 flex items-center justify-between px-1"><div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Nutrition</div><span className="text-[10px] text-muted-foreground">Repas du jour</span></div><div className="flex-1"><NutritionLogView /></div></section><section className="min-w-0 flex flex-col"><div className="mb-3 flex items-center justify-between px-1"><div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Eau</div><span className="text-[10px] text-muted-foreground">Hydratation du jour</span></div><div className="flex-1"><WaterView /></div></section></div> : <RecipesView />}
-    {currentTab === "nutrition" && <div className="fixed z-40 right-4 flex flex-col gap-3 bottom-[max(6rem,calc(env(safe-area-inset-bottom)+5.5rem))] md:bottom-6"><NutritionDailyAiChat /><button onClick={() => photoInputRef.current?.click()} aria-label="Analyser un repas par photo" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-fuchsia-500/70 to-purple-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition">{busy ? <Loader2 className="size-6 animate-spin" /> : <Camera className="size-6" />}</button><button onClick={() => setScanOpen(true)} aria-label="Scanner un code-barres" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-emerald-500/70 to-teal-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition"><ScanBarcode className="size-6" /></button><input ref={photoInputRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} className="hidden" /></div>}
+    {currentTab === "nutrition" && <div className="fixed z-40 right-4 flex flex-col gap-3 bottom-[max(6rem,calc(env(safe-area-inset-bottom)+5.5rem))] md:bottom-6"><NutritionDailyAiChat /><button onClick={() => photoInputRef.current?.click()} aria-label="Analyser un repas par photo" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-fuchsia-500/70 to-purple-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition">{busy ? <Loader2 className="size-6 animate-spin" /> : <Camera className="size-6" />}</button><button onClick={() => setScanOpen(true)} aria-label="Scanner un code-barres" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-emerald-500/70 to-teal-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition"><ScanBarcode className="size-6" /></button><input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handlePhoto} className="hidden" /></div>}
     {scanOpen && <div className="fixed inset-0 z-50 bg-black/80 grid place-items-center p-4"><div className="w-full max-w-md rounded-2xl bg-card overflow-hidden"><BarcodeScanner onDetected={handleBarcode} onClose={() => setScanOpen(false)} /></div></div>}
     <Dialog open={!!pending} onOpenChange={(v) => !v && setPending(null)}>{pending && <DialogContent className="max-w-sm"><DialogHeader><DialogTitle className="flex items-center gap-2">{pending.kind === "barcode" ? <ScanBarcode className="size-4" /> : <Camera className="size-4" />}{pending.kind === "barcode" ? pending.product.name : pending.result.dish_name}</DialogTitle></DialogHeader><div className="space-y-3">{pending.kind === "photo" && <img src={pending.photo} alt="Photo du repas à analyser" className="w-full aspect-video object-cover rounded-xl" />}{pending.kind === "barcode" && pending.product.image_url && <img src={pending.product.image_url} alt={pending.product.name} className="size-24 rounded-xl object-cover mx-auto" />}{pending.kind === "barcode" ? <><div className="text-xs text-muted-foreground text-center">{`Ref 100g : ${pending.product.kcal} kcal · P ${pending.product.protein_g} · G ${pending.product.carbs_g} · L ${pending.product.fat_g}`}</div><div><label className="text-[11px] text-muted-foreground">Quantité (g)</label><Input type="number" inputMode="numeric" min={1} value={pending.grams} onChange={(e) => setPending({ ...pending, grams: Math.max(0, +e.target.value || 0) })} /></div></> : <FoodAnalysisEditor items={pending.items} onChange={(items) => setPending({ ...pending, items, grams: sumItems(items).grams })} confidence={pending.result.confidence} confidenceNote={pending.result.confidence_note || pending.result.notes} />}<div><label className="text-[11px] text-muted-foreground">Repas</label><Select value={pending.meal} onValueChange={(v) => setPending({ ...pending, meal: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{MEALS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div><div className="flex justify-end gap-2 pt-2"><Button variant="ghost" onClick={() => setPending(null)}><X className="size-4 mr-1" />Annuler</Button><Button onClick={confirmAdd} disabled={savingPending || (pending.kind === "barcode" ? !pending.grams : pending.items.length === 0)}><Plus className="size-4 mr-1" />{savingPending ? "Enregistrement…" : "Ajouter"}</Button></div></div></DialogContent>}</Dialog>
   </div>;
