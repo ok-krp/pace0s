@@ -1338,7 +1338,6 @@ assert.ok(
     nutritionPhoto.includes("Cette photo reste trop volumineuse après compression."),
   "Every camera image, including a small 4K JPEG, must be resized before vision inference",
 );
-const nutritionEngine = read("src/lib/nutrition-engine.ts");
 assert.ok(
   nutritionEngine.includes("const REFERENCE_LOOKUP_BATCH_SIZE = 8;")
     && nutritionEngine.includes("await Promise.all(batch.map(async (portion) =>"),
