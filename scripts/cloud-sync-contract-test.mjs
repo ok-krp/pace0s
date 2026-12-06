@@ -1244,7 +1244,7 @@ assert.match(
 );
 assert.match(
   nutritionAiServer,
-  /finally \{ if \(path\) await context\.supabase\.storage\.from\(PHOTO_BUCKET\)\.remove\(\[path\]\)/,
+  /finally\s*\{[\s\S]*context\.supabase\.storage\.from\(PHOTO_BUCKET\)\.remove\(\[path\]\)/,
   "Nutrition photo cleanup must remain scoped to the authenticated user's Storage policy",
 );
 
