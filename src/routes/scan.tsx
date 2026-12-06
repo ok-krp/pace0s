@@ -164,13 +164,12 @@ function ScanPage() {
     e.target.value = "";
     if (!file) return;
     if (!isLegalCategoryAllowed("ai_processing")) { toast.error("Consentement Analyse IA requis."); return; }
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { toast.error("Format image non autorisé"); return; }
     if (file.size > MAX_NUTRITION_PHOTO_BYTES) { toast.error("Image trop lourde (max 25 Mo)"); return; }
 
-    const previewUrl = URL.createObjectURL(file);
-    let keepPreview = false;
-    let storagePath: string | null = null;
     setBusy(true);
+    let previewUrl: string | null = null;
+    let storagePath: string | null = null;
+    let keepPreview = false;
     setAiResult(null);
     setAiItems([]);
     setPhoto(null);
@@ -179,26 +178,33 @@ function ScanPage() {
     try {
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError || !authData.user) throw new Error("Session utilisateur indisponible.");
+
       const analysisFile = await preparePhotoForAi(file);
-      const extension = analysisFile.type === "image/png" ? "png" : analysisFile.type === "image/webp" ? "webp" : "jpg";
-      storagePath = `${authData.user.id}/${crypto.randomUUID()}.${extension}`;
+      previewUrl = URL.createObjectURL(analysisFile);
+      const contentType = analysisFile.type;
+      const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+      storagePath = authData.user.id + "/" + crypto.randomUUID() + "." + extension;
       const { error: uploadError } = await supabase.storage.from("nutrition-ai").upload(storagePath, analysisFile, {
-        contentType: analysisFile.type,
+        contentType,
         upsert: false,
       });
-      if (uploadError) throw new Error(`Envoi de la photo impossible : ${uploadError.message}`);
+      if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
+
       const res = await analyzePhoto({ data: { storagePath } });
+      // The server function removes its temporary object in a finally block.
+      storagePath = null;
       if (res.error || !res.result) throw new Error(res.error ?? "Analyse échouée");
+
       const result = res.result as AnalysisResult;
       setAiResult(result);
       setAiItems(result.items);
       setPhoto(previewUrl);
       keepPreview = true;
     } catch (err) {
-      if (storagePath) await supabase.storage.from("nutrition-ai").remove([storagePath]).catch(() => undefined);
       toast.error(err instanceof Error ? err.message : "Erreur IA");
     } finally {
-      if (!keepPreview) URL.revokeObjectURL(previewUrl);
+      if (storagePath) await supabase.storage.from("nutrition-ai").remove([storagePath]).catch(() => undefined);
+      if (previewUrl && !keepPreview) URL.revokeObjectURL(previewUrl);
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
     }

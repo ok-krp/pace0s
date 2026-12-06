@@ -11,7 +11,8 @@ const PHOTO_BUCKET = "nutrition-ai";
 const MAX_PHOTO_BYTES = 50 * 1024 * 1024;
 const visionItemSchema = z.object({ name: z.string().min(1).max(200), brand: z.string().nullable().default(null), grams: z.number().min(0).max(50000), kcal: z.number().min(0).max(20000), protein_g: z.number().min(0).max(1000), carbs_g: z.number().min(0).max(1000), fat_g: z.number().min(0).max(1000), fiber_g: z.number().min(0).max(500), sugar_g: z.number().min(0).max(500), sodium_mg: z.number().min(0).max(10000) });
 const visionSchema = z.object({ dish_name: z.string().min(1).max(300), items: z.array(visionItemSchema).max(50), health_score: z.enum(["green", "orange", "red"]), quality: z.enum(["bulking", "cutting", "balanced", "treat"]), confidence: z.number().min(0).max(1), confidence_note: z.string().default(""), notes: z.string().default("") });
-const FALLBACK_AI_MODELS = ["google/gemini-3.5-flash-lite", "google/gemini-3.1-flash-lite"] as const;
+const PHOTO_AI_MODEL = "google/gemini-3.5-flash-lite";
+const FALLBACK_AI_MODELS = ["google/gemini-3.8-flash", "google/gemini-3.1-flash-lite"] as const;
 
 function getGeminiModel(model = AI_MODEL) {
   const key = process.env.GEMINI_API_KEY;
@@ -42,13 +43,14 @@ async function generateFoodVision(prompt: string, imageDataUrl: string, contentT
       { type: "file" as const, data: imageDataUrl, mediaType: contentType },
     ],
   }];
-  const modelCandidates = [AI_MODEL, ...FALLBACK_AI_MODELS];
+  const modelCandidates = [PHOTO_AI_MODEL, ...FALLBACK_AI_MODELS];
 
   for (const [index, modelName] of modelCandidates.entries()) {
     try {
       const response = await generateText({
         // Do not spend a second attempt on the same overloaded model; move to an independent model.
         maxRetries: 0,
+        maxOutputTokens: 2048,
         model: getGeminiModel(modelName),
         messages,
       });
@@ -89,7 +91,7 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
       const contentType = file.type || "image/jpeg";
       if (!["image/jpeg", "image/png", "image/webp"].includes(contentType)) throw new Error("Format image non autorisé.");
       const imageDataUrl = `data:${contentType};base64,${bytes.toString("base64")}`;
-      const prompt = [PHOTO_INSTRUCTIONS, "IMPORTANT : fais d'abord un inventaire exhaustif des composants visibles. N'en omets aucun, même si la portion est petite ou l'identification imparfaite.", "Si le plat correspond à un plat connu, donne son nom canonique clairement.", data.goal ? `Objectif : ${data.goal}.` : "", data.hint ? `Indice : ${data.hint}.` : "", "Réponds en JSON pur avec dish_name, items [{name,brand,grams,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg}], health_score, quality, confidence, confidence_note, notes."].filter(Boolean).join("\n\n");
+      const prompt = [PHOTO_INSTRUCTIONS, data.goal ? `Objectif : ${data.goal}.` : "", data.hint ? `Indice : ${data.hint}.` : ""].filter(Boolean).join("\n\n");
       const { text } = await generateFoodVision(prompt, imageDataUrl, contentType);
       const result = visionSchema.safeParse(extractJson(text));
       if (!result.success) return { error: "Réponse IA invalide", result: null };

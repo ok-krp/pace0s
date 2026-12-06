@@ -1189,14 +1189,16 @@ assert.doesNotMatch(
   "Nutrition photo analysis must not require a privileged server Supabase key for user-owned Storage objects",
 );
 assert.ok(
-  nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.5-flash-lite", "google/gemini-3.1-flash-lite"] as const;'),
-  "Photo AI must have two distinct, supported vision fallback models",
+  nutritionAiServer.includes('const PHOTO_AI_MODEL = "google/gemini-3.5-flash-lite";')
+    && nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.8-flash", "google/gemini-3.1-flash-lite"] as const;'),
+  "Photo AI must use the low-latency multimodal model first and retain distinct fallbacks",
 );
 assert.ok(
-  nutritionAiServer.includes("const modelCandidates = [AI_MODEL, ...FALLBACK_AI_MODELS];")
+  nutritionAiServer.includes("const modelCandidates = [PHOTO_AI_MODEL, ...FALLBACK_AI_MODELS];")
     && nutritionAiServer.includes("maxRetries: 0,")
+    && nutritionAiServer.includes("maxOutputTokens: 2048,")
     && nutritionAiServer.includes("model: getGeminiModel(modelName),"),
-  "Photo AI must advance across unique models instead of retrying the same overloaded model",
+  "Photo AI must start with the low-latency model, bound output and avoid repeating overloaded models",
 );
 assert.ok(
   nutritionAiServer.includes('typeof candidate?.statusCode === "number"')
@@ -1272,17 +1274,35 @@ assert.ok(scanRoute.includes("file.size > MAX_NUTRITION_PHOTO_BYTES"),
   "The scan route must use the shared 25 MiB source-photo limit");
 const nutritionPhoto = read("src/lib/nutrition-photo.ts");
 const nutritionStorageMigration = read("supabase/migrations/20260830170000_nutrition_ai_storage.sql");
+assert.ok(
+  nutritionPhoto.includes('heic: "image/heic"') &&
+    nutritionPhoto.includes('heif: "image/heif"') &&
+    nutritionPhoto.includes("const sourceType = getSourcePhotoType(file);") &&
+    nutritionPhoto.includes("return encodePhotoAsJpeg(file);"),
+  "Mobile HEIC/HEIF and browser-readable image formats must be normalized before Storage upload",
+);
+assert.ok(
+  nutritionRoute.includes('accept="image/jpeg,image/png,image/webp" capture="environment"') &&
+    nutritionRoute.includes("const analysisFile = await preparePhotoForAi(file);") &&
+    nutritionRoute.includes("contentType,"),
+  "Nutrition photo input must request storage-safe formats and upload the normalized file type",
+);
+assert.ok(
+  scanRoute.includes('accept="image/jpeg,image/png,image/webp"') &&
+    scanRoute.includes("const analysisFile = await preparePhotoForAi(file);"),
+  "The dedicated scanner must use the same normalized photo pipeline",
+);
 assert.ok(nutritionPhoto.includes("const MAX_NUTRITION_UPLOAD_BYTES = 6.5 * 1024 * 1024;"),
   "Both nutrition photo entry points must share the 6.5 MiB compressed upload target");
 assert.match(nutritionStorageMigration,
   /values \('nutrition-ai', 'nutrition-ai', false, 8388608, array\['image\/jpeg','image\/png','image\/webp'\]/,
   "The private nutrition bucket must keep its declared 8 MiB limit and supported image MIME types");
 assert.ok(
-  nutritionPhoto.includes("const maxSides = [1600, 1280, 1024, 800, 640]") &&
-    nutritionPhoto.includes("const qualities = [0.82, 0.68, 0.54, 0.4]") &&
-    nutritionPhoto.includes("if (blob.size <= MAX_NUTRITION_UPLOAD_BYTES)") &&
+  nutritionPhoto.includes("const MAX_IMAGE_SIDE = 1600;") &&
+    nutritionPhoto.includes("const MAX_NUTRITION_UPLOAD_BYTES = 6.5 * 1024 * 1024;") &&
+    nutritionPhoto.includes('new File([blob], "pace-nutrition.jpg"') &&
     nutritionPhoto.includes("Cette photo reste trop volumineuse après compression."),
-  "Photo compression must verify the final Blob size and reject it rather than attempting an upload over the private bucket limit",
+  "Photo normalization must resize oversized camera images and keep the final upload below the private bucket limit",
 );
 
 
