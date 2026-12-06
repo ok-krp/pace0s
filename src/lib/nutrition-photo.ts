@@ -84,17 +84,9 @@ export async function preparePhotoForAi(file: File): Promise<File> {
     throw new Error("Image vide ou trop lourde (max 25 Mo).");
   }
 
-  const sourceType = getSourcePhotoType(file);
-  const storageSafeType = ["image/jpeg", "image/png", "image/webp"].includes(sourceType);
-  if (storageSafeType && file.size <= MAX_NUTRITION_UPLOAD_BYTES) {
-    if (file.type === sourceType) return file;
-    return new File([file], file.name || "pace-nutrition-image", {
-      type: sourceType,
-      lastModified: file.lastModified,
-    });
-  }
+  getSourcePhotoType(file);
 
-  // Safari/iOS can decode HEIC natively; canvas converts it before Storage upload.
-  // Large JPEG/PNG/WebP photos are also downscaled to reduce upload and vision latency.
+  // Normalize every camera image, not just files above the Storage size limit:
+  // a 4K JPEG can be smaller than 6.5 MiB and still send far more vision pixels than needed.
   return encodePhotoAsJpeg(file);
 }

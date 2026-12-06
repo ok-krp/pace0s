@@ -1216,11 +1216,21 @@ assert.ok(
   "Photo AI must use the low-latency multimodal model first and retain distinct fallbacks",
 );
 assert.ok(
-  nutritionAiServer.includes("const modelCandidates = [PHOTO_AI_MODEL, ...FALLBACK_AI_MODELS];")
+  nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite", "google/gemini-3.8-flash"] as const;')
+    && nutritionAiServer.includes("const modelCandidates = [PHOTO_AI_MODEL, ...FALLBACK_AI_MODELS];")
     && nutritionAiServer.includes("maxRetries: 0,")
     && nutritionAiServer.includes("maxOutputTokens: 2048,")
+    && nutritionAiServer.includes("timeout: { totalMs: 25_000 }")
+    && nutritionAiServer.includes('thinkingConfig: { thinkingLevel: isLargeFlash ? "low" : "minimal" }')
     && nutritionAiServer.includes("model: getGeminiModel(modelName),"),
-  "Photo AI must start with the low-latency model, bound output and avoid repeating overloaded models",
+  "Photo AI must use Lite fallbacks first, minimal reasoning, a bounded request time and a capped output",
+);
+assert.ok(
+  nutritionAiServer.includes('"photo storage download completed"')
+    && nutritionAiServer.includes('"photo vision stage completed"')
+    && nutritionAiServer.includes('"photo nutrition references completed"')
+    && nutritionAiServer.includes('"photo request completed"'),
+  "Photo analysis must expose stage timings without logging the image or meal contents",
 );
 assert.ok(
   nutritionAiServer.includes('typeof candidate?.statusCode === "number"')
@@ -1323,8 +1333,16 @@ assert.ok(
   nutritionPhoto.includes("const MAX_IMAGE_SIDE = 1600;") &&
     nutritionPhoto.includes("const MAX_NUTRITION_UPLOAD_BYTES = 6.5 * 1024 * 1024;") &&
     nutritionPhoto.includes('new File([blob], "pace-nutrition.jpg"') &&
+    nutritionPhoto.includes("return encodePhotoAsJpeg(file);") &&
+    !nutritionPhoto.includes("if (storageSafeType && file.size <= MAX_NUTRITION_UPLOAD_BYTES)") &&
     nutritionPhoto.includes("Cette photo reste trop volumineuse après compression."),
-  "Photo normalization must resize oversized camera images and keep the final upload below the private bucket limit",
+  "Every camera image, including a small 4K JPEG, must be resized before vision inference",
+);
+const nutritionEngine = read("src/lib/nutrition-engine.ts");
+assert.ok(
+  nutritionEngine.includes("const REFERENCE_LOOKUP_BATCH_SIZE = 8;")
+    && nutritionEngine.includes("await Promise.all(batch.map(async (portion) =>"),
+  "Nutrition reference lookups must run in bounded parallel batches instead of one database request per item",
 );
 
 

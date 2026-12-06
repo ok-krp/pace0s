@@ -27,4 +27,51 @@ export async function findDishReference(name: string, client: NutritionClient): 
   return (alias.data as DishReference | null) ?? null;
 }
 export function scaleDishReference(reference: DishReference, grams: number): NutritionValues { const f = Math.max(0, grams) / Number(reference.portion_g); return { kcal: Math.round(Number(reference.kcal) * f), protein_g: n(Number(reference.protein_g) * f), carbs_g: n(Number(reference.carbs_g) * f), fat_g: n(Number(reference.fat_g) * f), fiber_g: n(Number(reference.fiber_g) * f), sugar_g: n(Number(reference.sugar_g) * f), sodium_mg: n(Number(reference.sodium_mg) * f) }; }
-export async function calculateReferenceBasedNutrition(portions: NutritionPortion[], client: NutritionClient): Promise<NutritionResult> { const items: NutritionResult["items"] = []; for (const portion of portions) { const query = nutritionTable(client).select("id,name,kcal_per_100g,protein_g_per_100g,carbs_g_per_100g,fat_g_per_100g,fiber_g_per_100g,sugar_g_per_100g,sodium_mg_per_100g,confidence,source,version"); const { data, error } = await (portion.reference_id ? query.eq("id", portion.reference_id).maybeSingle() : query.ilike("name", `%${escapeIlike(portion.name.trim())}%`).order("confidence", { ascending: false }).limit(1).maybeSingle()); if (error) throw new Error(`Nutrition reference lookup failed: ${error.message}`); const ref = data as NutritionReference | null; if (!ref) continue; items.push({ ...portion, ...calculateNutrition(ref, portion.grams), confidence: Number(ref.confidence) }); } const totals = items.reduce((a, x) => ({ grams: a.grams + x.grams, kcal: a.kcal + x.kcal, protein_g: a.protein_g + x.protein_g, carbs_g: a.carbs_g + x.carbs_g, fat_g: a.fat_g + x.fat_g, fiber_g: a.fiber_g + x.fiber_g, sugar_g: a.sugar_g + x.sugar_g, sodium_mg: a.sodium_mg + x.sodium_mg }), { grams: 0, kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, sodium_mg: 0 }); const macroKcal = 4 * totals.protein_g + 4 * totals.carbs_g + 9 * totals.fat_g; const delta = totals.kcal ? Math.abs(macroKcal - totals.kcal) / totals.kcal * 100 : 0; return { items, totals, confidence: items.length ? n(items.reduce((s, x) => s + x.confidence, 0) / items.length, 2) : 0, calorie_check: { macro_kcal: Math.round(macroKcal), reported_kcal: totals.kcal, delta_percent: n(delta, 1), consistent: delta <= 10 } }; }
+const REFERENCE_LOOKUP_BATCH_SIZE = 8;
+
+export async function calculateReferenceBasedNutrition(portions: NutritionPortion[], client: NutritionClient): Promise<NutritionResult> {
+  const items: NutritionResult["items"] = [];
+
+  // Keep the number of concurrent requests bounded, while resolving each batch in parallel.
+  for (let offset = 0; offset < portions.length; offset += REFERENCE_LOOKUP_BATCH_SIZE) {
+    const batch = portions.slice(offset, offset + REFERENCE_LOOKUP_BATCH_SIZE);
+    const resolved = await Promise.all(batch.map(async (portion) => {
+      const query = nutritionTable(client).select("id,name,kcal_per_100g,protein_g_per_100g,carbs_g_per_100g,fat_g_per_100g,fiber_g_per_100g,sugar_g_per_100g,sodium_mg_per_100g,confidence,source,version");
+      const { data, error } = await (portion.reference_id
+        ? query.eq("id", portion.reference_id).maybeSingle()
+        : query.ilike("name", `%${escapeIlike(portion.name.trim())}%`).order("confidence", { ascending: false }).limit(1).maybeSingle());
+      if (error) throw new Error(`Nutrition reference lookup failed: ${error.message}`);
+      const reference = data as NutritionReference | null;
+      return reference
+        ? { ...portion, ...calculateNutrition(reference, portion.grams), confidence: Number(reference.confidence) }
+        : null;
+    }));
+    for (const item of resolved) {
+      if (item) items.push(item);
+    }
+  }
+
+  const totals = items.reduce((a, x) => ({
+    grams: a.grams + x.grams,
+    kcal: a.kcal + x.kcal,
+    protein_g: a.protein_g + x.protein_g,
+    carbs_g: a.carbs_g + x.carbs_g,
+    fat_g: a.fat_g + x.fat_g,
+    fiber_g: a.fiber_g + x.fiber_g,
+    sugar_g: a.sugar_g + x.sugar_g,
+    sodium_mg: a.sodium_mg + x.sodium_mg,
+  }), { grams: 0, kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, sodium_mg: 0 });
+  const macroKcal = 4 * totals.protein_g + 4 * totals.carbs_g + 9 * totals.fat_g;
+  const delta = totals.kcal ? Math.abs(macroKcal - totals.kcal) / totals.kcal * 100 : 0;
+  return {
+    items,
+    totals,
+    confidence: items.length ? n(items.reduce((sum, item) => sum + item.confidence, 0) / items.length, 2) : 0,
+    calorie_check: {
+      macro_kcal: Math.round(macroKcal),
+      reported_kcal: totals.kcal,
+      delta_percent: n(delta, 1),
+      consistent: delta <= 10,
+    },
+  };
+}
