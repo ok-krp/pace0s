@@ -1226,10 +1226,10 @@ assert.ok(
   "Photo AI must use Lite fallbacks first, minimal reasoning, a bounded request time and a capped output",
 );
 assert.ok(
-  nutritionAiServer.includes('"photo storage download completed"')
-    && nutritionAiServer.includes('"photo vision stage completed"')
-    && nutritionAiServer.includes('"photo nutrition references completed"')
-    && nutritionAiServer.includes('"photo request completed"'),
+  nutritionAiServer.includes("photo storage download completed")
+    && nutritionAiServer.includes("photo vision stage completed")
+    && nutritionAiServer.includes("photo nutrition references completed")
+    && nutritionAiServer.includes("photo request completed"),
   "Photo analysis must expose stage timings without logging the image or meal contents",
 );
 assert.ok(
