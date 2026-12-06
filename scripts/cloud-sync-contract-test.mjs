@@ -1212,7 +1212,7 @@ assert.doesNotMatch(
 );
 assert.ok(
   nutritionAiServer.includes('const PHOTO_AI_MODEL = "google/gemini-3.5-flash-lite";')
-    && nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.8-flash", "google/gemini-3.1-flash-lite"] as const;'),
+    && nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite", "google/gemini-3.8-flash"] as const;'),
   "Photo AI must use the low-latency multimodal model first and retain distinct fallbacks",
 );
 assert.ok(
@@ -1309,7 +1309,7 @@ const nutritionStorageMigration = read("supabase/migrations/20260830170000_nutri
 assert.ok(
   nutritionPhoto.includes('heic: "image/heic"') &&
     nutritionPhoto.includes('heif: "image/heif"') &&
-    nutritionPhoto.includes("const sourceType = getSourcePhotoType(file);") &&
+    nutritionPhoto.includes("getSourcePhotoType(file);") &&
     nutritionPhoto.includes("return encodePhotoAsJpeg(file);"),
   "Mobile HEIC/HEIF and browser-readable image formats must be normalized before Storage upload",
 );
