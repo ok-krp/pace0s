@@ -13,11 +13,24 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bun run typecheck
+      - run: bun run test:custom-ai-ssrf-policy
+      - run: bun run test:safe-redirect-policy
+      - run: bun run test:error-report-security
+      - run: bun run test:stripe-webhook-body-limit
+      - run: bun run test:billing-plan-policy
+      - run: bun run test:supabase-config
+      - run: bun run test:rich-note-sanitization
+      - run: bun run test:byok
       - run: bun run lint

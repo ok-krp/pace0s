@@ -3,23 +3,42 @@ import { createClient } from "@supabase/supabase-js";
 import type { PaceDatabase } from "./pace-database";
 
 function createSupabaseClient() {
-  // Browser-safe Supabase configuration: publishable keys are intended for public clients.
-  // Require deployment-specific values. A stale fallback could silently connect a new deployment to a retired Supabase project.
-  const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const SUPABASE_PUBLISHABLE_KEY =
-    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
+  // Select a complete configuration pair. Never combine a URL from one
+  // environment source with a key from another project.
+  const viteUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
+  const viteKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+  const serverUrl = typeof process !== "undefined" ? process.env.SUPABASE_URL?.trim() : undefined;
+  const serverKey = typeof process !== "undefined" ? process.env.SUPABASE_PUBLISHABLE_KEY?.trim() : undefined;
+  const hasViteConfig = Boolean(viteUrl || viteKey);
+  const hasServerConfig = Boolean(serverUrl || serverKey);
+  const config = hasViteConfig
+    ? { url: viteUrl, key: viteKey, source: "VITE_SUPABASE_URL + VITE_SUPABASE_PUBLISHABLE_KEY" }
+    : { url: serverUrl, key: serverKey, source: "SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY" };
 
-  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    const missing = [
-      ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),
-      ...(!SUPABASE_PUBLISHABLE_KEY ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
-    ];
-    const message = `Missing Supabase environment variable(s): ${missing.join(", ")}. Configure them in the deployment environment.`;
+  if (!config.url || !config.key) {
+    const message = hasViteConfig && hasServerConfig
+      ? "Incomplete Supabase configuration: configure both variables in one source. URL and key from different sources are never mixed."
+      : `Missing or incomplete Supabase configuration. Set both ${config.source} variables.`;
     console.error(`[Supabase] ${message}`);
     throw new Error(message);
   }
 
-  return createClient<PaceDatabase>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(config.url);
+  } catch {
+    throw new Error("[Supabase] SUPABASE_URL must be a valid absolute URL.");
+  }
+  const hostname = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const isLocalHost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+  if (parsedUrl.protocol !== "https:" && !isLocalHost) {
+    throw new Error("[Supabase] SUPABASE_URL must use HTTPS outside localhost.");
+  }
+  if (parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash) {
+    throw new Error("[Supabase] SUPABASE_URL must not contain credentials, query parameters, or a fragment.");
+  }
+
+  return createClient<PaceDatabase>(parsedUrl.toString().replace(/\/$/, ""), config.key, {
     auth: {
       storage: typeof window !== "undefined" ? localStorage : undefined,
       persistSession: true,

@@ -1,0 +1,7 @@
+* @ok-krp
+
+/.github/ @ok-krp
+/supabase/ @ok-krp
+/src/integrations/supabase/ @ok-krp
+/src/lib/billing.server.ts @ok-krp
+/src/routes/api/stripe/ @ok-krp

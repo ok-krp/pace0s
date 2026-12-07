@@ -123,23 +123,38 @@ assert.doesNotMatch(
 
 assert.match(
   supabaseClient,
-  /import\.meta\.env\.VITE_SUPABASE_URL\s*\|\|\s*process\.env\.SUPABASE_URL;/,
-  "Web and SSR Supabase clients must use the deployment-specific URL",
+  /const viteUrl = import\.meta\.env\.VITE_SUPABASE_URL\?\.trim\(\);/,
+  "Browser Supabase configuration must read the deployment-specific VITE URL",
 );
 assert.match(
   supabaseClient,
-  /import\.meta\.env\.VITE_SUPABASE_PUBLISHABLE_KEY\s*\|\|\s*process\.env\.SUPABASE_PUBLISHABLE_KEY;/,
-  "Web and SSR Supabase clients must use the deployment-specific publishable key",
+  /const viteKey = import\.meta\.env\.VITE_SUPABASE_PUBLISHABLE_KEY\?\.trim\(\);/,
+  "Browser Supabase configuration must use a publishable key",
 );
 assert.match(
   supabaseClient,
-  /if \(!SUPABASE_URL \|\| !SUPABASE_PUBLISHABLE_KEY\)/,
-  "Supabase client initialization must fail closed when deployment configuration is missing",
+  /const hasViteConfig = Boolean\(viteUrl \|\| viteKey\);/,
+  "The client must detect partial VITE configuration",
+);
+assert.match(
+  supabaseClient,
+  /const config = hasViteConfig[\s\S]*?url: viteUrl, key: viteKey[\s\S]*?: \{ url: serverUrl, key: serverKey/,
+  "The client must select a complete URL/key pair from a single environment source",
+);
+assert.match(
+  supabaseClient,
+  /if \(!config\.url \|\| !config\.key\)/,
+  "Supabase client initialization must fail closed when deployment configuration is incomplete",
+);
+assert.match(
+  supabaseClient,
+  /parsedUrl\.protocol !== "https:" && !isLocalHost/,
+  "The browser/SSR client must require HTTPS outside localhost",
 );
 assert.doesNotMatch(
   supabaseClient,
-  /jayzswkabxfhzmftagku|sb_publishable_2C2_WSyuDwMzT8uRB2uO_A_f-J2zTfQ/,
-  "Supabase client must not silently fall back to the retired project URL or its public key",
+  /SUPABASE_ANON_KEY|jayzswkabxfhzmftagku|sb_publishable_2C2_WSyuDwMzT8uRB2uO_A_f-J2zTfQ/,
+  "Supabase client must not silently fall back to the retired project or legacy key",
 );
 
 const writeItemStart = engine.indexOf("const writeItem =");

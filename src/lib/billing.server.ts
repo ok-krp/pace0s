@@ -1,8 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { PLAN_CATALOG, PLAN_AI_LIMITS, type PlanId, planFromPriceId } from "./billing";
-import { createHmac, timingSafeEqual, createHash } from "node:crypto";
+import { PLAN_CATALOG, planFromPriceId } from "./billing";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 const stripeBase = "https://api.stripe.com/v1";
@@ -19,12 +19,13 @@ async function stripeRequest(path: string, params: Record<string, string>): Prom
     method: "POST",
     headers: { Authorization: `Bearer ${stripeKey()}`, "Content-Type": "application/x-www-form-urlencoded" },
     body,
+    signal: AbortSignal.timeout(15_000),
   });
   const json = (await response.json()) as Record<string, unknown>;
   if (!response.ok) {
-    console.error("Stripe API error", response.status, json);
-    const error = json.error as { message?: unknown } | undefined;
-    throw new Error(typeof error?.message === "string" ? error.message : "Stripe est temporairement indisponible.");
+    const error = json.error as { code?: unknown } | undefined;
+    console.error("Stripe API request failed", { status: response.status, code: typeof error?.code === "string" ? error.code : "unknown" });
+    throw new Error("Stripe est temporairement indisponible.");
   }
   return json;
 }
@@ -32,7 +33,12 @@ async function stripeRequest(path: string, params: Record<string, string>): Prom
 function appUrl(): string {
   const url = process.env.APP_URL ?? process.env.VERCEL_PROJECT_PRODUCTION_URL;
   if (!url) throw new Error("APP_URL n'est pas configurée.");
-  return url.startsWith("http") ? url : `https://${url}`;
+  const normalized = url.startsWith("http") ? url : `https://${url}`;
+  const parsed = new URL(normalized);
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("APP_URL invalide.");
+  }
+  return parsed.origin;
 }
 
 async function ensureCustomer(
@@ -40,7 +46,12 @@ async function ensureCustomer(
   email: string | undefined,
   supabase: typeof supabaseAdmin,
 ) {
-  const { data: existing } = await supabase.from("billing_customers").select("stripe_customer_id").eq("user_id", userId).maybeSingle();
+  const { data: existing, error: existingError } = await supabase
+    .from("billing_customers")
+    .select("stripe_customer_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (existingError) throw new Error("Impossible de vérifier le client de facturation.");
   if (existing?.stripe_customer_id) return existing.stripe_customer_id;
   const customer = await stripeRequest("/customers", {
     email: email ?? "",
@@ -56,24 +67,49 @@ async function ensureCustomer(
   return customerId;
 }
 
-const trialSchema = z.object({ deviceId: z.string().min(16).max(200) });
-
 function hashDeviceId(deviceId: string): string {
-  const secret = process.env.PACE_BYOK_ENCRYPTION_KEY ?? process.env.SUPABASE_SECRET_KEY ?? "pace-trial-salt";
-  return createHash("sha256").update(`${secret}:${deviceId}`).digest("hex");
+  const secret = process.env.PACE_BYOK_ENCRYPTION_KEY;
+  if (!secret) throw new Error("Configuration serveur insuffisante pour l’essai gratuit.");
+  return createHmac("sha256", secret).update("pace-trial-device-hash:v1\0", "utf8").update(deviceId, "utf8").digest("hex");
 }
 
 export async function ensureTrial(userId: string, deviceId: string, supabase: typeof supabaseAdmin) {
-  const { data: existing } = await supabaseAdmin.from("billing_trials").select("trial_started_at,trial_ends_at,device_hash").eq("user_id", userId).maybeSingle();
+  const { data: existing, error: existingError } = await supabase
+    .from("billing_trials")
+    .select("trial_started_at,trial_ends_at,device_hash")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (existingError) throw new Error("Impossible de vérifier l’essai gratuit.");
   if (existing) return existing;
+
   const deviceHash = hashDeviceId(deviceId);
   const now = new Date();
   const ends = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-  const { data, error } = await supabaseAdmin.from("billing_trials").insert({ user_id: userId, device_hash: deviceHash, trial_started_at: now.toISOString(), trial_ends_at: ends.toISOString() }).select("trial_started_at,trial_ends_at,device_hash").single();
+  const { data, error } = await supabase
+    .from("billing_trials")
+    .insert({
+      user_id: userId,
+      device_hash: deviceHash,
+      trial_started_at: now.toISOString(),
+      trial_ends_at: ends.toISOString(),
+    })
+    .select("trial_started_at,trial_ends_at,device_hash")
+    .single();
   if (error) {
-    const { data: byDevice } = await supabaseAdmin.from("billing_trials").select("user_id,trial_started_at,trial_ends_at,device_hash").eq("device_hash", deviceHash).maybeSingle();
+    const { data: byDevice, error: deviceError } = await supabase
+      .from("billing_trials")
+      .select("user_id,trial_started_at,trial_ends_at,device_hash")
+      .eq("device_hash", deviceHash)
+      .maybeSingle();
+    if (deviceError) throw new Error("Impossible de vérifier l’éligibilité de l’appareil.");
     if (byDevice && byDevice.user_id !== userId) throw new Error("Cet appareil a déjà utilisé l’essai gratuit de Pace.");
-    const { data: retry } = await supabaseAdmin.from("billing_trials").select("trial_started_at,trial_ends_at,device_hash").eq("user_id", userId).maybeSingle();
+
+    const { data: retry, error: retryError } = await supabase
+      .from("billing_trials")
+      .select("trial_started_at,trial_ends_at,device_hash")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (retryError) throw new Error("Impossible de vérifier l’essai gratuit.");
     if (retry) return retry;
     throw new Error("Impossible d’activer l’essai gratuit.");
   }
@@ -137,24 +173,40 @@ export async function applyStripeSubscription(
     metadata?: Record<string, string>;
   },
 ) {
+  // A metadata field is not an entitlement source: only a Price ID configured
+  // in Pace's server-side catalog may grant a subscription plan.
   const priceId = subscription.items?.data?.[0]?.price?.id;
-  const plan = (subscription.metadata?.pace_plan as PlanId | undefined) ?? planFromPriceId(priceId);
-  const safePlan: PlanId = plan && plan in PLAN_CATALOG ? plan : "plus";
-  let userId = subscription.metadata?.pace_user_id;
-  if (!userId) {
-    const { data } = await supabase.from("billing_customers").select("user_id").eq("stripe_customer_id", subscription.customer).maybeSingle();
-    userId = data?.user_id;
+  const plan = planFromPriceId(priceId);
+  if (!plan || !(plan in PLAN_CATALOG)) {
+    throw new Error("Stripe subscription avec un prix inconnu (aucun plan Pace correspondant).");
   }
+
+  const metadataUserId = subscription.metadata?.pace_user_id;
+  const { data: customer, error: customerError } = await supabase
+    .from("billing_customers")
+    .select("user_id")
+    .eq("stripe_customer_id", subscription.customer)
+    .maybeSingle();
+  if (customerError) throw new Error("Impossible de vérifier le client Stripe.");
+
+  if (metadataUserId && customer?.user_id && metadataUserId !== customer.user_id) {
+    throw new Error("Le client Stripe et les métadonnées utilisateur ne correspondent pas.");
+  }
+  const userId = metadataUserId ?? customer?.user_id;
   if (!userId) throw new Error("Stripe subscription sans utilisateur Pace.");
-  await supabase.from("billing_subscriptions").upsert({
+
+  const { error: subscriptionError } = await supabase.from("billing_subscriptions").upsert({
     user_id: userId,
     stripe_subscription_id: subscription.id,
     stripe_customer_id: subscription.customer,
-    plan: safePlan,
+    plan,
     status: subscription.status,
-    current_period_end: subscription.current_period_end ? new Date(subscription.current_period_end * 1000).toISOString() : null,
+    current_period_end: subscription.current_period_end
+      ? new Date(subscription.current_period_end * 1000).toISOString()
+      : null,
     cancel_at_period_end: subscription.cancel_at_period_end,
   });
+  if (subscriptionError) throw new Error("Impossible d'enregistrer l'abonnement Stripe.");
 }
 
 export function verifyStripeSignature(payload: string, signature: string, secret: string): boolean {
