@@ -7,15 +7,21 @@ const json = (body: unknown, status: number, extra: Record<string, string> = {})
 
 // Redact credentials and common token shapes before untrusted reports reach logs.
 const redact = (value: string) => value
-  .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]")
+  .replace(/\bBearer\s+[-A-Za-z0-9._~+/]+=*/gi, "Bearer [REDACTED]")
   .replace(/\b(?:sb_secret_|sk_live_|sk_test_|AIza)[A-Za-z0-9_-]+/g, "[REDACTED]")
   .replace(/\b(password|secret|token|api[_-]?key|authorization)(\s*[:=]\s*)["']?[^\s,;"']+/gi, "$1$2[REDACTED]");
 
-// Neutralise control characters and truncate user-provided values before logging.
+// Neutralise control characters without a control-character regular expression.
+const stripControlCharacters = (value: string) =>
+  Array.from(value, (character) => {
+    const code = character.charCodeAt(0);
+    return code < 0x20 || code === 0x7f || code === 0x2028 || code === 0x2029
+      ? " "
+      : character;
+  }).join("");
+
 const clean = (value: unknown, max: number) =>
-  typeof value === "string"
-    ? redact(value.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").slice(0, max))
-    : undefined;
+  typeof value === "string" ? redact(stripControlCharacters(value).slice(0, max)) : undefined;
 
 function safePath(value: unknown): string | undefined {
   const cleaned = clean(value, 1200);

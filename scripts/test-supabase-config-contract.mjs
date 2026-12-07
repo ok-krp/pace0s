@@ -13,7 +13,7 @@ assert.match(source, /const hasViteConfig = Boolean\(viteUrl \|\| viteKey\)/);
 assert.match(source, /const hasServerConfig = Boolean\(serverUrl \|\| serverKey\)/);
 assert.match(source, /url: viteUrl, key: viteKey/);
 assert.match(source, /url: serverUrl, key: serverKey/);
-assert.match(source, /Values from different pairs are never mixed/);
+assert.match(source, /different sources are never mixed/);
 assert.match(source, /parsedUrl\.protocol !== "https:"/);
 assert.match(source, /parsedUrl\.username \|\| parsedUrl\.password \|\| parsedUrl\.search \|\| parsedUrl\.hash/);
 
