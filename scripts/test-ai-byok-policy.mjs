@@ -13,9 +13,12 @@ assert.match(provider, /aes-256-gcm/, "BYOK secrets must use authenticated encry
 assert.match(provider, /encrypted_api_key/, "encrypted secret column missing");
 assert.match(provider, /supabaseAdmin/, "BYOK secrets must use the server-only Supabase admin client");
 assert.doesNotMatch(provider, /localStorage/, "BYOK secrets must not use localStorage");
+assert.match(provider, /eq\("user_id", userId\)/, "BYOK secret reads must be scoped to the authenticated user");
+assert.match(provider, /decryptApiKey\(secret\.encrypted_api_key\)/, "BYOK secret must be decrypted server-side only");
+assert.match(provider, /PACE_BYOK_ENCRYPTION_KEY/, "BYOK encryption must use the dedicated environment secret");
 assert.doesNotMatch(chat, /GEMINI_API_KEY/, "chat handler must not bypass provider selection with a hard-coded Gemini key");
 assert.match(chat, /getAiRuntimeConfig/, "chat handler must resolve its provider at runtime");
-assert.match(chat, /runtime\.source === "byok"/, "chat handler must distinguish BYOK from Pace AI");
+assert.match(provider, /source === "byok"/, "provider resolver must distinguish BYOK from Pace AI");
 assert.match(settings, /Ma propre clé API/, "BYOK UI option missing");
 assert.match(settings, /Tester la connexion/, "connection test UI missing");
 assert.match(settings, /Supprimer la clé/, "key deletion UI missing");
