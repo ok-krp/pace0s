@@ -9,17 +9,23 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: android-application-latest
+  cancel-in-progress: false
 
 jobs:
   build-android:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
 
       - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           channel: stable
           cache: true
@@ -89,14 +95,52 @@ jobs:
           file build/app/outputs/flutter-apk/app-release.apk
           unzip -t build/app/outputs/flutter-apk/app-release.apk >/dev/null
 
+      - name: Upload APK for release job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pace-android-apk-release
+          path: pace_flutter/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload AAB for release job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pace-android-aab-release
+          path: pace_flutter/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 7
+
+
+  publish-android:
+    name: Publish latest Android release
+    needs: build-android
+    # workflow_dispatch can target any ref; only application may publish.
+    if: github.ref == 'refs/heads/application'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pace-android-apk-release
+          path: dist/apk
+
+      - name: Download AAB
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: pace-android-aab-release
+          path: dist/aab
+
       - name: Publish latest Flutter native Android artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete android-application-latest --yes --cleanup-tag || true
           gh release create android-application-latest \
-            pace_flutter/build/app/outputs/flutter-apk/app-release.apk#Pace-Android.apk \
-            pace_flutter/build/app/outputs/bundle/release/app-release.aab#Pace-Android.aab \
+            dist/apk/app-release.apk#Pace-Android.apk \
+            dist/aab/app-release.aab#Pace-Android.aab \
             --title "Pace Android — native Flutter latest" \
             --notes "Native Flutter Android release build. The interface is compiled into the application and does not load pace0s.lovable.app or use a WebView as its frontend." \
             --target "${GITHUB_SHA}"

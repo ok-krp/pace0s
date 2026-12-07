@@ -18,11 +18,15 @@ export const getBillingStatus = createServerFn({ method: "GET" })
     const { ensureTrial } = await import("./billing.server");
     const trial = await ensureTrial(context.userId, data.deviceId, context.supabase);
     */
-    const { data: subscription } = await context.supabase
+    const { data: subscription, error: subscriptionError } = await context.supabase
       .from("billing_subscriptions")
       .select("plan,status,current_period_end,cancel_at_period_end")
       .eq("user_id", context.userId)
       .maybeSingle();
+    if (subscriptionError) {
+      console.error("billing status lookup failed", { code: subscriptionError.code });
+      throw new Error("Impossible de charger le statut de facturation.");
+    }
 
     const paidPlan = subscription?.plan && isPaidPlan(subscription.plan as PlanId) ? (subscription.plan as PlanId) : null;
     const trialActive = false;
@@ -46,7 +50,8 @@ export const createBillingCheckout = createServerFn({ method: "POST" })
   .validator((data: unknown) => checkoutSchema.parse(data))
   .handler(async ({ data, context }) => {
     const { createBillingCheckoutForUser } = await import("./billing.server");
-    const { data: authData } = await context.supabase.auth.getUser();
+    const { data: authData, error: authError } = await context.supabase.auth.getUser();
+    if (authError || !authData.user || authData.user.id !== context.userId) throw new Error("Session utilisateur invalide.");
     return createBillingCheckoutForUser(context.userId, authData.user?.email, data, context.supabase);
   });
 
@@ -54,6 +59,7 @@ export const createBillingPortal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { createBillingPortalForUser } = await import("./billing.server");
-    const { data: authData } = await context.supabase.auth.getUser();
+    const { data: authData, error: authError } = await context.supabase.auth.getUser();
+    if (authError || !authData.user || authData.user.id !== context.userId) throw new Error("Session utilisateur invalide.");
     return createBillingPortalForUser(context.userId, authData.user?.email, context.supabase);
   });
