@@ -19,7 +19,7 @@ assert.match(provider, /PACE_BYOK_ENCRYPTION_KEY/, "BYOK encryption must use the
 assert.doesNotMatch(chat, /GEMINI_API_KEY/, "chat handler must not bypass provider selection with a hard-coded Gemini key");
 assert.match(chat, /getAiRuntimeConfig/, "chat handler must resolve its provider at runtime");
 assert.match(provider, /source !== "pace" && source !== "byok"/, "provider resolver must reject unsupported sources and preserve the explicit BYOK path");
-assert.match(settings, /Ma propre clé API/, "BYOK UI option missing");
+assert.match(settings, /Cloud — ma clé API/, "BYOK UI option missing");
 assert.match(settings, /Tester la connexion/, "connection test UI missing");
 assert.match(settings, /Supprimer la clé/, "key deletion UI missing");
 assert.match(migration, /ai_provider_secrets/, "secret table migration missing");
