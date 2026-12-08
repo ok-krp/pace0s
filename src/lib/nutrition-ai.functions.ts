@@ -145,7 +145,12 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
   let sourceBytes = 0;
   let aiConsentGranted = false;
   try {
-    aiConsentGranted = await hasCurrentAiProcessingConsent(context.supabase, context.userId);
+    aiConsentGranted = await withPhotoBudget(
+      () => hasCurrentAiProcessingConsent(context.supabase, context.userId),
+      deadlineAt,
+      3_000,
+      "Vérification du consentement",
+    );
   } catch (error) {
     console.error("[nutrition-ai] photo consent lookup failed", error);
     return { error: "Impossible de vérifier le consentement Analyse IA.", result: null };
@@ -167,7 +172,12 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
         "Téléchargement de la photo",
       );
       if (downloadError || !file) throw new Error("Image introuvable ou inaccessible.");
-      const bytes = Buffer.from(await file.arrayBuffer());
+      const bytes = Buffer.from(await withPhotoBudget(
+        () => file.arrayBuffer(),
+        deadlineAt,
+        4_000,
+        "Lecture de la photo",
+      ));
       sourceBytes = bytes.length;
       console.info("[nutrition-ai] photo storage download completed", {
         durationMs: Date.now() - downloadStartedAt,
