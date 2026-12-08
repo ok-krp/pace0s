@@ -1283,7 +1283,7 @@ assert.match(
 );
 assert.match(
   nutritionAiServer,
-  /calculateReferenceBasedNutrition\([\s\S]*context\.supabase\)/,
+  /calculateReferenceBasedNutrition\([\s\S]*context\.supabase,?\s*\)/,
   "AI photo food references must use the authenticated request client",
 );
 
