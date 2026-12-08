@@ -123,23 +123,38 @@ assert.doesNotMatch(
 
 assert.match(
   supabaseClient,
-  /import\.meta\.env\.VITE_SUPABASE_URL\s*\|\|\s*process\.env\.SUPABASE_URL;/,
-  "Web and SSR Supabase clients must use the deployment-specific URL",
+  /const viteUrl = import\.meta\.env\.VITE_SUPABASE_URL\?\.trim\(\);/,
+  "Browser Supabase configuration must read the deployment-specific VITE URL",
 );
 assert.match(
   supabaseClient,
-  /import\.meta\.env\.VITE_SUPABASE_PUBLISHABLE_KEY\s*\|\|\s*process\.env\.SUPABASE_PUBLISHABLE_KEY;/,
-  "Web and SSR Supabase clients must use the deployment-specific publishable key",
+  /const viteKey = import\.meta\.env\.VITE_SUPABASE_PUBLISHABLE_KEY\?\.trim\(\);/,
+  "Browser Supabase configuration must use a publishable key",
 );
 assert.match(
   supabaseClient,
-  /if \(!SUPABASE_URL \|\| !SUPABASE_PUBLISHABLE_KEY\)/,
-  "Supabase client initialization must fail closed when deployment configuration is missing",
+  /const hasViteConfig = Boolean\(viteUrl \|\| viteKey\);/,
+  "The client must detect partial VITE configuration",
+);
+assert.match(
+  supabaseClient,
+  /const config = hasViteConfig[\s\S]*?url: viteUrl, key: viteKey[\s\S]*?: \{ url: serverUrl, key: serverKey/,
+  "The client must select a complete URL/key pair from a single environment source",
+);
+assert.match(
+  supabaseClient,
+  /if \(!config\.url \|\| !config\.key\)/,
+  "Supabase client initialization must fail closed when deployment configuration is incomplete",
+);
+assert.match(
+  supabaseClient,
+  /parsedUrl\.protocol !== "https:" && !isLocalHost/,
+  "The browser/SSR client must require HTTPS outside localhost",
 );
 assert.doesNotMatch(
   supabaseClient,
-  /jayzswkabxfhzmftagku|sb_publishable_2C2_WSyuDwMzT8uRB2uO_A_f-J2zTfQ/,
-  "Supabase client must not silently fall back to the retired project URL or its public key",
+  /SUPABASE_ANON_KEY|jayzswkabxfhzmftagku|sb_publishable_2C2_WSyuDwMzT8uRB2uO_A_f-J2zTfQ/,
+  "Supabase client must not silently fall back to the retired project or legacy key",
 );
 
 const writeItemStart = engine.indexOf("const writeItem =");
@@ -1212,18 +1227,20 @@ assert.doesNotMatch(
 );
 assert.ok(
   nutritionAiServer.includes('const PHOTO_AI_MODEL = "google/gemini-3.5-flash-lite";')
-    && nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite", "google/gemini-3.8-flash"] as const;'),
-  "Photo AI must use the low-latency multimodal model first and retain distinct fallbacks",
+    && nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite"] as const;'),
+  "Photo AI must use two lightweight vision models and avoid the slower large-flash fallback",
 );
 assert.ok(
-  nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite", "google/gemini-3.8-flash"] as const;')
+  nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite"] as const;')
     && nutritionAiServer.includes("const modelCandidates = [PHOTO_AI_MODEL, ...FALLBACK_AI_MODELS];")
+    && nutritionAiServer.includes("const PHOTO_ANALYSIS_BUDGET_MS = 55_000;")
+    && nutritionAiServer.includes("const PHOTO_VISION_ATTEMPT_MS = 18_000;")
+    && nutritionAiServer.includes("timeout: { totalMs: attemptTimeoutMs }")
+    && nutritionAiServer.includes("withPhotoBudget")
     && nutritionAiServer.includes("maxRetries: 0,")
     && nutritionAiServer.includes("maxOutputTokens: 2048,")
-    && nutritionAiServer.includes("timeout: { totalMs: 25_000 }")
-    && nutritionAiServer.includes('thinkingConfig: { thinkingLevel: isLargeFlash ? "low" : "minimal" }')
     && nutritionAiServer.includes("model: getGeminiModel(modelName),"),
-  "Photo AI must use Lite fallbacks first, minimal reasoning, a bounded request time and a capped output",
+  "Photo AI must enforce a global deadline, use one lightweight fallback and cap each model attempt",
 );
 assert.ok(
   nutritionAiServer.includes("photo storage download completed")
@@ -1292,6 +1309,20 @@ assert.equal(sleepPersistDecision({ cloudLoaded: true, hasUserEdited: true }), t
 assert.deepEqual(sleepDefaults, { start: "23:30", end: "07:00", quality: 8 });
 
 
+
+const nutritionPhotoRoute = read("src/routes/nutrition.tsx");
+assert.ok(
+  nutritionPhotoRoute.includes("max-w-3xl") &&
+    nutritionPhotoRoute.includes("overflow-y-auto overscroll-contain") &&
+    nutritionPhotoRoute.includes("border-t border-border/60 bg-card/90") &&
+    nutritionPhotoRoute.includes("grid-rows-[auto_minmax(0,1fr)_auto]"),
+  "Nutrition photo review must have a larger scrollable body and fixed bottom actions",
+);
+assert.ok(
+  nutritionPhotoRoute.includes('void supabase.storage.from("nutrition-ai").remove([cleanupPath])') &&
+    scanRoute.includes('void supabase.storage.from("nutrition-ai").remove([cleanupPath])'),
+  "Both photo entry points must clean up temporary Storage objects without blocking result rendering",
+);
 
 const photoButtonStart = scanRoute.indexOf('onClick={() => fileRef.current?.click()}');
 const photoButtonEnd = scanRoute.indexOf("</motion.button>", photoButtonStart);

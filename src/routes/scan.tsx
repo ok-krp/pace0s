@@ -191,8 +191,8 @@ function ScanPage() {
       if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
 
       const res = await analyzePhoto({ data: { storagePath } });
-      // The server function removes its temporary object in a finally block.
-      storagePath = null;
+      // Keep the path until the browser has received the result so it can also
+      // remove the user-owned temporary upload without delaying the analysis response.
       if (res.error || !res.result) throw new Error(res.error ?? "Analyse échouée");
 
       const result = res.result as AnalysisResult;
@@ -203,7 +203,15 @@ function ScanPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erreur IA");
     } finally {
-      if (storagePath) await supabase.storage.from("nutrition-ai").remove([storagePath]).catch(() => undefined);
+      if (storagePath) {
+        const cleanupPath = storagePath;
+        storagePath = null;
+        void supabase.storage.from("nutrition-ai").remove([cleanupPath]).then(({ error }) => {
+          if (error) console.warn("[nutrition-ai] browser photo cleanup failed", error.message);
+        }).catch((cleanupError) => {
+          console.warn("[nutrition-ai] browser photo cleanup failed", cleanupError instanceof Error ? cleanupError.message : "unknown");
+        });
+      }
       if (previewUrl && !keepPreview) URL.revokeObjectURL(previewUrl);
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";

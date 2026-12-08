@@ -88,8 +88,8 @@ function NutritionPage() {
       if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
 
       const res = await analyzePhoto({ data: { storagePath } });
-      // The server function removes its temporary object in a finally block.
-      storagePath = null;
+      // Keep the path until the browser has received the result so it can also
+      // remove the user-owned temporary upload without delaying the analysis response.
       if (res.error || !res.result) throw new Error(res.error ?? "Analyse échouée");
 
       const result = res.result as FoodAnalysis;
@@ -98,7 +98,15 @@ function NutritionPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erreur d’analyse photo");
     } finally {
-      if (storagePath) await supabase.storage.from("nutrition-ai").remove([storagePath]).catch(() => undefined);
+      if (storagePath) {
+        const cleanupPath = storagePath;
+        storagePath = null;
+        void supabase.storage.from("nutrition-ai").remove([cleanupPath]).then(({ error }) => {
+          if (error) console.warn("[nutrition-ai] browser photo cleanup failed", error.message);
+        }).catch((cleanupError) => {
+          console.warn("[nutrition-ai] browser photo cleanup failed", cleanupError instanceof Error ? cleanupError.message : "unknown");
+        });
+      }
       if (previewUrl && !keepPreview) URL.revokeObjectURL(previewUrl);
       setBusy(false);
     }
@@ -111,7 +119,53 @@ function NutritionPage() {
     {currentTab === "nutrition" ? <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch"><section className="min-w-0 flex flex-col"><div className="mb-3 flex items-center justify-between px-1"><div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Nutrition</div><span className="text-[10px] text-muted-foreground">Repas du jour</span></div><div className="flex-1"><NutritionLogView /></div></section><section className="min-w-0 flex flex-col"><div className="mb-3 flex items-center justify-between px-1"><div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Eau</div><span className="text-[10px] text-muted-foreground">Hydratation du jour</span></div><div className="flex-1"><WaterView /></div></section></div> : <RecipesView />}
     {currentTab === "nutrition" && <div className="fixed z-40 right-4 flex flex-col gap-3 bottom-[max(6rem,calc(env(safe-area-inset-bottom)+5.5rem))] md:bottom-6"><NutritionDailyAiChat /><button onClick={() => photoInputRef.current?.click()} aria-label="Analyser un repas par photo" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-fuchsia-500/70 to-purple-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition">{busy ? <Loader2 className="size-6 animate-spin" /> : <Camera className="size-6" />}</button><button onClick={() => setScanOpen(true)} aria-label="Scanner un code-barres" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-emerald-500/70 to-teal-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition"><ScanBarcode className="size-6" /></button><input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handlePhoto} className="hidden" /></div>}
     {scanOpen && <div className="fixed inset-0 z-50 bg-black/80 grid place-items-center p-4"><div className="w-full max-w-md rounded-2xl bg-card overflow-hidden"><BarcodeScanner onDetected={handleBarcode} onClose={() => setScanOpen(false)} /></div></div>}
-    <Dialog open={!!pending} onOpenChange={(v) => !v && setPending(null)}>{pending && <DialogContent className="max-w-sm"><DialogHeader><DialogTitle className="flex items-center gap-2">{pending.kind === "barcode" ? <ScanBarcode className="size-4" /> : <Camera className="size-4" />}{pending.kind === "barcode" ? pending.product.name : pending.result.dish_name}</DialogTitle></DialogHeader><div className="space-y-3">{pending.kind === "photo" && <img src={pending.photo} alt="Photo du repas à analyser" className="w-full aspect-video object-cover rounded-xl" />}{pending.kind === "barcode" && pending.product.image_url && <img src={pending.product.image_url} alt={pending.product.name} className="size-24 rounded-xl object-cover mx-auto" />}{pending.kind === "barcode" ? <><div className="text-xs text-muted-foreground text-center">{`Ref 100g : ${pending.product.kcal} kcal · P ${pending.product.protein_g} · G ${pending.product.carbs_g} · L ${pending.product.fat_g}`}</div><div><label className="text-[11px] text-muted-foreground">Quantité (g)</label><Input type="number" inputMode="numeric" min={1} value={pending.grams} onChange={(e) => setPending({ ...pending, grams: Math.max(0, +e.target.value || 0) })} /></div></> : <FoodAnalysisEditor items={pending.items} onChange={(items) => setPending({ ...pending, items, grams: sumItems(items).grams })} confidence={pending.result.confidence} confidenceNote={pending.result.confidence_note || pending.result.notes} />}<div><label className="text-[11px] text-muted-foreground">Repas</label><Select value={pending.meal} onValueChange={(v) => setPending({ ...pending, meal: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{MEALS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div><div className="flex justify-end gap-2 pt-2"><Button variant="ghost" onClick={() => setPending(null)}><X className="size-4 mr-1" />Annuler</Button><Button onClick={confirmAdd} disabled={savingPending || (pending.kind === "barcode" ? !pending.grams : pending.items.length === 0)}><Plus className="size-4 mr-1" />{savingPending ? "Enregistrement…" : "Ajouter"}</Button></div></div></DialogContent>}</Dialog>
+    <Dialog open={!!pending} onOpenChange={(v) => !v && setPending(null)}>
+      {pending && (
+        <DialogContent className="grid h-[92dvh] max-h-[56rem] min-h-0 w-[min(96vw,48rem)] max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0">
+          <DialogHeader className="min-w-0 border-b border-border/60 px-5 py-4 pr-12">
+            <DialogTitle className="flex items-center gap-2">
+              {pending.kind === "barcode" ? <ScanBarcode className="size-4" /> : <Camera className="size-4" />}
+              {pending.kind === "barcode" ? pending.product.name : pending.result.dish_name}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+            <div className="space-y-3">
+              {pending.kind === "photo" && <img src={pending.photo} alt="Photo du repas à analyser" className="w-full aspect-video object-cover rounded-xl" />}
+              {pending.kind === "barcode" && pending.product.image_url && <img src={pending.product.image_url} alt={pending.product.name} className="size-24 rounded-xl object-cover mx-auto" />}
+              {pending.kind === "barcode" ? (
+                <>
+                  <div className="text-xs text-muted-foreground text-center">{`Ref 100g : ${pending.product.kcal} kcal · P ${pending.product.protein_g} · G ${pending.product.carbs_g} · L ${pending.product.fat_g}`}</div>
+                  <div>
+                    <label className="text-[11px] text-muted-foreground">Quantité (g)</label>
+                    <Input type="number" inputMode="numeric" min={1} value={pending.grams} onChange={(e) => setPending({ ...pending, grams: Math.max(0, +e.target.value || 0) })} />
+                  </div>
+                </>
+              ) : (
+                <FoodAnalysisEditor
+                  items={pending.items}
+                  onChange={(items) => setPending({ ...pending, items, grams: sumItems(items).grams })}
+                  confidence={pending.result.confidence}
+                  confidenceNote={pending.result.confidence_note || pending.result.notes}
+                />
+              )}
+              <div>
+                <label className="text-[11px] text-muted-foreground">Repas</label>
+                <Select value={pending.meal} onValueChange={(v) => setPending({ ...pending, meal: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{MEALS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+          <div className="flex shrink-0 justify-end gap-2 border-t border-border/60 bg-card/90 px-4 py-3 sm:px-5">
+            <Button variant="ghost" onClick={() => setPending(null)}><X className="size-4 mr-1" />Annuler</Button>
+            <Button onClick={confirmAdd} disabled={savingPending || (pending.kind === "barcode" ? !pending.grams : pending.items.length === 0)}>
+              <Plus className="size-4 mr-1" />{savingPending ? "Enregistrement…" : "Ajouter"}
+            </Button>
+          </div>
+        </DialogContent>
+      )}
+    </Dialog>
   </div>;
 }
 
