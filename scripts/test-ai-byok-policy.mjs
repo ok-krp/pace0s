@@ -18,6 +18,10 @@ assert.match(provider, /decryptApiKey\(secret\.encrypted_api_key\)/, "BYOK secre
 assert.match(provider, /PACE_BYOK_ENCRYPTION_KEY/, "BYOK encryption must use the dedicated environment secret");
 assert.doesNotMatch(chat, /GEMINI_API_KEY/, "chat handler must not bypass provider selection with a hard-coded Gemini key");
 assert.match(chat, /getAiRuntimeConfig/, "chat handler must resolve its provider at runtime");
+assert.match(chat, /toUIMessageStreamResponse\(\{\s*originalMessages:\s*windowed/, "UI stream must receive original messages so approved tools from the previous turn can be resolved");
+assert.match(chat, /async function persistAssistantMessages/, "assistant message persistence must handle tool approval continuations");
+assert.match(chat, /originalById\.get\(message\.id\)/, "assistant persistence must detect updated historical tool messages");
+assert.match(chat, /from\("ai_messages"\)\.update\(values\)/, "updated historical tool messages must be persisted instead of remaining approval-pending");
 assert.match(provider, /source !== "pace" && source !== "byok"/, "provider resolver must reject unsupported sources and preserve the explicit BYOK path");
 assert.match(settings, /Cloud — ma clé API/, "BYOK UI option missing");
 assert.match(settings, /Tester la connexion/, "connection test UI missing");
