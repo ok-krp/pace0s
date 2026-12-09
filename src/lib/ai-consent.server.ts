@@ -40,3 +40,25 @@ export async function hasCurrentAiProcessingConsent(client: ConsentClient, userI
   if (typeof opts?.ai_processing === "boolean") return opts.ai_processing;
   return opts?.ai === true;
 }
+
+
+/**
+ * Nutrition cloud RPCs must respect the current sync_cloud decision. This
+ * option is stored in the versioned legal-consent snapshot (unlike the
+ * granular AI-processing and health consent records).
+ */
+export async function hasCurrentCloudSyncConsent(client: ConsentClient, userId: string): Promise<boolean> {
+  const { data: legal, error } = await client
+    .from("legal_consent")
+    .select("opts")
+    .eq("user_id", userId)
+    .eq("eula_version", LEGAL_VERSIONS.eula)
+    .eq("privacy_version", LEGAL_VERSIONS.privacy)
+    .order("consented_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw new Error("Impossible de vérifier le consentement de synchronisation cloud.");
+  const opts = (legal?.opts as Partial<LegalConsentOptions> | null) ?? null;
+  return opts?.sync_cloud === true;
+}
