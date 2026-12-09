@@ -72,6 +72,16 @@ assert.match(syncRpcTrimMigration, /NOTIFY pgrst, 'reload schema'/,
   "The migration must refresh the PostgREST schema cache after replacing the RPC");
 
 const engine = read("src/hooks/use-cloud-sync-engine.tsx");
+const syncNowStart = engine.indexOf("const syncNow = async () =>");
+const syncNowEnd = engine.indexOf("// Private low-payload Broadcast", syncNowStart);
+assert.ok(syncNowStart >= 0 && syncNowEnd > syncNowStart, "Web syncNow coalescing loop must remain identifiable");
+const syncNowBlock = engine.slice(syncNowStart, syncNowEnd);
+assert.match(
+  syncNowBlock,
+  /finally[\s\S]*syncInFlight = null;[\s\S]*if \(syncRequested && !cancelled && allowed\(\) && navigator\.onLine\)[\s\S]*void syncNow\(\)\.catch/,
+  "A Realtime request arriving during sync cleanup must trigger a final drain instead of being lost",
+);
+
 const legalConsentSource = read("src/lib/legal.ts");
 const storage = read("src/lib/storage.ts");
 const domainStore = read("src/lib/domain-store.ts");
