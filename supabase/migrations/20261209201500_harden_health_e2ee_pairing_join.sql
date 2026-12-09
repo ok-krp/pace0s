@@ -177,5 +177,5 @@ begin
 end;
 $$;
 
-revoke all on function public.join_pairing_session(uuid,text,uuid,jsonb) from public;
+revoke all on function public.join_pairing_session(uuid,text,uuid,jsonb) from anon, public;
 grant execute on function public.join_pairing_session(uuid,text,uuid,jsonb) to authenticated;
