@@ -9,6 +9,10 @@ const defaultAclMigration = fs.readFileSync(
   "supabase/migrations/20261209203500_revoke_anon_default_privileges.sql",
   "utf8",
 );
+const publicFunctionAclMigration = fs.readFileSync(
+  "supabase/migrations/20261209204000_revoke_public_function_execute.sql",
+  "utf8",
+);
 
 assert.match(migration, /has_current_health_e2ee_consent\(\)[\s\S]*from public, anon/i);
 assert.match(migration, /has_current_health_e2ee_consent\(\)[\s\S]*to authenticated, service_role/i);
@@ -21,6 +25,8 @@ assert.ok(defaultAclMigration.includes("alter default privileges in schema publi
 assert.ok(defaultAclMigration.includes("revoke all on tables from anon"));
 assert.ok(defaultAclMigration.includes("revoke all on sequences from anon"));
 assert.ok(defaultAclMigration.includes("revoke execute on functions from anon"));
+assert.ok(publicFunctionAclMigration.includes("revoke execute on all functions in schema public from public, anon"));
+assert.ok(publicFunctionAclMigration.includes("revoke execute on functions from public, anon"));
 assert.doesNotMatch(migration, /drop\s+function|drop\s+table|delete\s+from/i);
 
 console.log("anonymous legacy RPC contract: PASS");
