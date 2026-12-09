@@ -14,6 +14,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
+import { isLegalCategoryAllowed } from "@/lib/legal";
 import { generateSportProgression } from "@/lib/sport-progression.functions";
 
 export const Route = createFileRoute("/sport")({
@@ -108,7 +109,7 @@ function SportPage() {
 
     const connect = async () => {
       const { data: userData, error } = await supabase.auth.getUser();
-      if (cancelled || error || !userData.user) return;
+      if (cancelled || error || !userData.user || !isLegalCategoryAllowed("sync_cloud")) return;
 
       channel = createPrivateRealtimeChannel(`pace-user-state:${userData.user.id}`);
       channel
