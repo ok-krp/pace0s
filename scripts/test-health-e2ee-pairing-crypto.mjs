@@ -2,16 +2,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const cryptoFix = fs.readFileSync(
-  "supabase/migrations/20261209195500_fix_health_e2ee_pairing_crypto_search_path.sql",
+  "supabase/migrations/20261209200208_fix_health_e2ee_pairing_crypto_search_path.sql",
   "utf8",
 );
 const joinHardening = fs.readFileSync(
-  "supabase/migrations/20261209201500_harden_health_e2ee_pairing_join.sql",
+  "supabase/migrations/20261209200405_harden_health_e2ee_pairing_join.sql",
   "utf8",
 );
-const aclFix = fs.readFileSync("supabase/migrations/20261209203000_revoke_anon_health_pairing_join.sql", "utf8");
-const rotationHardening = fs.readFileSync("supabase/migrations/20261209204500_pin_health_key_rotation_search_path.sql", "utf8");
-const schemaReload = fs.readFileSync("supabase/migrations/20261209205000_reload_postgrest_pairing_schema.sql", "utf8");
+const aclFix = fs.readFileSync("supabase/migrations/20261209200435_revoke_anon_health_pairing_join.sql", "utf8");
+const rotationHardening = fs.readFileSync("supabase/migrations/20261209200530_pin_health_key_rotation_search_path.sql", "utf8");
+const schemaReload = fs.readFileSync("supabase/migrations/20261209200605_reload_postgrest_pairing_schema.sql", "utf8");
 const healthFunctions = fs.readFileSync("src/lib/health.functions.ts", "utf8");
 const supabaseTypes = fs.readFileSync("src/integrations/supabase/types.ts", "utf8");
 const flutterPairing = fs.readFileSync("pace_flutter/lib/core/security/health_e2ee_pairing.dart", "utf8");
