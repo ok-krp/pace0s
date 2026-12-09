@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const migration = fs.readFileSync(
-  "supabase/migrations/20261209202000_add_missing_foreign_key_indexes.sql",
+  "supabase/migrations/20261209202131_add_missing_foreign_key_indexes.sql",
   "utf8",
 );
 
