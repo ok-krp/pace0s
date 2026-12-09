@@ -761,6 +761,13 @@ assert.ok(
 );
 assert.ok(nutritionAi.includes("hasCurrentAiProcessingConsent(client, userId)"), "Coach and Nutrition AI must share the same server-side consent decision");
 assert.ok(
+  nutritionAi.includes("return result.toUIMessageStreamResponse({ originalMessages: windowed,")
+    && nutritionAi.includes("async function persistAssistantMessages(")
+    && nutritionAi.includes(".update(values)")
+    && nutritionAi.includes("await persistAssistantMessages(client, userId, conversationId, finishedMessages, windowed)"),
+  "Approved Coach AI tool calls must retain their original UI invocation and persist updated assistant messages",
+);
+assert.ok(
   aiConsent.includes('if (granular) return granular.granted === true;'),
   "An explicit current granular AI denial must never fall back to an older legacy grant",
 );
