@@ -17,6 +17,7 @@ create or replace function public.insert_coach_ai_food_idempotent(
   p_grams numeric
 ) returns table(id uuid, log_date date, inserted boolean)
 language plpgsql
+security definer
 set search_path = ''
 as $function$
 declare
@@ -124,3 +125,12 @@ begin
   return query select v_id, v_log_date, true;
 end;
 $function$;
+
+revoke all on function public.insert_coach_ai_food_idempotent(
+  uuid, uuid, text, text, text, numeric, numeric, numeric, numeric,
+  numeric, numeric, numeric, numeric
+) from public, anon;
+grant execute on function public.insert_coach_ai_food_idempotent(
+  uuid, uuid, text, text, text, numeric, numeric, numeric, numeric,
+  numeric, numeric, numeric, numeric
+) to authenticated, service_role;
