@@ -263,6 +263,33 @@ const nutritionAiChat = read("src/components/NutritionDailyAiChat.tsx");
 const nutritionLog = read("src/lib/nutrition-log.ts");
 const nutritionRoute = read("src/routes/nutrition.tsx");
 const scanRoute = read("src/routes/scan.tsx");
+const sportRoute = read("src/routes/sport.tsx");
+const flutterSportPageSource = read("pace_flutter/lib/features/sport/sport_page.dart");
+const sportIdsSource = read("pace_flutter/lib/features/sport/sport_ids.dart");
+assert.ok(
+  sportRoute.includes('createPrivateRealtimeChannel(`pace-user-state:${userData.user.id}`)')
+    && sportRoute.includes('key !== "pace.sport.sessions"')
+    && sportRoute.includes("void loadCloudSportHistory()"),
+  "Sport history must reload from the normalized workout tables after an account-scoped session sync Broadcast",
+);
+assert.match(
+  sportRoute,
+  /window\.addEventListener\("focus", refreshSportHistory\)[\s\S]*document\.addEventListener\("visibilitychange", refreshSportHistory)/,
+  "Sport history must reconcile when a device returns to the app or restores visibility",
+);
+assert.match(
+  flutterSportPageSource,
+  /addChangeListener\(_onLocalStoreChange\)[\s\S]*removeChangeListener\(_onLocalStoreChange\)[\s\S]*pace\.sport\.sessions/,
+  "The native Sport screen must rebuild when the account-scoped sync service applies a remote workout snapshot",
+);
+assert.ok(
+  flutterSportPageSource.includes("_migrateLegacySportIds()")
+    && flutterSportPageSource.includes("newSportUuid()")
+    && sportIdsSource.includes("Random.secure()")
+    && sportIdsSource.includes("normalizeSportUuid"),
+  "Native Sport IDs must be valid UUIDs, with legacy timestamp IDs remapped before cloud sync",
+);
+
 assert.match(nutritionLog, /function activeNutritionAccountId\(\)[\s\S]*pace\.__account_scope[\s\S]*scope !== "__guest__"/, "Nutrition local bridge must identify the account whose local snapshot is active");
 assert.match(nutritionLog, /refreshNutritionFromFoodLog\([\s\S]*expectedUserId = options\.expectedUserId \?\? activeNutritionAccountId\(\)[\s\S]*activeNutritionAccountId\(\) !== expectedUserId[\s\S]*user\.id !== expectedUserId/, "An in-flight Nutrition refresh must remain bound to the user who started it");
 assert.match(nutritionLog, /persistNutritionItem\([\s\S]*expectedUserId = activeNutritionAccountId\(\)[\s\S]*user\.id !== expectedUserId/, "Manual Nutrition inserts must remain bound to the account active when the action started");
