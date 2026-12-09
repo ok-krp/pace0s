@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 const provider = fs.readFileSync("src/lib/ai-provider.server.ts", "utf8");
 const chat = fs.readFileSync("src/lib/ai-chat.server.ts", "utf8");
+const chatUi = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx", "utf8");
 const settings = fs.readFileSync("src/components/AiSettings.tsx", "utf8");
 const migration = fs.readFileSync("supabase/migrations/20260821103000_ai_byok.sql", "utf8");
 
@@ -22,6 +23,9 @@ assert.match(chat, /toUIMessageStreamResponse\(\{\s*originalMessages:\s*windowed
 assert.match(chat, /async function persistAssistantMessages/, "assistant message persistence must handle tool approval continuations");
 assert.match(chat, /originalById\.get\(message\.id\)/, "assistant persistence must detect updated historical tool messages");
 assert.match(chat, /from\("ai_messages"\)\.update\(values\)/, "updated historical tool messages must be persisted instead of remaining approval-pending");
+assert.match(chatUi, /state === "output-error"/, "tool execution errors must be shown as failures rather than perpetual loading");
+assert.match(chatUi, /state === "output-denied"/, "denied tool calls must be shown as denied rather than perpetual loading");
+assert.match(chatUi, /output\?\.ok === false/, "tools returning ok:false must not be rendered as successful");
 assert.match(provider, /source !== "pace" && source !== "byok"/, "provider resolver must reject unsupported sources and preserve the explicit BYOK path");
 assert.match(settings, /Cloud — ma clé API/, "BYOK UI option missing");
 assert.match(settings, /Tester la connexion/, "connection test UI missing");
