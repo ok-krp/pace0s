@@ -82,13 +82,24 @@ class _SportPageState extends State<SportPage> {
       }
     }
 
+    String? normalizeProgramReference(Object? value) {
+      final current = value?.toString() ?? '';
+      if (current.isEmpty) return null;
+      if (isSportUuid(current)) return current;
+      // Do not turn a dangling legacy program reference into a new UUID:
+      // the relational workout table has a foreign key to sport_programs.
+      return programIds[current];
+    }
+
     List<Map<String, dynamic>> normalizeSessions(List<dynamic> raw) =>
         raw.whereType<Map>().map((rawSession) {
           final session = Map<String, dynamic>.from(rawSession);
           session['id'] = normalizeSportUuid(session['id'], sessionIds);
-          final programId = session['programId'];
-          if (programId != null && programId.toString().isNotEmpty) {
-            session['programId'] = normalizeSportUuid(programId, programIds);
+          final normalizedProgramId = normalizeProgramReference(session['programId']);
+          if (normalizedProgramId == null) {
+            session.remove('programId');
+          } else {
+            session['programId'] = normalizedProgramId;
           }
           final rawExercises = session['exercises'];
           if (rawExercises is List) {
@@ -112,9 +123,11 @@ class _SportPageState extends State<SportPage> {
     if (rawActive is Map) {
       final next = Map<String, dynamic>.from(rawActive);
       next['id'] = normalizeSportUuid(next['id'], sessionIds);
-      final programId = next['programId'];
-      if (programId != null && programId.toString().isNotEmpty) {
-        next['programId'] = normalizeSportUuid(programId, programIds);
+      final normalizedProgramId = normalizeProgramReference(next['programId']);
+      if (normalizedProgramId == null) {
+        next.remove('programId');
+      } else {
+        next['programId'] = normalizedProgramId;
       }
       final rawExercises = next['exercises'];
       if (rawExercises is List) {
