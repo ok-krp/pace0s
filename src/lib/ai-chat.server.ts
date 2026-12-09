@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { consumeStream, convertToModelMessages, stepCountIs, streamText, tool, type ToolSet, type UIMessage, type ToolExecutionOptions } from "ai";
 import { z } from "zod";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { hasCurrentAiProcessingConsent } from "./ai-consent.server";
+import { hasCurrentAiProcessingConsent, hasCurrentCloudSyncConsent } from "./ai-consent.server";
 import { getPreferencesServer } from "./ai-history.server";
 import type { AgentType, AiPermissions } from "./ai-history.types";
 import { getAiRuntimeConfig, type AiGateway, PROVIDER_LABELS } from "./ai-provider.server";
@@ -197,6 +197,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         if (!explicitRemoval) return { ok: false, message: "Modification refusée : demande explicite de suppression ou de retrait absente. Aucun repas existant n’a été modifié." };
       }
       if (!permissions.nutrition) return { ok: false, message: "Permission Nutrition désactivée." };
+      if (!(await hasCurrentCloudSyncConsent(client, userId))) return { ok: false, message: "Consentement de synchronisation cloud désactivé. Activez-le dans Paramètres pour enregistrer ou modifier les repas dans le cloud." };
       if (operation === "move" || operation === "replace" || operation === "remove_ingredients" || operation === "delete") {
         if (!input.target_id) return { ok: false, message: "Entrée Nutrition cible introuvable : l'action est refusée pour éviter une mauvaise modification." };
         const { data: row, error: lookupError } = await client.from("food_log").select("id,log_date,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,meta").eq("id", input.target_id).eq("user_id", userId).maybeSingle();
