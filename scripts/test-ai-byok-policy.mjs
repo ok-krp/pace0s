@@ -6,6 +6,8 @@ const chat = fs.readFileSync("src/lib/ai-chat.server.ts", "utf8");
 const chatUi = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx", "utf8");
 const settings = fs.readFileSync("src/components/AiSettings.tsx", "utf8");
 const migration = fs.readFileSync("supabase/migrations/20260821103000_ai_byok.sql", "utf8");
+const aiConsent = fs.readFileSync("src/lib/ai-consent.server.ts", "utf8");
+const cloudSyncConsentMigration = fs.readFileSync("supabase/migrations/20261209202500_require_cloud_sync_consent_for_ai_food.sql", "utf8");
 
 for (const name of ["openai", "anthropic", "gemini", "openrouter", "custom"]) {
   assert.match(provider, new RegExp(String.raw`\b${name}\b`), `${name} provider missing`);
@@ -35,5 +37,9 @@ assert.match(migration, /ROW LEVEL SECURITY/, "secret table RLS missing");
 assert.match(migration, /REVOKE ALL ON TABLE public\.ai_provider_secrets FROM anon, authenticated/, "browser roles must not access BYOK secrets");
 assert.match(migration, /GRANT ALL ON TABLE public\.ai_provider_secrets TO service_role/, "service role access missing");
 assert.match(migration, /encrypted_api_key/, "secret encryption storage missing");
+assert.match(aiConsent, /hasCurrentCloudSyncConsent/, "server must resolve current cloud-sync consent");
+assert.match(chat, /hasCurrentCloudSyncConsent\(client, userId\)/, "Nutrition AI actions must check cloud-sync consent before reading or writing food_log");
+assert.match(cloudSyncConsentMigration, /opts @> '\{"sync_cloud": true\}'::jsonb/, "AI food RPC must enforce current sync_cloud consent at the database boundary");
+assert.match(cloudSyncConsentMigration, /cloud sync consent required/, "AI food RPC must reject cloud writes without consent");
 
 console.log("BYOK policy checks passed");
