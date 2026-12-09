@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const migration = fs.readFileSync(
-  "supabase/migrations/20261209201200_harden_workspace_rls_and_user_policy_performance.sql",
+  "supabase/migrations/20261209201403_harden_workspace_rls_and_user_policy_performance.sql",
   "utf8",
 );
 
