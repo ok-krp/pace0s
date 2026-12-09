@@ -37,7 +37,7 @@ const encryptedInsertSchema = z.object({
     dedupe_hash: z.string().regex(/^[0-9a-f]{64}$/),
   })).min(1).max(5000),
 });
-const devicePublicKeySchema = z.object({ kty: z.literal("EC"), crv: z.literal("P-256"), x: z.string().min(1), y: z.string().min(1) });
+const devicePublicKeySchema = z.object({ kty: z.literal("EC"), crv: z.literal("P-256"), x: z.string().regex(/^[A-Za-z0-9_-]{43}$/), y: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const registerDeviceSchema = z.object({ device_name: z.string().trim().min(1).max(128), public_key: devicePublicKeySchema });
 const envelopeSchema = z.discriminatedUnion("algorithm", [
   z.object({
@@ -214,7 +214,7 @@ export const rotateHealthE2eeKey = createServerFn({ method: "POST" })
 const pairingSessionSchema = z.object({
   initiator_device_id: z.string().uuid(),
   secret_hash: z.string().regex(/^[0-9a-f]{64}$/),
-  challenge: z.string().min(1).max(256),
+  challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   ephemeral_public_key: devicePublicKeySchema,
   expires_in_seconds: z.number().int().min(60).max(600).default(300),
 });
