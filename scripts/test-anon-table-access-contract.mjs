@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const migration = fs.readFileSync(
-  "supabase/migrations/20261209203000_revoke_default_anon_table_grants.sql",
+  "supabase/migrations/20261209202506_revoke_default_anon_table_grants.sql",
   "utf8",
 );
 
