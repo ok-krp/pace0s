@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/storage/local_store.dart';
 import '../../ui/pace_theme.dart';
+import 'sport_ids.dart';
 
 class SportPage extends StatefulWidget {
   const SportPage({super.key, required this.localStore});
@@ -12,6 +16,131 @@ class SportPage extends StatefulWidget {
 }
 
 class _SportPageState extends State<SportPage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.localStore.addChangeListener(_onLocalStoreChange);
+    unawaited(_migrateLegacySportIds());
+  }
+
+  @override
+  void dispose() {
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
+    super.dispose();
+  }
+
+  void _onLocalStoreChange(String key) {
+    if (!mounted) return;
+    if (key == '*' ||
+        key == 'pace.sport.exercises' ||
+        key == 'pace.sport.programs' ||
+        key == 'pace.sport.sessions' ||
+        key == 'pace.sport.active') {
+      setState(() {});
+    }
+  }
+
+  Future<void> _migrateLegacySportIds() async {
+    final exerciseIds = <String, String>{};
+    final programIds = <String, String>{};
+    final sessionIds = <String, String>{};
+
+    final rawExercises = widget.localStore.read('pace.sport.exercises');
+    final rawPrograms = widget.localStore.read('pace.sport.programs');
+    final rawSessions = widget.localStore.read('pace.sport.sessions');
+    final rawActive = widget.localStore.read('pace.sport.active');
+    final rawOverload = widget.localStore.read('pace.sport.overload');
+
+    if (rawExercises is List) {
+      final next = rawExercises.whereType<Map>().map((raw) {
+        final item = Map<String, dynamic>.from(raw);
+        item['id'] = normalizeSportUuid(item['id'], exerciseIds);
+        return item;
+      }).toList();
+      if (jsonEncode(next) != jsonEncode(rawExercises)) {
+        await widget.localStore.write('pace.sport.exercises', next);
+      }
+    }
+
+    if (rawPrograms is List) {
+      final next = rawPrograms.whereType<Map>().map((raw) {
+        final item = Map<String, dynamic>.from(raw);
+        item['id'] = normalizeSportUuid(item['id'], programIds);
+        final rawItems = item['items'];
+        if (rawItems is List) {
+          item['items'] = rawItems.whereType<Map>().map((rawItem) {
+            final programItem = Map<String, dynamic>.from(rawItem);
+            programItem['exerciseId'] =
+                normalizeSportUuid(programItem['exerciseId'], exerciseIds);
+            return programItem;
+          }).toList();
+        }
+        return item;
+      }).toList();
+      if (jsonEncode(next) != jsonEncode(rawPrograms)) {
+        await widget.localStore.write('pace.sport.programs', next);
+      }
+    }
+
+    List<Map<String, dynamic>> normalizeSessions(List<dynamic> raw) =>
+        raw.whereType<Map>().map((rawSession) {
+          final session = Map<String, dynamic>.from(rawSession);
+          session['id'] = normalizeSportUuid(session['id'], sessionIds);
+          final programId = session['programId'];
+          if (programId != null && programId.toString().isNotEmpty) {
+            session['programId'] = normalizeSportUuid(programId, programIds);
+          }
+          final rawExercises = session['exercises'];
+          if (rawExercises is List) {
+            session['exercises'] = rawExercises.whereType<Map>().map((rawExercise) {
+              final exercise = Map<String, dynamic>.from(rawExercise);
+              exercise['exerciseId'] =
+                  normalizeSportUuid(exercise['exerciseId'], exerciseIds);
+              return exercise;
+            }).toList();
+          }
+          return session;
+        }).toList();
+
+    if (rawSessions is List) {
+      final next = normalizeSessions(rawSessions);
+      if (jsonEncode(next) != jsonEncode(rawSessions)) {
+        await widget.localStore.write('pace.sport.sessions', next);
+      }
+    }
+
+    if (rawActive is Map) {
+      final next = Map<String, dynamic>.from(rawActive);
+      next['id'] = normalizeSportUuid(next['id'], sessionIds);
+      final programId = next['programId'];
+      if (programId != null && programId.toString().isNotEmpty) {
+        next['programId'] = normalizeSportUuid(programId, programIds);
+      }
+      final rawExercises = next['exercises'];
+      if (rawExercises is List) {
+        next['exercises'] = rawExercises.whereType<Map>().map((rawExercise) {
+          final exercise = Map<String, dynamic>.from(rawExercise);
+          exercise['exerciseId'] =
+              normalizeSportUuid(exercise['exerciseId'], exerciseIds);
+          return exercise;
+        }).toList();
+      }
+      if (jsonEncode(next) != jsonEncode(rawActive)) {
+        await widget.localStore.write('pace.sport.active', next);
+      }
+    }
+
+    if (rawOverload is Map && exerciseIds.isNotEmpty) {
+      final next = <String, dynamic>{};
+      for (final entry in rawOverload.entries) {
+        next[normalizeSportUuid(entry.key, exerciseIds)] = entry.value;
+      }
+      if (jsonEncode(next) != jsonEncode(rawOverload)) {
+        await widget.localStore.write('pace.sport.overload', next);
+      }
+    }
+  }
+
   String _today() {
     final d = DateTime.now();
     return '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -37,7 +166,7 @@ class _SportPageState extends State<SportPage> {
 
   Future<void> _startFree() async {
     final session = {
-      'id': DateTime.now().microsecondsSinceEpoch.toString(),
+      'id': newSportUuid(),
       'date': _today(),
       'name': 'Séance libre',
       'startedAt': DateTime.now().millisecondsSinceEpoch,
@@ -72,7 +201,7 @@ class _SportPageState extends State<SportPage> {
     muscle.dispose();
     if (result == null || result['name']!.isEmpty) return;
     final exercises = _exercises();
-    exercises.add({'id': DateTime.now().microsecondsSinceEpoch.toString(), 'name': result['name'], 'muscle': result['muscle'] ?? ''});
+    exercises.add({'id': newSportUuid(), 'name': result['name'], 'muscle': result['muscle'] ?? ''});
     await widget.localStore.write('pace.sport.exercises', exercises);
     if (mounted) setState(() {});
   }
@@ -102,7 +231,48 @@ class _SportPageState extends State<SportPage> {
       Text('Historique', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
       if (sessions.isEmpty) const PaceGlassCard(child: ListTile(title: Text('Aucune séance terminée'))),
-      for (final session in sessions.take(10)) Padding(padding: const EdgeInsets.only(bottom: 8), child: PaceGlassCard(child: ListTile(title: Text(session['name']?.toString() ?? 'Séance'), subtitle: Text('${session['date'] ?? ''} · ${session['durationMin'] ?? 0} min')))),
+      for (final session in sessions.take(10))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: PaceGlassCard(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(session['name']?.toString() ?? 'Séance',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 3),
+                  Text('${session['date'] ?? ''} · ${session['durationMin'] ?? 0} min',
+                      style: Theme.of(context).textTheme.bodySmall),
+                  if (session['exercises'] is List)
+                    ...((session['exercises'] as List).whereType<Map>().map((rawExercise) {
+                      final exercise = Map<String, dynamic>.from(rawExercise);
+                      final exerciseId = exercise['exerciseId']?.toString();
+                      final matches = exercises.where((item) => item['id']?.toString() == exerciseId);
+                      final exerciseName = matches.isEmpty
+                          ? 'Exercice'
+                          : matches.first['name']?.toString() ?? 'Exercice';
+                      final rawSets = exercise['sets'];
+                      final sets = rawSets is List
+                          ? rawSets.whereType<Map>().map((rawSet) => Map<String, dynamic>.from(rawSet)).toList()
+                          : <Map<String, dynamic>>[];
+                      final completed = sets.where((set) => set['done'] == true).length;
+                      final setSummary = sets.map((set) =>
+                          '${set['weight'] ?? 0} kg × ${set['reps'] ?? 0}').join(' · ');
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          '$exerciseName — $completed/${sets.length} séries${setSummary.isEmpty ? '' : ' · $setSummary'}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      );
+                    }))
+                ],
+              ),
+            ),
+          ),
+        ),
     ]);
   }
 }
