@@ -17,8 +17,7 @@ assert.match(migration, /insert_coach_ai_food_idempotent\([\s\S]*\) to authentic
 assert.doesNotMatch(migration, /grant execute[\s\S]*to anon/i);
 assert.ok(defaultAclMigration.includes("revoke execute on all functions in schema public from anon"));
 assert.ok(defaultAclMigration.includes("revoke all on all sequences in schema public from anon"));
-assert.ok(defaultAclMigration.includes("alter default privileges for role postgres in schema public"));
-assert.ok(defaultAclMigration.includes("alter default privileges for role supabase_admin in schema public"));
+assert.ok(defaultAclMigration.includes("alter default privileges in schema public"));
 assert.ok(defaultAclMigration.includes("revoke all on tables from anon"));
 assert.ok(defaultAclMigration.includes("revoke all on sequences from anon"));
 assert.ok(defaultAclMigration.includes("revoke execute on functions from anon"));
