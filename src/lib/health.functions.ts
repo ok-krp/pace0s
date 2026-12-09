@@ -221,7 +221,7 @@ const pairingSessionSchema = z.object({
 
 const pairingJoinSchema = z.object({
   session_id: z.string().uuid(),
-  secret_plaintext: z.string().min(1).max(512),
+  secret_plaintext: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   recipient_device_id: z.string().uuid(),
   ephemeral_public_key: devicePublicKeySchema,
 });
@@ -271,13 +271,13 @@ export const joinHealthPairingSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => pairingJoinSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.rpc("join_pairing_session", {
+    const { data: joined, error } = await context.supabase.rpc("join_pairing_session", {
       p_session_id: data.session_id,
       p_secret_plaintext: data.secret_plaintext,
       p_recipient_device_id: data.recipient_device_id,
       p_ephemeral_pub: data.ephemeral_public_key,
     });
-    if (error) throw new Error("Impossible de rejoindre la session de couplage.");
+    if (error || joined !== true) throw new Error("Secret de couplage invalide ou session verrouillée.");
     return { joined: true };
   });
 
