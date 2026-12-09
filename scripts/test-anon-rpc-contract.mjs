@@ -6,11 +6,23 @@ const migration = fs.readFileSync(
   "utf8",
 );
 const legacyFoodRpcMigration = fs.readFileSync(
-  "supabase/migrations/20261209204500_harden_legacy_coach_food_rpc.sql",
+  "supabase/migrations/20261209203624_harden_legacy_coach_food_rpc.sql",
   "utf8",
 );
 const defaultAclMigration = fs.readFileSync(
-  "supabase/migrations/20261209203500_revoke_anon_default_privileges.sql",
+  "supabase/migrations/20261209203340_revoke_anon_default_privileges.sql",
+  "utf8",
+);
+const initialDefaultAclMigration = fs.readFileSync(
+  "supabase/migrations/20261209203024_revoke_anon_default_privileges.sql",
+  "utf8",
+);
+const publicFunctionAclMigration = fs.readFileSync(
+  "supabase/migrations/20261209203129_revoke_public_function_execute.sql",
+  "utf8",
+);
+const initialLegacyFoodRpcMigration = fs.readFileSync(
+  "supabase/migrations/20261209203445_harden_legacy_coach_food_rpc.sql",
   "utf8",
 );
 
@@ -27,6 +39,13 @@ assert.ok(legacyFoodRpcMigration.includes("set search_path = ''"), "legacy secur
 assert.ok(legacyFoodRpcMigration.includes("revoke all on function public.insert_coach_ai_food_idempotent("), "legacy RPC must revoke PUBLIC/anon execute");
 assert.ok(legacyFoodRpcMigration.includes("to authenticated, service_role"), "legacy RPC must remain available only to signed-in clients and service role");
 assert.ok(legacyFoodRpcMigration.includes("c.agent_type = 'coach'"));
+assert.ok(initialDefaultAclMigration.includes("revoke all privileges on all tables in schema public from anon"));
+assert.ok(initialDefaultAclMigration.includes("alter default privileges in schema public"));
+assert.ok(publicFunctionAclMigration.includes("revoke execute on all functions in schema public from public, anon"));
+assert.ok(publicFunctionAclMigration.includes("revoke execute on functions from public, anon"));
+assert.ok(initialLegacyFoodRpcMigration.includes("auth.uid() is null or p_user_id is distinct from auth.uid()"));
+assert.ok(initialLegacyFoodRpcMigration.includes("cloud sync consent required"));
+assert.ok(initialLegacyFoodRpcMigration.includes("set search_path = ''"));
 assert.ok(defaultAclMigration.includes("revoke execute on all functions in schema public from public, anon"));
 assert.ok(defaultAclMigration.includes("revoke all privileges on all sequences in schema public from public, anon"));
 assert.ok(defaultAclMigration.includes("alter default privileges in schema public"));

@@ -7,7 +7,7 @@ const chatUi = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx", "
 const settings = fs.readFileSync("src/components/AiSettings.tsx", "utf8");
 const migration = fs.readFileSync("supabase/migrations/20260821103000_ai_byok.sql", "utf8");
 const aiConsent = fs.readFileSync("src/lib/ai-consent.server.ts", "utf8");
-const cloudSyncConsentMigration = fs.readFileSync("supabase/migrations/20261209202500_require_cloud_sync_consent_for_ai_food.sql", "utf8");
+const cloudSyncConsentMigration = fs.readFileSync("supabase/migrations/20261209202411_require_cloud_sync_consent_for_ai_food.sql", "utf8");
 
 for (const name of ["openai", "anthropic", "gemini", "openrouter", "custom"]) {
   assert.match(provider, new RegExp(String.raw`\b${name}\b`), `${name} provider missing`);
