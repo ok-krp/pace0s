@@ -39,6 +39,7 @@ assert.match(migration, /GRANT ALL ON TABLE public\.ai_provider_secrets TO servi
 assert.match(migration, /encrypted_api_key/, "secret encryption storage missing");
 assert.match(aiConsent, /hasCurrentCloudSyncConsent/, "server must resolve current cloud-sync consent");
 assert.match(chat, /hasCurrentCloudSyncConsent\(client, userId\)/, "Nutrition AI actions must check cloud-sync consent before reading or writing food_log");
+assert.ok(chat.includes("if (permissions.nutrition && await hasCurrentCloudSyncConsent(client, userId))"), "AI context hydration must not read cloud nutrition without sync consent");
 assert.match(cloudSyncConsentMigration, /opts @> '\{"sync_cloud": true\}'::jsonb/, "AI food RPC must enforce current sync_cloud consent at the database boundary");
 assert.match(cloudSyncConsentMigration, /cloud sync consent required/, "AI food RPC must reject cloud writes without consent");
 
