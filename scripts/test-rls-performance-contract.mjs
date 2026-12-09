@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const migration = fs.readFileSync(
-  "supabase/migrations/20261209202000_optimize_rls_initplans_and_drop_duplicate_indexes.sql",
+  "supabase/migrations/20261209201723_optimize_rls_initplans_and_drop_duplicate_indexes.sql",
   "utf8",
 );
 
