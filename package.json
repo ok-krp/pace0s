@@ -11,7 +11,7 @@
     "start": "node .output/server/index.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:sync": "node scripts/cloud-sync-contract-test.mjs && node scripts/test-sync-policy.mjs && node --experimental-strip-types scripts/account-scope-test.mjs && npm run test:health-e2ee-pairing && npm run test:workspace-rls",
+    "test:sync": "node scripts/cloud-sync-contract-test.mjs && node scripts/test-sync-policy.mjs && node --experimental-strip-types scripts/account-scope-test.mjs && npm run test:health-e2ee-pairing && npm run test:workspace-rls && npm run test:rls-performance",
     "test:byok": "node scripts/test-ai-byok-policy.mjs",
     "format": "prettier --write .",
     "test:health-e2ee": "node --experimental-strip-types scripts/health-e2ee-protocol-test.mjs && npm run test:health-e2ee-pairing",
@@ -25,7 +25,8 @@
     "test:supabase-config": "node scripts/test-supabase-config-contract.mjs",
     "test:rich-note-sanitization": "node --experimental-strip-types scripts/test-rich-note-sanitization.mjs",
     "test:health-e2ee-pairing": "node scripts/test-health-e2ee-pairing-crypto.mjs",
-    "test:workspace-rls": "node scripts/test-workspace-rls-contract.mjs"
+    "test:workspace-rls": "node scripts/test-workspace-rls-contract.mjs",
+    "test:rls-performance": "node scripts/test-rls-performance-contract.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.10",
