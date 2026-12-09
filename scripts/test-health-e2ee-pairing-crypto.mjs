@@ -10,6 +10,7 @@ const joinHardening = fs.readFileSync(
   "utf8",
 );
 const aclFix = fs.readFileSync("supabase/migrations/20261209203000_revoke_anon_health_pairing_join.sql", "utf8");
+const rotationHardening = fs.readFileSync("supabase/migrations/20261209204500_pin_health_key_rotation_search_path.sql", "utf8");
 const healthFunctions = fs.readFileSync("src/lib/health.functions.ts", "utf8");
 const supabaseTypes = fs.readFileSync("src/integrations/supabase/types.ts", "utf8");
 const flutterPairing = fs.readFileSync("pace_flutter/lib/core/security/health_e2ee_pairing.dart", "utf8");
@@ -40,5 +41,8 @@ assert.ok(healthFunctions.includes("secret_plaintext: z.string().regex(/^[A-Za-z
 assert.ok(healthFunctions.includes("joined !== true"));
 assert.ok(supabaseTypes.includes("join_pairing_session:") && supabaseTypes.includes("Returns: boolean"));
 assert.ok(flutterPairing.includes("if (joined != true)"));
+assert.ok(rotationHardening.includes("set search_path = ''"));
+assert.ok(rotationHardening.includes("public.health_e2ee_key_versions"));
+assert.ok(rotationHardening.includes("pg_catalog.now()"));
 
 console.log("health E2EE pairing crypto and brute-force contract: PASS");
