@@ -9,6 +9,7 @@ const joinHardening = fs.readFileSync(
   "supabase/migrations/20261209201500_harden_health_e2ee_pairing_join.sql",
   "utf8",
 );
+const aclFix = fs.readFileSync("supabase/migrations/20261209203000_revoke_anon_health_pairing_join.sql", "utf8");
 const healthFunctions = fs.readFileSync("src/lib/health.functions.ts", "utf8");
 const supabaseTypes = fs.readFileSync("src/integrations/supabase/types.ts", "utf8");
 const flutterPairing = fs.readFileSync("pace_flutter/lib/core/security/health_e2ee_pairing.dart", "utf8");
@@ -32,7 +33,9 @@ assert.ok(joinHardening.includes("set attempt_count = v_attempt"));
 assert.ok(joinHardening.includes("return false;"), "failed pairing attempts must commit their counter before returning");
 assert.ok(joinHardening.includes("p_ephemeral_pub is null"));
 assert.ok(joinHardening.includes("p_challenge is null"));
-assert.ok(joinHardening.includes("revoke all on function public.join_pairing_session(uuid,text,uuid,jsonb) from public"));
+assert.ok(joinHardening.includes("revoke all on function public.join_pairing_session(uuid,text,uuid,jsonb) from anon, public"));
+assert.ok(aclFix.includes("revoke all on function public.join_pairing_session(uuid,text,uuid,jsonb) from anon, public"));
+assert.ok(aclFix.includes("grant execute on function public.join_pairing_session(uuid,text,uuid,jsonb) to authenticated"));
 assert.ok(healthFunctions.includes("secret_plaintext: z.string().regex(/^[A-Za-z0-9_-]{43}$/)"));
 assert.ok(healthFunctions.includes("joined !== true"));
 assert.ok(supabaseTypes.includes("join_pairing_session:") && supabaseTypes.includes("Returns: boolean"));
