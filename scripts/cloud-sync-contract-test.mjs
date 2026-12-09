@@ -269,7 +269,8 @@ const sportIdsSource = read("pace_flutter/lib/features/sport/sport_ids.dart");
 assert.ok(
   sportRoute.includes('createPrivateRealtimeChannel(`pace-user-state:${userData.user.id}`)')
     && sportRoute.includes('key !== "pace.sport.sessions"')
-    && sportRoute.includes("void loadCloudSportHistory()"),
+    && sportRoute.includes("void loadCloudSportHistory()")
+    && sportRoute.includes('!isLegalCategoryAllowed("sync_cloud")'),
   "Sport history must reload from the normalized workout tables after an account-scoped session sync Broadcast",
 );
 assert.match(
