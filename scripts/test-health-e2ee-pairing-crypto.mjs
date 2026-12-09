@@ -39,6 +39,9 @@ assert.ok(joinHardening.includes("revoke all on function public.join_pairing_ses
 assert.ok(aclFix.includes("revoke all on function public.join_pairing_session(uuid,text,uuid,jsonb) from anon, public"));
 assert.ok(aclFix.includes("grant execute on function public.join_pairing_session(uuid,text,uuid,jsonb) to authenticated"));
 assert.ok(healthFunctions.includes("secret_plaintext: z.string().regex(/^[A-Za-z0-9_-]{43}$/)"));
+assert.ok(healthFunctions.includes("challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/)"));
+assert.ok(healthFunctions.includes("x: z.string().regex(/^[A-Za-z0-9_-]{43}$/)"));
+assert.ok(healthFunctions.includes("y: z.string().regex(/^[A-Za-z0-9_-]{43}$/)"));
 assert.ok(healthFunctions.includes("joined !== true"));
 assert.ok(supabaseTypes.includes("join_pairing_session:") && supabaseTypes.includes("Returns: boolean"));
 assert.ok(flutterPairing.includes("if (joined != true)"));
