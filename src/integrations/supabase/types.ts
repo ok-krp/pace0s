@@ -2281,7 +2281,7 @@ export type Database = {
           p_secret_plaintext: string
           p_session_id: string
         }
-        Returns: undefined
+        Returns: boolean
       }
       list_account_storage_objects: {
         Args: { p_user_id: string }
