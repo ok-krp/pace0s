@@ -286,7 +286,8 @@ assert.ok(
   flutterSportPageSource.includes("_migrateLegacySportIds()")
     && flutterSportPageSource.includes("newSportUuid()")
     && sportIdsSource.includes("Random.secure()")
-    && sportIdsSource.includes("normalizeSportUuid"),
+    && sportIdsSource.includes("normalizeSportUuid")
+    && !flutterSportPageSource.includes("microsecondsSinceEpoch"),
   "Native Sport IDs must be valid UUIDs, with legacy timestamp IDs remapped before cloud sync",
 );
 
