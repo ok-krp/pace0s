@@ -796,6 +796,15 @@ export function useCloudSyncEngineInternal() {
         await syncInFlight;
       } finally {
         syncInFlight = null;
+        // A Realtime signal can arrive after the run's final loop condition but
+        // before this cleanup. Drain that last request instead of losing it.
+        if (syncRequested && !cancelled && allowed() && navigator.onLine) {
+          void syncNow().catch((error) => {
+            console.error("[Pace sync] deferred sync retry failed", {
+              message: error instanceof Error ? error.message : "unknown error",
+            });
+          });
+        }
       }
     };
 
