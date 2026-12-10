@@ -72,6 +72,16 @@ assert.match(syncRpcTrimMigration, /NOTIFY pgrst, 'reload schema'/,
   "The migration must refresh the PostgREST schema cache after replacing the RPC");
 
 const engine = read("src/hooks/use-cloud-sync-engine.tsx");
+const syncNowStart = engine.indexOf("const syncNow = async () =>");
+const syncNowEnd = engine.indexOf("// Private low-payload Broadcast", syncNowStart);
+assert.ok(syncNowStart >= 0 && syncNowEnd > syncNowStart, "Web syncNow coalescing loop must remain identifiable");
+const syncNowBlock = engine.slice(syncNowStart, syncNowEnd);
+assert.match(
+  syncNowBlock,
+  /finally[\s\S]*syncInFlight = null;[\s\S]*if \(syncRequested && !cancelled && allowed\(\) && navigator\.onLine\)[\s\S]*void syncNow\(\)\.catch/,
+  "A Realtime request arriving during sync cleanup must trigger a final drain instead of being lost",
+);
+
 const legalConsentSource = read("src/lib/legal.ts");
 const storage = read("src/lib/storage.ts");
 const domainStore = read("src/lib/domain-store.ts");
@@ -253,6 +263,35 @@ const nutritionAiChat = read("src/components/NutritionDailyAiChat.tsx");
 const nutritionLog = read("src/lib/nutrition-log.ts");
 const nutritionRoute = read("src/routes/nutrition.tsx");
 const scanRoute = read("src/routes/scan.tsx");
+const sportRoute = read("src/routes/sport.tsx");
+const flutterSportPageSource = read("pace_flutter/lib/features/sport/sport_page.dart");
+const sportIdsSource = read("pace_flutter/lib/features/sport/sport_ids.dart");
+assert.ok(
+  sportRoute.includes('createPrivateRealtimeChannel(`pace-user-state:${userData.user.id}`)')
+    && sportRoute.includes('key !== "pace.sport.sessions"')
+    && sportRoute.includes("void loadCloudSportHistory()")
+    && sportRoute.includes('!isLegalCategoryAllowed("sync_cloud")'),
+  "Sport history must reload from the normalized workout tables after an account-scoped session sync Broadcast",
+);
+assert.match(
+  sportRoute,
+  /window\.addEventListener\("focus", refreshSportHistory\)[\s\S]*document\.addEventListener\("visibilitychange", refreshSportHistory\)/,
+  "Sport history must reconcile when a device returns to the app or restores visibility",
+);
+assert.match(
+  flutterSportPageSource,
+  /addChangeListener\(_onLocalStoreChange\)[\s\S]*removeChangeListener\(_onLocalStoreChange\)[\s\S]*pace\.sport\.sessions/,
+  "The native Sport screen must rebuild when the account-scoped sync service applies a remote workout snapshot",
+);
+assert.ok(
+  flutterSportPageSource.includes("_migrateLegacySportIds()")
+    && flutterSportPageSource.includes("newSportUuid()")
+    && sportIdsSource.includes("Random.secure()")
+    && sportIdsSource.includes("normalizeSportUuid")
+    && !flutterSportPageSource.includes("microsecondsSinceEpoch"),
+  "Native Sport IDs must be valid UUIDs, with legacy timestamp IDs remapped before cloud sync",
+);
+
 assert.match(nutritionLog, /function activeNutritionAccountId\(\)[\s\S]*pace\.__account_scope[\s\S]*scope !== "__guest__"/, "Nutrition local bridge must identify the account whose local snapshot is active");
 assert.match(nutritionLog, /refreshNutritionFromFoodLog\([\s\S]*expectedUserId = options\.expectedUserId \?\? activeNutritionAccountId\(\)[\s\S]*activeNutritionAccountId\(\) !== expectedUserId[\s\S]*user\.id !== expectedUserId/, "An in-flight Nutrition refresh must remain bound to the user who started it");
 assert.match(nutritionLog, /persistNutritionItem\([\s\S]*expectedUserId = activeNutritionAccountId\(\)[\s\S]*user\.id !== expectedUserId/, "Manual Nutrition inserts must remain bound to the account active when the action started");
@@ -751,6 +790,13 @@ assert.ok(
 );
 assert.ok(nutritionAi.includes("hasCurrentAiProcessingConsent(client, userId)"), "Coach and Nutrition AI must share the same server-side consent decision");
 assert.ok(
+  nutritionAi.includes("return result.toUIMessageStreamResponse({ originalMessages: windowed,")
+    && nutritionAi.includes("async function persistAssistantMessages(")
+    && nutritionAi.includes(".update(values)")
+    && nutritionAi.includes("await persistAssistantMessages(client, userId, conversationId, finishedMessages, windowed)"),
+  "Approved Coach AI tool calls must retain their original UI invocation and persist updated assistant messages",
+);
+assert.ok(
   aiConsent.includes('if (granular) return granular.granted === true;'),
   "An explicit current granular AI denial must never fall back to an older legacy grant",
 );
@@ -1227,18 +1273,20 @@ assert.doesNotMatch(
 );
 assert.ok(
   nutritionAiServer.includes('const PHOTO_AI_MODEL = "google/gemini-3.5-flash-lite";')
-    && nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite", "google/gemini-3.8-flash"] as const;'),
-  "Photo AI must use the low-latency multimodal model first and retain distinct fallbacks",
+    && nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite"] as const;'),
+  "Photo AI must use two lightweight vision models and avoid the slower large-flash fallback",
 );
 assert.ok(
-  nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite", "google/gemini-3.8-flash"] as const;')
+  nutritionAiServer.includes('const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite"] as const;')
     && nutritionAiServer.includes("const modelCandidates = [PHOTO_AI_MODEL, ...FALLBACK_AI_MODELS];")
+    && nutritionAiServer.includes("const PHOTO_ANALYSIS_BUDGET_MS = 55_000;")
+    && nutritionAiServer.includes("const PHOTO_VISION_ATTEMPT_MS = 18_000;")
+    && nutritionAiServer.includes("timeout: { totalMs: attemptTimeoutMs }")
+    && nutritionAiServer.includes("withPhotoBudget")
     && nutritionAiServer.includes("maxRetries: 0,")
     && nutritionAiServer.includes("maxOutputTokens: 2048,")
-    && nutritionAiServer.includes("timeout: { totalMs: 25_000 }")
-    && nutritionAiServer.includes('thinkingConfig: { thinkingLevel: isLargeFlash ? "low" : "minimal" }')
     && nutritionAiServer.includes("model: getGeminiModel(modelName),"),
-  "Photo AI must use Lite fallbacks first, minimal reasoning, a bounded request time and a capped output",
+  "Photo AI must enforce a global deadline, use one lightweight fallback and cap each model attempt",
 );
 assert.ok(
   nutritionAiServer.includes("photo storage download completed")
@@ -1281,7 +1329,7 @@ assert.match(
 );
 assert.match(
   nutritionAiServer,
-  /calculateReferenceBasedNutrition\([\s\S]*context\.supabase\)/,
+  /calculateReferenceBasedNutrition\([\s\S]*context\.supabase,?\s*\)/,
   "AI photo food references must use the authenticated request client",
 );
 
@@ -1307,6 +1355,20 @@ assert.equal(sleepPersistDecision({ cloudLoaded: true, hasUserEdited: true }), t
 assert.deepEqual(sleepDefaults, { start: "23:30", end: "07:00", quality: 8 });
 
 
+
+const nutritionPhotoRoute = read("src/routes/nutrition.tsx");
+assert.ok(
+  nutritionPhotoRoute.includes("max-w-3xl") &&
+    nutritionPhotoRoute.includes("overflow-y-auto overscroll-contain") &&
+    nutritionPhotoRoute.includes("border-t border-border/60 bg-card/90") &&
+    nutritionPhotoRoute.includes("grid-rows-[auto_minmax(0,1fr)_auto]"),
+  "Nutrition photo review must have a larger scrollable body and fixed bottom actions",
+);
+assert.ok(
+  nutritionPhotoRoute.includes('void supabase.storage.from("nutrition-ai").remove([cleanupPath])') &&
+    scanRoute.includes('void supabase.storage.from("nutrition-ai").remove([cleanupPath])'),
+  "Both photo entry points must clean up temporary Storage objects without blocking result rendering",
+);
 
 const photoButtonStart = scanRoute.indexOf('onClick={() => fileRef.current?.click()}');
 const photoButtonEnd = scanRoute.indexOf("</motion.button>", photoButtonStart);

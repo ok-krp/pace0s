@@ -13,7 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { TrendingUp } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
+import { isLegalCategoryAllowed } from "@/lib/legal";
 import { generateSportProgression } from "@/lib/sport-progression.functions";
 
 export const Route = createFileRoute("/sport")({
@@ -90,6 +91,57 @@ function SportPage() {
   }, [setSessions]);
 
   useEffect(() => { void loadCloudSportHistory(); }, [loadCloudSportHistory]);
+
+  // The normalized workout tables are the authoritative history read model.
+  // Refresh them when another device syncs pace.sport.sessions; the generic
+  // useLocalState hydration alone can otherwise leave this screen showing only
+  // its stale local snapshot while the app remains open.
+  useEffect(() => {
+    let cancelled = false;
+    let channel: ReturnType<typeof createPrivateRealtimeChannel> | null = null;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const refreshSportHistory = () => {
+      if (!cancelled && document.visibilityState === "visible") {
+        void loadCloudSportHistory();
+      }
+    };
+
+    const connect = async () => {
+      const { data: userData, error } = await supabase.auth.getUser();
+      if (cancelled || error || !userData.user || !isLegalCategoryAllowed("sync_cloud")) return;
+
+      channel = createPrivateRealtimeChannel(`pace-user-state:${userData.user.id}`);
+      channel
+        .on("broadcast", { event: "user_state_changed" }, (message) => {
+          if (cancelled) return;
+          const payload = message.payload as { key?: unknown } | undefined;
+          const key = typeof payload?.key === "string"
+            ? payload.key.startsWith("lt.") ? `pace.${payload.key.slice(3)}` : payload.key
+            : "";
+          if (key !== "pace.sport.sessions") return;
+          if (refreshTimer) clearTimeout(refreshTimer);
+          refreshTimer = setTimeout(() => {
+            refreshTimer = null;
+            refreshSportHistory();
+          }, 120);
+        })
+        .subscribe();
+    };
+
+    void connect();
+    window.addEventListener("focus", refreshSportHistory);
+    window.addEventListener("online", refreshSportHistory);
+    document.addEventListener("visibilitychange", refreshSportHistory);
+    return () => {
+      cancelled = true;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      window.removeEventListener("focus", refreshSportHistory);
+      window.removeEventListener("online", refreshSportHistory);
+      document.removeEventListener("visibilitychange", refreshSportHistory);
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [loadCloudSportHistory]);
 
   useEffect(() => {
     let cancelled = false;

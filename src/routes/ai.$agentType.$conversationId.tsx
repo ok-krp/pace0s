@@ -219,7 +219,47 @@ function EmptyState({ agentType, onPick }: { agentType: AgentType; onPick: (text
 
 function MessageBubble({ message, onApproval }: { message: UIMessage; onApproval: (id: string, approved: boolean) => void }) { const assistant = message.role === "assistant"; return <div className={`flex gap-3 ${assistant ? "justify-start" : "justify-end"}`}>{assistant && <span className="glass-icon size-8 shrink-0"><Bot className="size-4 text-primary" /></span>}<div className={`max-w-[88%] sm:max-w-[78%] space-y-2 ${assistant ? "" : "rounded-2xl bg-primary text-primary-foreground px-4 py-2.5"}`}>{message.parts.map((part, index) => { if (part.type === "text") return <div key={index} className="text-sm leading-relaxed [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5"><MemoizedMarkdown>{part.text}</MemoizedMarkdown></div>; if (part.type === "file") return part.mediaType.startsWith("image/") ? <img key={index} src={part.url} alt={part.filename ?? "Image jointe"} className="max-w-full rounded-xl max-h-72 object-contain" /> : null; if (part.type === "reasoning") return <details key={index} className="text-xs text-muted-foreground glass-thin rounded-xl px-3 py-2"><summary className="cursor-pointer">Raisonnement</summary><div className="mt-2 whitespace-pre-wrap">{part.text}</div></details>; if (part.type.startsWith("tool-")) return <ToolPart key={index} part={part as unknown as Record<string, unknown>} onApproval={onApproval} />; return null; })}</div></div>; }
 
-function ToolPart({ part, onApproval }: { part: Record<string, unknown>; onApproval: (id: string, approved: boolean) => void }) { const state = typeof part.state === "string" ? part.state : ""; const approval = typeof part.approval === "object" && part.approval ? part.approval as Record<string, unknown> : null; const toolName = typeof part.type === "string" ? part.type.replace("tool-", "").replaceAll("_", " ") : "action"; if (state === "approval-requested" && approval && approval.isAutomatic !== true && typeof approval.id === "string") return <div className="glass-card rounded-2xl p-3 text-sm"><div className="font-medium">Autoriser : {toolName} ?</div><div className="flex gap-2 mt-3"><Button size="sm" onClick={() => onApproval(approval.id as string, true)}><Check className="size-3.5 mr-1" />Confirmer</Button><Button size="sm" variant="outline" onClick={() => onApproval(approval.id as string, false)}><X className="size-3.5 mr-1" />Refuser</Button></div></div>; const success = state === "output-available"; return <div className="glass-thin rounded-xl px-3 py-2 flex items-center gap-2 text-xs"><span className={`size-5 rounded-full grid place-items-center ${success ? "bg-emerald-500/15 text-emerald-500" : "bg-muted text-muted-foreground"}`}>{success ? <Check className="size-3" /> : <Loader2 className="size-3 animate-spin" />}</span><span className="capitalize">{toolName}</span></div>; }
+function ToolPart({ part, onApproval }: { part: Record<string, unknown>; onApproval: (id: string, approved: boolean) => void }) {
+  const state = typeof part.state === "string" ? part.state : "";
+  const approval = typeof part.approval === "object" && part.approval ? part.approval as Record<string, unknown> : null;
+  const toolName = typeof part.type === "string" ? part.type.replace("tool-", "").replaceAll("_", " ") : "action";
+
+  if (state === "approval-requested" && approval && approval.isAutomatic !== true && typeof approval.id === "string") {
+    return <div className="glass-card rounded-2xl p-3 text-sm">
+      <div className="font-medium">Autoriser : {toolName} ?</div>
+      <div className="flex gap-2 mt-3">
+        <Button size="sm" onClick={() => onApproval(approval.id as string, true)}><Check className="size-3.5 mr-1" />Confirmer</Button>
+        <Button size="sm" variant="outline" onClick={() => onApproval(approval.id as string, false)}><X className="size-3.5 mr-1" />Refuser</Button>
+      </div>
+    </div>;
+  }
+
+  const output = typeof part.output === "object" && part.output !== null ? part.output as Record<string, unknown> : null;
+  const outputMessage = typeof output?.message === "string"
+    ? output.message
+    : typeof part.output === "string" ? part.output : null;
+  const failed = state === "output-error" || state === "output-denied" || (state === "output-available" && output?.ok === false);
+  const success = state === "output-available" && !failed;
+  const pending = state === "input-streaming" || state === "input-available" || state === "approval-responded";
+  const detail = state === "output-error"
+    ? (typeof part.errorText === "string" ? part.errorText : "L’action a échoué.")
+    : state === "output-denied"
+      ? "Action refusée. Aucune modification effectuée."
+      : output?.ok === false
+        ? (outputMessage ?? "L’action n’a pas été effectuée.")
+        : success
+          ? (outputMessage ?? "Action terminée.")
+          : pending
+            ? "En cours…"
+            : "État de l’action indisponible.";
+
+  return <div className="glass-thin rounded-xl px-3 py-2 flex items-start gap-2 text-xs">
+    <span className={`size-5 shrink-0 rounded-full grid place-items-center ${success ? "bg-emerald-500/15 text-emerald-500" : failed ? "bg-destructive/15 text-destructive" : "bg-muted text-muted-foreground"}`}>
+      {success ? <Check className="size-3" /> : failed ? <AlertTriangle className="size-3" /> : pending ? <Loader2 className="size-3 animate-spin" /> : <AlertTriangle className="size-3" />}
+    </span>
+    <span className="min-w-0"><span className="capitalize font-medium">{toolName}</span><span className="text-muted-foreground"> — {detail}</span></span>
+  </div>;
+}
 
 function ConversationHistory({ activeId, agentType, onNavigate }: { activeId: string; agentType: AgentType; onNavigate?: () => void }) {
   const navigate = useNavigate(); const list = useServerFn(listAiConversations); const create = useServerFn(createAiConversation); const update = useServerFn(updateAiConversation); const remove = useServerFn(deleteAiConversation); const [rows, setRows] = useState<AiConversation[]>([]);

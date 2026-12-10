@@ -9,10 +9,34 @@ import { calculateReferenceBasedNutrition, findDishReference, scaleDishReference
 
 const PHOTO_BUCKET = "nutrition-ai";
 const MAX_PHOTO_BYTES = 50 * 1024 * 1024;
+const PHOTO_ANALYSIS_BUDGET_MS = 55_000;
+const PHOTO_VISION_ATTEMPT_MS = 18_000;
+
+async function withPhotoBudget<T>(
+  task: () => Promise<T>,
+  deadlineAt: number,
+  maxMs: number,
+  label: string,
+): Promise<T> {
+  const timeoutMs = Math.min(maxMs, deadlineAt - Date.now());
+  if (timeoutMs <= 0) throw new Error(`${label} dépassé : budget global d’analyse atteint.`);
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      task(),
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} dépassé.`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 const visionItemSchema = z.object({ name: z.string().min(1).max(200), brand: z.string().nullable().default(null), grams: z.number().min(0).max(50000), kcal: z.number().min(0).max(20000), protein_g: z.number().min(0).max(1000), carbs_g: z.number().min(0).max(1000), fat_g: z.number().min(0).max(1000), fiber_g: z.number().min(0).max(500), sugar_g: z.number().min(0).max(500), sodium_mg: z.number().min(0).max(10000) });
 const visionSchema = z.object({ dish_name: z.string().min(1).max(300), items: z.array(visionItemSchema).max(50), health_score: z.enum(["green", "orange", "red"]), quality: z.enum(["bulking", "cutting", "balanced", "treat"]), confidence: z.number().min(0).max(1), confidence_note: z.string().default(""), notes: z.string().default("") });
 const PHOTO_AI_MODEL = "google/gemini-3.5-flash-lite";
-const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite", "google/gemini-3.8-flash"] as const;
+const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite"] as const;
 
 function getGeminiModel(model = AI_MODEL) {
   const key = process.env.GEMINI_API_KEY;
@@ -45,7 +69,12 @@ function isTransientVisionCapacityError(error: unknown) {
     || /model.*not found|unsupported.*model|high demand|overloaded|resource.?exhausted|rate.?limit|too many requests|temporarily unavailable|timeout|deadline exceeded/i.test(message);
 }
 
-async function generateFoodVision(prompt: string, imageDataUrl: string, contentType: string) {
+async function generateFoodVision(
+  prompt: string,
+  imageDataUrl: string,
+  contentType: string,
+  deadlineAt: number,
+) {
   const messages = [{
     role: "user" as const,
     content: [
@@ -57,15 +86,19 @@ async function generateFoodVision(prompt: string, imageDataUrl: string, contentT
 
   for (const [index, modelName] of modelCandidates.entries()) {
     const attemptStartedAt = Date.now();
-    const isLargeFlash = modelName === "google/gemini-3.8-flash";
+    const remainingMs = deadlineAt - attemptStartedAt;
+    if (remainingMs <= 250) {
+      throw new Error("Le délai global d’analyse photo est dépassé. Réessaie avec une autre photo.");
+    }
+    const attemptTimeoutMs = Math.min(PHOTO_VISION_ATTEMPT_MS, remainingMs);
     try {
       const response = await generateText({
         maxRetries: 0,
         maxOutputTokens: 2048,
-        timeout: { totalMs: 25_000 },
+        timeout: { totalMs: attemptTimeoutMs },
         providerOptions: {
           google: {
-            thinkingConfig: { thinkingLevel: isLargeFlash ? "low" : "minimal" },
+            thinkingConfig: { thinkingLevel: "minimal" },
           },
         },
         model: getGeminiModel(modelName),
@@ -89,11 +122,10 @@ async function generateFoodVision(prompt: string, imageDataUrl: string, contentT
         status: details.status,
         errorName: details.name,
       });
-      // One lite fallback is allowed after a timeout; do not chain several long waits.
       if (
         !isTransientVisionCapacityError(error)
         || index === modelCandidates.length - 1
-        || (details.timedOut && index > 0)
+        || deadlineAt - Date.now() <= 250
       ) throw error;
       console.warn("[nutrition-ai] Photo vision model unavailable; switching to next model.", {
         failedModel: modelName,
@@ -108,11 +140,17 @@ function storagePathForUser(userId: string, path: string) { const normalized = p
 
 export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).validator((d: { storagePath?: string; vision?: unknown; goal?: string; hint?: string }) => z.object({ storagePath: z.string().min(3).max(500).optional(), vision: visionSchema.optional(), goal: z.string().max(300).optional(), hint: z.string().max(300).optional() }).refine((value) => Boolean(value.storagePath || value.vision), "Analyse photo manquante.").parse(d)).handler(async ({ data, context }) => {
   const requestStartedAt = Date.now();
+  const deadlineAt = requestStartedAt + PHOTO_ANALYSIS_BUDGET_MS;
   let stage = "consent";
   let sourceBytes = 0;
   let aiConsentGranted = false;
   try {
-    aiConsentGranted = await hasCurrentAiProcessingConsent(context.supabase, context.userId);
+    aiConsentGranted = await withPhotoBudget(
+      () => hasCurrentAiProcessingConsent(context.supabase, context.userId),
+      deadlineAt,
+      3_000,
+      "Vérification du consentement",
+    );
   } catch (error) {
     console.error("[nutrition-ai] photo consent lookup failed", error);
     return { error: "Impossible de vérifier le consentement Analyse IA.", result: null };
@@ -127,9 +165,19 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
     } else {
       stage = "storage_download";
       const downloadStartedAt = Date.now();
-      const { data: file, error: downloadError } = await context.supabase.storage.from(PHOTO_BUCKET).download(path!);
+      const { data: file, error: downloadError } = await withPhotoBudget(
+        () => context.supabase.storage.from(PHOTO_BUCKET).download(path!),
+        deadlineAt,
+        8_000,
+        "Téléchargement de la photo",
+      );
       if (downloadError || !file) throw new Error("Image introuvable ou inaccessible.");
-      const bytes = Buffer.from(await file.arrayBuffer());
+      const bytes = Buffer.from(await withPhotoBudget(
+        () => file.arrayBuffer(),
+        deadlineAt,
+        4_000,
+        "Lecture de la photo",
+      ));
       sourceBytes = bytes.length;
       console.info("[nutrition-ai] photo storage download completed", {
         durationMs: Date.now() - downloadStartedAt,
@@ -142,7 +190,7 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
       const prompt = [PHOTO_INSTRUCTIONS, data.goal ? `Objectif : ${data.goal}.` : "", data.hint ? `Indice : ${data.hint}.` : ""].filter(Boolean).join("\n\n");
       stage = "vision";
       const visionStartedAt = Date.now();
-      const { text } = await generateFoodVision(prompt, imageDataUrl, contentType);
+      const { text } = await generateFoodVision(prompt, imageDataUrl, contentType, deadlineAt);
       console.info("[nutrition-ai] photo vision stage completed", { durationMs: Date.now() - visionStartedAt });
       const result = visionSchema.safeParse(extractJson(text));
       if (!result.success) return { error: "Réponse IA invalide", result: null };
@@ -152,7 +200,20 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
 
     stage = "dish_reference";
     const dishLookupStartedAt = Date.now();
-    const dish = await findDishReference(parsed.dish_name, context.supabase);
+    let dish: Awaited<ReturnType<typeof findDishReference>> = null;
+    try {
+      dish = await withPhotoBudget(
+        () => findDishReference(parsed.dish_name, context.supabase),
+        deadlineAt,
+        2_500,
+        "Recherche de référence du plat",
+      );
+    } catch (referenceError) {
+      console.warn("[nutrition-ai] photo dish reference skipped", {
+        durationMs: Date.now() - dishLookupStartedAt,
+        reason: referenceError instanceof Error ? referenceError.message : "unknown",
+      });
+    }
     console.info("[nutrition-ai] photo dish reference completed", {
       durationMs: Date.now() - dishLookupStartedAt,
       matched: Boolean(dish),
@@ -168,20 +229,49 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
 
     stage = "nutrition_references";
     const referenceStartedAt = Date.now();
-    const nutrition = await calculateReferenceBasedNutrition(parsed.items.map(x => ({ name: x.name, grams: x.grams })), context.supabase);
+    let referenceItems: Awaited<ReturnType<typeof calculateReferenceBasedNutrition>>["items"] = [];
+    let referenceConfidence = parsed.confidence;
+    try {
+      const nutrition = await withPhotoBudget(
+        () => calculateReferenceBasedNutrition(
+          parsed.items.map((item) => ({ name: item.name, grams: item.grams })),
+          context.supabase,
+        ),
+        deadlineAt,
+        7_000,
+        "Recherche des références nutritionnelles",
+      );
+      referenceItems = nutrition.items;
+      referenceConfidence = nutrition.confidence || parsed.confidence;
+    } catch (referenceError) {
+      console.warn("[nutrition-ai] photo nutrition references skipped", {
+        durationMs: Date.now() - referenceStartedAt,
+        itemCount: parsed.items.length,
+        reason: referenceError instanceof Error ? referenceError.message : "unknown",
+      });
+    }
+
     console.info("[nutrition-ai] photo nutrition references completed", {
       durationMs: Date.now() - referenceStartedAt,
       itemCount: parsed.items.length,
-      matchedCount: nutrition.items.length,
+      matchedCount: referenceItems.length,
     });
-    const referenceByName = new Map(nutrition.items.map((item) => [item.name.trim().toLocaleLowerCase("fr-FR"), item]));
+    const referenceByName = new Map(referenceItems.map((item) => [item.name.trim().toLocaleLowerCase("fr-FR"), item]));
     const completeItems = parsed.items.map((visionItem) => {
       const reference = referenceByName.get(visionItem.name.trim().toLocaleLowerCase("fr-FR"));
       if (reference) return { name: reference.name, brand: visionItem.brand, grams: reference.grams, kcal: reference.kcal, protein_g: reference.protein_g, carbs_g: reference.carbs_g, fat_g: reference.fat_g, fiber_g: reference.fiber_g, sugar_g: reference.sugar_g, sodium_mg: reference.sodium_mg };
       return { name: visionItem.name, brand: visionItem.brand, grams: visionItem.grams, kcal: Math.round(visionItem.kcal), protein_g: Math.round(visionItem.protein_g * 10) / 10, carbs_g: Math.round(visionItem.carbs_g * 10) / 10, fat_g: Math.round(visionItem.fat_g * 10) / 10, fiber_g: Math.round(visionItem.fiber_g * 10) / 10, sugar_g: Math.round(visionItem.sugar_g * 10) / 10, sodium_mg: Math.round(visionItem.sodium_mg * 10) / 10 };
     });
     const referenceCount = parsed.items.filter((item) => referenceByName.has(item.name.trim().toLocaleLowerCase("fr-FR"))).length;
-    const result = foodAnalysisSchema.parse({ dish_name: parsed.dish_name, items: completeItems, health_score: parsed.health_score, quality: parsed.quality, confidence: Math.min(parsed.confidence, nutrition.confidence || parsed.confidence), confidence_note: `${parsed.confidence_note} ${referenceCount}/${parsed.items.length} aliments calibrés par les références Pace.`.trim(), notes: `${parsed.notes}${referenceCount < parsed.items.length ? " Les aliments sans référence Pace sont conservés avec une estimation visuelle au lieu d’être supprimés." : ""}` });
+    const result = foodAnalysisSchema.parse({
+      dish_name: parsed.dish_name,
+      items: completeItems,
+      health_score: parsed.health_score,
+      quality: parsed.quality,
+      confidence: Math.min(parsed.confidence, referenceConfidence),
+      confidence_note: `${parsed.confidence_note} ${referenceCount}/${parsed.items.length} aliments calibrés par les références Pace.`.trim(),
+      notes: `${parsed.notes}${referenceCount < parsed.items.length ? " Les aliments sans référence Pace sont conservés avec une estimation visuelle au lieu d’être supprimés." : ""}`,
+    });
     return { error: null, result };
   } catch (e) {
     console.error("[nutrition-ai] photo analysis failed", {
@@ -192,7 +282,27 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
     });
     return { error: e instanceof Error ? e.message : "Erreur IA", result: null };
   } finally {
-    if (path) await context.supabase.storage.from(PHOTO_BUCKET).remove([path]).catch(() => undefined);
+    if (path) {
+      const cleanupStartedAt = Date.now();
+      let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          context.supabase.storage.from(PHOTO_BUCKET).remove([path]).then(({ error }) => {
+            if (error) throw error;
+          }),
+          new Promise<void>((resolve) => {
+            cleanupTimer = setTimeout(resolve, 300);
+          }),
+        ]);
+      } catch (cleanupError) {
+        console.warn("[nutrition-ai] temporary photo cleanup deferred to client", {
+          durationMs: Date.now() - cleanupStartedAt,
+          reason: cleanupError instanceof Error ? cleanupError.message : "unknown",
+        });
+      } finally {
+        if (cleanupTimer) clearTimeout(cleanupTimer);
+      }
+    }
     console.info("[nutrition-ai] photo request completed", {
       durationMs: Date.now() - requestStartedAt,
       finalStage: stage,

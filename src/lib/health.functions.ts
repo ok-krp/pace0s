@@ -37,7 +37,7 @@ const encryptedInsertSchema = z.object({
     dedupe_hash: z.string().regex(/^[0-9a-f]{64}$/),
   })).min(1).max(5000),
 });
-const devicePublicKeySchema = z.object({ kty: z.literal("EC"), crv: z.literal("P-256"), x: z.string().min(1), y: z.string().min(1) });
+const devicePublicKeySchema = z.object({ kty: z.literal("EC"), crv: z.literal("P-256"), x: z.string().regex(/^[A-Za-z0-9_-]{43}$/), y: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const registerDeviceSchema = z.object({ device_name: z.string().trim().min(1).max(128), public_key: devicePublicKeySchema });
 const envelopeSchema = z.discriminatedUnion("algorithm", [
   z.object({
@@ -214,14 +214,14 @@ export const rotateHealthE2eeKey = createServerFn({ method: "POST" })
 const pairingSessionSchema = z.object({
   initiator_device_id: z.string().uuid(),
   secret_hash: z.string().regex(/^[0-9a-f]{64}$/),
-  challenge: z.string().min(1).max(256),
+  challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   ephemeral_public_key: devicePublicKeySchema,
   expires_in_seconds: z.number().int().min(60).max(600).default(300),
 });
 
 const pairingJoinSchema = z.object({
   session_id: z.string().uuid(),
-  secret_plaintext: z.string().min(1).max(512),
+  secret_plaintext: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   recipient_device_id: z.string().uuid(),
   ephemeral_public_key: devicePublicKeySchema,
 });
@@ -271,13 +271,13 @@ export const joinHealthPairingSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => pairingJoinSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.rpc("join_pairing_session", {
+    const { data: joined, error } = await context.supabase.rpc("join_pairing_session", {
       p_session_id: data.session_id,
       p_secret_plaintext: data.secret_plaintext,
       p_recipient_device_id: data.recipient_device_id,
       p_ephemeral_pub: data.ephemeral_public_key,
     });
-    if (error) throw new Error("Impossible de rejoindre la session de couplage.");
+    if (error || joined !== true) throw new Error("Secret de couplage invalide ou session verrouillée.");
     return { joined: true };
   });
 

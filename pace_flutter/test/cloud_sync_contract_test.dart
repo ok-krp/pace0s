@@ -252,6 +252,10 @@ void main() {
       }
       expect(SyncService.isSyncableKey('pace.notes'), isTrue);
       expect(SyncService.isSyncableKey('pace.nutrition.items'), isTrue);
+      expect(SyncService.isSyncableKey('pace.sport.exercises'), isTrue);
+      expect(SyncService.isSyncableKey('pace.sport.programs'), isTrue);
+      expect(SyncService.isSyncableKey('pace.sport.sessions'), isTrue);
+      expect(SyncService.isSyncableKey('pace.sport.active'), isFalse);
     });
 
     test('synchronizes theme and wallpaper metadata for the same account', () {

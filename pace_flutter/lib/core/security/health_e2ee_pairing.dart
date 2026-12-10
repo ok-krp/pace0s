@@ -47,7 +47,8 @@ class HealthE2eePairing {
     return result as String;
   }
   Future<void> joinSession({required String sessionId, required String secret, required String recipientDeviceId, required Map<String,dynamic> ephemeralPublicKey}) async {
-    await client.rpc('join_pairing_session', params: {'p_session_id':sessionId,'p_secret_plaintext':secret,'p_recipient_device_id':recipientDeviceId,'p_ephemeral_pub':ephemeralPublicKey});
+    final joined = await client.rpc('join_pairing_session', params: {'p_session_id':sessionId,'p_secret_plaintext':secret,'p_recipient_device_id':recipientDeviceId,'p_ephemeral_pub':ephemeralPublicKey});
+    if (joined != true) throw StateError('Invalid pairing secret or session locked.');
   }
   Future<Map<String,dynamic>?> getSession(String sessionId) async {
     final result = await client.rpc('get_pairing_session', params: {'p_session_id':sessionId});
