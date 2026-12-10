@@ -275,7 +275,7 @@ assert.ok(
 );
 assert.match(
   sportRoute,
-  /window\.addEventListener\("focus", refreshSportHistory\)[\s\S]*document\.addEventListener\("visibilitychange", refreshSportHistory)/,
+  /window\.addEventListener\("focus", refreshSportHistory\)[\s\S]*document\.addEventListener\("visibilitychange", refreshSportHistory\)/,
   "Sport history must reconcile when a device returns to the app or restores visibility",
 );
 assert.match(
