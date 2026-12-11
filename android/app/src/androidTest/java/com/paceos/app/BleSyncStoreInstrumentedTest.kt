@@ -28,7 +28,7 @@ class BleSyncStoreInstrumentedTest {
         assertEquals(1,BleSyncStore.readForAccount(context,"user-b").length())
     }
     @Test fun weightScaleDecoderHandlesMetricImperialBmiAndHeight() {
-        val metric = byteArrayOf(0x08, 0x70, 0x36, 0xDC.toByte(), 0x00, 0xD6.toByte(), 0x00, 0xD6.toByte(), 0x06)
+        val metric = byteArrayOf(0x08, 0x58, 0x1B, 0xDA.toByte(), 0x00, 0xD6.toByte(), 0x06)
         val metricResult = BleScaleMeasurementParser.parseWeightScale(metric, 1_700_000_000_000L)
         assertEquals(3, metricResult.size)
         assertEquals("weight_kg", metricResult[0].type)
@@ -60,7 +60,7 @@ class BleSyncStoreInstrumentedTest {
             0xE0.toByte(), 0x2E,       // 60 kg soft lean
             0x70.toByte(), 0x17,       // 30 kg body water
             0x88.toByte(), 0x13,       // 500.0 ohm
-            0xD8.toByte(), 0x32,       // 65 kg weight
+            0xC8.toByte(), 0x32,       // 65 kg weight
             0xD6.toByte(), 0x06,       // 1.750 m height
         )
         val result = BleScaleMeasurementParser.parseBodyComposition(bytes, 1_700_000_000_000L)
