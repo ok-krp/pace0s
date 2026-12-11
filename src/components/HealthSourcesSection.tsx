@@ -3,12 +3,12 @@ import { Activity, Apple, CheckCircle2, ExternalLink, HeartPulse, Smartphone } f
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { insertEncryptedHealthSamples } from "@/lib/health.functions";
-import { encryptHealthPayload } from "@/lib/health.crypto";
+import { encryptHealthSampleForUpload } from "@/lib/health.dedupe";
 import type { NativeHealthConnect } from "@/lib/health-connect-bridge";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
-type AppleHealthBridge = { _receive?: (payload: { ok?: boolean; status?: string; error?: string; samples?: Array<{ ts: string; type: string; value: number; source: string }> }) => void };
+type AppleHealthBridge = { _receive?: (payload: { ok?: boolean; status?: string; error?: string; samples?: Array<{ ts: string; type: string; value: number; source: string; source_id?: string; external_id?: string }> }) => void };
 
 declare global { interface Window { PaceAppleHealth?: AppleHealthBridge; webkit?: { messageHandlers?: { paceHealthKit?: { postMessage: (message: unknown) => void } } }; } }
 function isAndroid() { return /Android/i.test(navigator.userAgent); }
@@ -42,7 +42,41 @@ export function HealthSourcesSection() {
     })();
     return () => { active = false; };
   }, []);
-  useEffect(() => { setHealthConnectAvailable(!!window.PaceHealthConnect); setHealthKitBridgeAvailable(!!window.webkit?.messageHandlers?.paceHealthKit); const previous = window.PaceAppleHealth?._receive; window.PaceAppleHealth = { _receive: async (payload) => { if (!payload?.ok) { setAppleSyncing(false); toast.error(payload?.error || "Impossible de synchroniser Apple Santé"); return; } const samples = (payload.samples ?? []).filter((sample) => Number.isFinite(sample.value) && sample.ts && sample.type && sample.source === "apple_health"); try { let inserted = 0; for (let i = 0; i < samples.length; i += 500) { const chunk = samples.slice(i, i + 500); const encrypted = await Promise.all(chunk.map(async (sample) => { const encrypted = await encryptHealthPayload(sample); return { ...encrypted, algorithm: "AES-256-GCM" as const, key_version: 1 }; })); const result = await insert({ data: { records: encrypted } }); inserted += result.inserted; } toast.success(`${inserted} données Apple Santé synchronisées`); } catch { toast.error("Les données Apple Santé ont été lues mais n'ont pas pu être synchronisées vers Pace."); } finally { setAppleSyncing(false); } }, }; return () => { if (previous) window.PaceAppleHealth = { _receive: previous }; else delete window.PaceAppleHealth; }; }, [insert]);
+  useEffect(() => {
+    setHealthConnectAvailable(!!window.PaceHealthConnect);
+    setHealthKitBridgeAvailable(!!window.webkit?.messageHandlers?.paceHealthKit);
+    const previous = window.PaceAppleHealth?._receive;
+    window.PaceAppleHealth = {
+      _receive: async (payload) => {
+        if (!payload?.ok) {
+          setAppleSyncing(false);
+          toast.error(payload?.error || "Impossible de synchroniser Apple Santé");
+          return;
+        }
+        const samples = (payload.samples ?? []).filter((sample) => Number.isFinite(sample.value) && sample.ts && sample.type && sample.source === "apple_health");
+        try {
+          let inserted = 0;
+          for (let i = 0; i < samples.length; i += 250) {
+            const chunk = samples.slice(i, i + 250);
+            const records = await Promise.all(chunk.map((sample) =>
+              encryptHealthSampleForUpload({ ...sample, source_id: sample.source_id ?? sample.source,
+                external_id: sample.external_id ?? `${sample.source}:${sample.type}:${sample.ts}:${sample.value}` }),
+            ));
+            const result = await insert({ data: { records } });
+            inserted += result.inserted;
+          }
+          window.dispatchEvent(new CustomEvent("pace.health.changed", { detail: { source: "apple_health", inserted } }));
+          toast.success(`${inserted} données Apple Santé synchronisées`);
+        } catch (error) {
+          toast.error(`Apple Santé a lu les données, mais leur synchronisation E2EE a échoué : ${error instanceof Error ? error.message : "Erreur inconnue"}`);
+        } finally { setAppleSyncing(false); }
+      },
+    };
+    return () => {
+      if (previous) window.PaceAppleHealth = { _receive: previous };
+      else delete window.PaceAppleHealth;
+    };
+  }, [insert]);
   const requireHealthConsent = () => {
     if (!healthConsent) {
       toast.info("Activez d’abord « Accès aux données de santé » dans Paramètres → Confidentialité.");

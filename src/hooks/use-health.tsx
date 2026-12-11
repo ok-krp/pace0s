@@ -9,14 +9,14 @@ import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/
 
 export type HealthToday = {
   steps: number; kcalActive: number; kcalTotal: number; distanceM: number; sleepMin: number; exerciseMin: number;
-  heartRate: number | null; restingHeartRate: number | null; weightKg: number | null; oxygenSaturation: number | null;
+  heartRate: number | null; restingHeartRate: number | null; weightKg: number | null; bodyFatPct: number | null; oxygenSaturation: number | null;
   temperatureC: number | null; cadenceRpm: number | null; powerW: number | null; sources: Record<string, string | null>;
   lastSource: string | null; lastTs: string | null; count: number;
 };
 
 const EMPTY: HealthToday = {
   steps: 0, kcalActive: 0, kcalTotal: 0, distanceM: 0, sleepMin: 0, exerciseMin: 0,
-  heartRate: null, restingHeartRate: null, weightKg: null, oxygenSaturation: null,
+  heartRate: null, restingHeartRate: null, weightKg: null, bodyFatPct: null, oxygenSaturation: null;
   temperatureC: null, cadenceRpm: null, powerW: null, sources: {}, lastSource: null, lastTs: null, count: 0,
 };
 
@@ -36,7 +36,7 @@ type EncryptedHealthRecord = {
 
 const SAMPLE_TYPES = new Set([
   "steps", "kcal_active", "kcal_total", "heart_rate", "resting_heart_rate",
-  "distance_m", "sleep_min", "exercise_duration_min", "weight_kg",
+  "distance_m", "sleep_min", "exercise_duration_min", "weight_kg", "body_fat_pct",
   "oxygen_saturation", "temperature_c", "cadence_rpm", "power_w",
 ]);
 
@@ -79,12 +79,13 @@ function aggregateHealthSamples(samples: HealthSample[], timeZone: string): Heal
     heartRate: latest("heart_rate"),
     restingHeartRate: latest("resting_heart_rate"),
     weightKg: latest("weight_kg"),
+    bodyFatPct: latest("body_fat_pct"),
     oxygenSaturation: latest("oxygen_saturation"),
     temperatureC: latest("temperature_c"),
     cadenceRpm: latest("cadence_rpm"),
     powerW: latest("power_w"),
     sources: Object.fromEntries(
-      ["steps", "kcal_active", "kcal_total", "distance_m", "sleep_min", "exercise_duration_min", "heart_rate", "resting_heart_rate", "weight_kg"]
+      ["steps", "kcal_active", "kcal_total", "distance_m", "sleep_min", "exercise_duration_min", "heart_rate", "resting_heart_rate", "weight_kg", "body_fat_pct"]
         .map((type) => [type, latestSource(type)]),
     ),
     lastSource: today[0]?.source ?? null,

@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { insertHealthSamples } from "@/lib/health.functions";
+import { insertEncryptedHealthSamples } from "@/lib/health.functions";
+import { encryptHealthSampleForUpload } from "@/lib/health.dedupe";
 import { useHealthToday } from "@/hooks/use-health";
 import { useLocalState, todayKey } from "@/lib/storage";
 import {
@@ -22,11 +23,11 @@ import {
   getMapping, listPairedDevices, removePairedDevice, savePairedDevice, setMapping,
   updateDeviceMeasurement, type PairedDevice, type SensorMapping,
 } from "@/lib/paired-devices";
-import { dedupeSamples, logImport, readImportLog, clearImportLog, type ImportEntry } from "@/lib/import-log";
+import { dedupeSamples, rememberSamples, logImport, readImportLog, clearImportLog, type ImportEntry } from "@/lib/import-log";
 
 // ─── Constantes UX ──────────────────────────────────────────────────────────
 
-const HR_AUTOSAVE_INTERVAL_MS = 30_000; // limitation d'écriture DB
+const HR_AUTOSAVE_INTERVAL_MS = 5_000; // fréquence bornée, mises à jour quasi temps réel
 const MEASUREMENT_LABEL: Record<MeasurementType, string> = {
   heart_rate: "Fréquence cardiaque",
   weight: "Poids",
@@ -54,7 +55,7 @@ type ActiveConnection = {
 // ─── Écran principal ────────────────────────────────────────────────────────
 
 export function BleDeviceManager() {
-  const insert = useServerFn(insertHealthSamples);
+  const insert = useServerFn(insertEncryptedHealthSamples);
   const { data: healthToday, refresh: refreshHealth } = useHealthToday();
   const [, setWeights] = useLocalState<Record<string, { w?: number; muscle?: number; fat?: number }>>("pace.weight", {});
 
@@ -99,41 +100,37 @@ export function BleDeviceManager() {
     const map = getMapping();
     const target = map[m.type] ?? "off";
     if (target === "off") return;
-
     updateDeviceMeasurement(m.deviceId, m.type, m.value, m.ts);
-
+    if (m.type === "battery") return;
     if (m.type === "weight" || m.type === "body_fat") {
-      // Poids → widget poids (localStorage, dedup par jour)
       const key = todayKey();
-      setWeights((p) => {
-        const cur = p[key] ?? {};
-        const next = { ...cur };
+      setWeights((previous) => {
+        const current = previous[key] ?? {};
+        const next = { ...current };
         if (m.type === "weight") next.w = m.value;
         if (m.type === "body_fat") next.fat = m.value;
-        return { ...p, [key]: next };
+        return { ...previous, [key]: next };
       });
-      logImport({ source: m.source, inserted: 1, skipped: 0 });
-      return;
     }
-
-    if (m.type === "battery") return; // méta-info uniquement
-
-    // Fréquence cardiaque : throttling pour éviter d'écrire 60x/min
     if (m.type === "heart_rate") {
       const now = Date.now();
       if (now - lastHrSaveRef.current < HR_AUTOSAVE_INTERVAL_MS) return;
       lastHrSaveRef.current = now;
     }
-
-    const sample = { ts: m.ts, type: m.type as "heart_rate" | "steps" | "kcal_active" | "distance_m", value: m.value, source: m.source };
-    const { fresh, skipped } = dedupeSamples([sample]);
-    if (fresh.length === 0) { if (skipped) logImport({ source: m.source, inserted: 0, skipped }); return; }
+    const type = m.type === "weight" ? "weight_kg" : m.type === "body_fat" ? "body_fat_pct" : m.type;
+    const externalId = `${m.deviceId}:${type}:${m.ts}:${m.value}`;
     try {
-      const r = await insert({ data: { samples: fresh } });
-      logImport({ source: m.source, inserted: r.inserted, skipped });
+      const encrypted = await encryptHealthSampleForUpload({
+        ts: new Date(m.ts).toISOString(), type, value: m.value, source: m.source,
+        source_id: m.deviceId, external_id: externalId,
+        metadata: { transport: "web_bluetooth", device_name: m.deviceName, target },
+      });
+      const result = await insert({ data: { records: [encrypted] } });
+      logImport({ source: m.source, inserted: result.inserted, skipped: 0 });
       window.dispatchEvent(new Event("pace.health.changed"));
-    } catch (e) {
-      logImport({ source: m.source, inserted: 0, skipped, error: (e as Error).message });
+    } catch (error) {
+      logImport({ source: m.source, inserted: 0, skipped: 0,
+        error: error instanceof Error ? error.message : "Échec de synchronisation E2EE" });
     }
   }, [insert, setWeights]);
 
@@ -294,15 +291,20 @@ export function BleDeviceManager() {
     try {
       const samples = await parseHealthFile(f);
       if (samples.length === 0) { logImport({ source: f.name, inserted: 0, skipped: 0, error: "Aucune donnée reconnue" }); toast.error("Aucune donnée reconnue"); return; }
-      const { fresh, skipped } = dedupeSamples(samples);
+      const { fresh, skipped } = dedupeSamples(samples, { remember: false });
       let total = 0;
-      for (let i = 0; i < fresh.length; i += 500) {
-        const chunk = fresh.slice(i, i + 500);
+      for (let i = 0; i < fresh.length; i += 250) {
+        const chunk = fresh.slice(i, i + 250);
         try {
-          const r = await insert({ data: { samples: chunk } });
+          const encrypted = await Promise.all(chunk.map((sample) =>
+            encryptHealthSampleForUpload({ ...sample, source_id: sample.source,
+              external_id: `${sample.source}:${sample.type}:${sample.ts}:${sample.value}` }),
+          ));
+          const r = await insert({ data: { records: encrypted } });
           total += r.inserted;
+          rememberSamples(chunk);
         } catch (err) {
-          logImport({ source: f.name, inserted: total, skipped, error: (err as Error).message });
+          logImport({ source: f.name, inserted: total, skipped, error: err instanceof Error ? err.message : "Échec E2EE" });
           throw err;
         }
       }
