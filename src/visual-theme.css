@@ -663,3 +663,35 @@
   content: none !important;
   display: none !important;
 }
+
+
+/* This rule intentionally comes last: old Glass/Signal rules style every
+   <aside>. The desktop navigation must remain pixel-stable and opaque. */
+html[data-visual-theme] aside.pace-desktop-sidebar {
+  position: fixed !important;
+  inset: 12px auto 12px 12px !important;
+  width: 288px !important;
+  transform: none !important;
+  will-change: auto !important;
+  contain: none !important;
+  transition: none !important;
+  animation: none !important;
+  background: var(--background) !important;
+  background-image: none !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 0.10) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-visual-theme] aside.pace-desktop-sidebar::before,
+html[data-visual-theme] aside.pace-desktop-sidebar::after {
+  content: none !important;
+  display: none !important;
+}
+html[data-visual-theme] aside.pace-desktop-sidebar:hover,
+html[data-visual-theme] aside.pace-desktop-sidebar:focus-within {
+  transform: none !important;
+  will-change: auto !important;
+  transition: none !important;
+}
