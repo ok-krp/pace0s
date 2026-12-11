@@ -664,3 +664,46 @@ body:has(.pace-app-shell)::-webkit-scrollbar {
 .pace-mobile-tabbar__surface a {
   transform: none !important;
 }
+
+
+/* Desktop navigation is a fixed solid panel, not a glass viewport into the page.
+   This avoids scrolling pixels being re-composited beneath the sidebar. */
+.pace-desktop-sidebar {
+  position: fixed !important;
+  inset: 12px auto 12px 12px !important;
+  width: 288px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  z-index: 100 !important;
+  isolation: isolate !important;
+  contain: none !important;
+  transform: none !important;
+  will-change: auto !important;
+  transition: none !important;
+  animation: none !important;
+  background: var(--background) !important;
+  background-image: none !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 20px !important;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 0.10) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.pace-desktop-sidebar::before,
+.pace-desktop-sidebar::after {
+  content: none !important;
+  display: none !important;
+}
+.pace-desktop-sidebar:hover,
+.pace-desktop-sidebar:focus-within {
+  transform: none !important;
+  will-change: auto !important;
+  transition: none !important;
+}
+.pace-desktop-sidebar nav,
+.pace-desktop-sidebar nav *,
+.pace-desktop-sidebar button {
+  animation: none;
+}
