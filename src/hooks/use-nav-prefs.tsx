@@ -6,7 +6,17 @@ export type NavItemKey =
 export const NAV_DEFAULT_ORDER: NavItemKey[] = ["/", "/assistant", "/development", "/ai-activity", "/nutrition", "/courses", "/sport", "/watch", "/sleep", "/routine", "/body", "/work", "/calendar", "/recalls", "/finance", "/profile", "/settings"];
 export const BOTTOM_DEFAULT: NavItemKey[] = ["/", "/nutrition", "/courses", "/sport", "/work"];
 const ALLOWED = new Set<NavItemKey>(NAV_DEFAULT_ORDER);
-const clean = (arr: unknown): NavItemKey[] => Array.isArray(arr) ? arr.filter((x): x is NavItemKey => typeof x === "string" && ALLOWED.has(x as NavItemKey)) : [];
+const clean = (arr: unknown): NavItemKey[] => {
+  if (!Array.isArray(arr)) return [];
+  const seen = new Set<NavItemKey>();
+  return arr.filter((value): value is NavItemKey => {
+    if (typeof value !== "string" || !ALLOWED.has(value as NavItemKey)) return false;
+    const key = value as NavItemKey;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
 
 const normalizeBottom = (arr: unknown): NavItemKey[] => {
   const src = clean(arr).filter((x) => x !== "/");
@@ -25,6 +35,7 @@ export function useNavPrefs() {
 
   const move = (from: number, to: number) => setOrder((prev) => {
     const src = clean(prev);
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= src.length || to >= src.length || from === to) return src;
     const next = [...src];
     const [item] = next.splice(from, 1);
     if (item !== undefined) next.splice(to, 0, item);
@@ -33,6 +44,7 @@ export function useNavPrefs() {
 
   const moveBottom = (from: number, to: number) => setBottom((prev) => {
     const src = normalizeBottom(prev);
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= src.length || to >= src.length || from === to) return src;
     const next = [...src];
     const [item] = next.splice(from, 1);
     if (item !== undefined) next.splice(to, 0, item);
