@@ -37,8 +37,12 @@ export const Route = createFileRoute("/")({
 
 type SleepEntry = { hours: number };
 type Day<T> = Record<string, T>;
-type WorkoutSessionSummary = { id: string; date: string; name: string; durationMin?: number; exercises: unknown[] };
-type WorkoutProgramSummary = { id: string; name: string; days: number[]; isArchived?: boolean; items?: unknown[] };
+type SportProgramItemSummary = { exerciseId: string; sets: number; reps: number; weight?: number };
+type WorkoutProgramSummary = { id: string; name: string; emoji?: string; days: number[]; isArchived?: boolean; items?: SportProgramItemSummary[] };
+type HomeWorkoutSet = { reps: number; weight: number; done: boolean };
+type HomeWorkoutExercise = { exerciseId: string; sets: HomeWorkoutSet[] };
+type HomeActiveWorkout = { id: string; date: string; programId?: string; name: string; startedAt: number; endedAt?: number; durationMin?: number; exercises: HomeWorkoutExercise[]; notes?: string };
+type SportExerciseSummary = { id: string; name: string; muscle: string };
 
 const ICONS: Record<ModuleKey, React.ReactNode> = {
   sleep: <Moon className="size-4" />,
@@ -74,8 +78,9 @@ function Dashboard() {
   const [work] = useLocalState<Day<number>>("pace.work.minutes", {});
   const [tx] = useLocalState<Array<{ date: string; amount: number; cat: string }>>("pace.tx", []);
   const [weights] = useLocalState<Day<{ w: number }>>("pace.weight", {});
-  const [sessions] = useLocalState<WorkoutSessionSummary[]>("pace.sport.sessions", []);
   const [programs] = useLocalState<WorkoutProgramSummary[]>("pace.sport.programs", []);
+  const [sportExercises] = useLocalState<SportExerciseSummary[]>("pace.sport.exercises", []);
+  const [activeWorkout, setActiveWorkout] = useLocalState<HomeActiveWorkout | null>("pace.sport.active", null);
 
   const today = todayKey();
   const todayDow = new Date().getDay();
@@ -116,9 +121,59 @@ function Dashboard() {
   const routineDoneCount = (routines[today] ?? []).length;
   const routineTotal = allRoutines.length || 1;
   const workMin = work[today] ?? 0;
-  const recordedWorkout = sessions.find((s) => s.date === today);
-  const scheduledWorkout = programs.find((p) => !p.isArchived && p.days.includes(todayDow));
-  const todayWorkout = recordedWorkout ?? (scheduledWorkout ? { id: scheduledWorkout.id, date: today, name: scheduledWorkout.name, exercises: scheduledWorkout.items ?? [] } : undefined);
+  const scheduledWorkout = programs.find((program) => !program.isArchived && program.days.includes(todayDow));
+  const homeWorkoutName = activeWorkout?.name ?? scheduledWorkout?.name ?? "Aucune séance";
+  const homeExercises: HomeWorkoutExercise[] = activeWorkout
+    ? activeWorkout.exercises
+    : (scheduledWorkout?.items ?? []).map((item) => ({
+        exerciseId: item.exerciseId,
+        sets: Array.from({ length: Math.max(1, item.sets) }, () => ({ reps: item.reps, weight: item.weight ?? 0, done: false })),
+      }));
+  const homeDoneCount = homeExercises.filter((exercise) => exercise.sets.length > 0 && exercise.sets.every((set) => set.done)).length;
+  const homePlannedVolume = homeExercises.reduce((total, exercise) => total + exercise.sets.reduce((sum, set) => sum + set.reps * set.weight, 0), 0);
+  const homeValidatedVolume = homeExercises.reduce((total, exercise) => total + exercise.sets.filter((set) => set.done).reduce((sum, set) => sum + set.reps * set.weight, 0), 0);
+  const homeMuscles = Array.from(new Set(homeExercises.map((exercise) => sportExercises.find((meta) => meta.id === exercise.exerciseId)?.muscle).filter(Boolean))).join(", ");
+
+  const createHomeWorkout = (): HomeActiveWorkout | null => scheduledWorkout ? ({
+    id: crypto.randomUUID(),
+    date: today,
+    programId: scheduledWorkout.id,
+    name: scheduledWorkout.name,
+    startedAt: Date.now(),
+    exercises: (scheduledWorkout.items ?? []).map((item) => ({
+      exerciseId: item.exerciseId,
+      sets: Array.from({ length: Math.max(1, item.sets) }, () => ({ reps: item.reps, weight: item.weight ?? 0, done: false })),
+    })),
+  }) : null;
+
+  const startHomeWorkout = () => {
+    if (activeWorkout || !scheduledWorkout) return;
+    const next = createHomeWorkout();
+    if (next) setActiveWorkout(next);
+  };
+
+  const toggleHomeExercise = (exerciseId: string) => {
+    if (!activeWorkout) {
+      const next = createHomeWorkout();
+      if (!next) { navigate({ to: "/sport" }); return; }
+      setActiveWorkout({
+        ...next,
+        exercises: next.exercises.map((exercise) => exercise.exerciseId === exerciseId
+          ? { ...exercise, sets: exercise.sets.map((set) => ({ ...set, done: true })) }
+          : exercise),
+      });
+      return;
+    }
+    const selected = activeWorkout.exercises.find((exercise) => exercise.exerciseId === exerciseId);
+    if (!selected) return;
+    const nextDone = !(selected.sets.length > 0 && selected.sets.every((set) => set.done));
+    setActiveWorkout({
+      ...activeWorkout,
+      exercises: activeWorkout.exercises.map((exercise) => exercise.exerciseId !== exerciseId
+        ? exercise
+        : { ...exercise, sets: exercise.sets.map((set) => ({ ...set, done: nextDone })) }),
+    });
+  };
 
   const rhythmMetrics: RhythmMetric[] = useMemo(
     () => [
@@ -157,22 +212,57 @@ function Dashboard() {
     [addWater, navigate],
   );
 
+
   const workoutCard = (
-    <motion.button type="button" onClick={() => navigate({ to: "/sport" })} whileHover={{ y: -2, scale: 1.008 }} transition={{ duration: 0.18 }} className="relative glass-card p-5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
-      <div className="flex items-start justify-between gap-2">
+    <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.18 }} className="relative glass-card p-4 md:p-5 text-left">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Sport du jour</div>
-        <Dumbbell className="size-5 shrink-0 text-primary" />
-      </div>
-      <div className="mt-2.5 flex items-end justify-between gap-2">
-        <div className="min-w-0">
-          <div className="font-display text-[28px] leading-none font-bold tracking-tight truncate">{todayWorkout ? todayWorkout.name : "Aucune séance"}</div>
-          <div className="mt-2 text-xs text-muted-foreground">{todayWorkout ? `${todayWorkout.exercises.length} exercices${todayWorkout.durationMin ? ` · ${todayWorkout.durationMin} min` : ""}` : "Aucune séance prévue/enregistrée aujourd'hui"}</div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: "sessions" } })} className="rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">Séances</button>
+          <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: "overload" } })} className="rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">Surcharge</button>
+          <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: activeWorkout?.programId ? "program-" + activeWorkout.programId : scheduledWorkout ? "program-" + scheduledWorkout.id : "exercises" } })} className="rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">+ Exercice</button>
         </div>
       </div>
-      <div className="mt-3 h-1.5 rounded-full overflow-hidden" style={{ background: "color-mix(in oklab, var(--foreground) 8%, transparent)" }}><div className="h-full rounded-full" style={{ width: todayWorkout ? "100%" : "0%", background: "var(--primary)" }} /></div>
-      <div className="mt-2.5 text-xs font-medium text-primary">{todayWorkout ? "Séance d'aujourd'hui · Voir →" : "Ouvrir Sport →"}</div>
-    </motion.button>
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <div className="min-w-0">
+          <div className="inline-flex max-w-full items-center rounded-lg border border-border/70 px-2.5 py-1 text-sm font-semibold truncate">{homeWorkoutName}</div>
+          <div className="mt-1.5 text-xs text-muted-foreground">{homeExercises.length} exercices{homeMuscles ? " · " + homeMuscles : ""}</div>
+        </div>
+        <div className="shrink-0 font-mono text-sm tabular-nums">{homeDoneCount}/{homeExercises.length} validés</div>
+      </div>
+      <div className="h-1.5 rounded-full overflow-hidden mb-3" style={{ background: "color-mix(in oklab, var(--foreground) 8%, transparent)" }}>
+        <div className="h-full rounded-full transition-all" style={{ width: homeExercises.length ? (homeDoneCount / homeExercises.length * 100) + "%" : "0%", background: "var(--primary)" }} />
+      </div>
+      {homeExercises.length === 0
+        ? <div className="rounded-xl glass-thin p-4 text-sm text-muted-foreground">{activeWorkout ? "Cette séance ne contient aucun exercice." : "Aucune séance prévue aujourd'hui."}</div>
+        : <div className="max-h-56 overflow-y-auto pr-1 space-y-1.5">
+            {homeExercises.map((exercise) => {
+              const meta = sportExercises.find((item) => item.id === exercise.exerciseId);
+              const done = exercise.sets.length > 0 && exercise.sets.every((set) => set.done);
+              const firstSet = exercise.sets[0];
+              return <div key={exercise.exerciseId} className="rounded-xl glass-thin px-2.5 py-2 flex items-center gap-2.5">
+                <button type="button" onClick={() => toggleHomeExercise(exercise.exerciseId)} aria-label={(done ? "Dévalider " : "Valider ") + (meta?.name ?? "cet exercice")} aria-pressed={done} className={"size-5 shrink-0 rounded-md border grid place-items-center " + (done ? "bg-primary border-primary text-primary-foreground" : "border-border text-transparent")}>
+                  <CheckCircle2 className="size-3.5" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold truncate">{meta?.name ?? "Exercice"}</div>
+                  <div className="text-[11px] text-muted-foreground truncate">{exercise.sets.length} séries × {firstSet?.reps ?? 0} reps · {firstSet?.weight ?? 0} kg</div>
+                </div>
+                <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: activeWorkout?.programId ? "program-" + activeWorkout.programId : scheduledWorkout ? "program-" + scheduledWorkout.id : "exercises" } })} className="shrink-0 rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">Modifier</button>
+              </div>;
+            })}
+          </div>
+      }
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 mt-3 pt-3">
+        <div className="text-xs text-muted-foreground">Volume validé : <span className="font-mono font-semibold text-foreground">{Math.round(homeValidatedVolume).toLocaleString("fr-FR")} / {Math.round(homePlannedVolume).toLocaleString("fr-FR")} kg</span></div>
+        <div className="flex items-center gap-2">
+          {!activeWorkout && scheduledWorkout && <button type="button" onClick={startHomeWorkout} className="text-xs font-medium text-primary">Démarrer →</button>}
+          <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: activeWorkout?.programId ? "program-" + activeWorkout.programId : scheduledWorkout ? "program-" + scheduledWorkout.id : "sessions" } })} className="text-xs font-semibold text-primary">Gérer la séance →</button>
+        </div>
+      </div>
+    </motion.div>
   );
+
 
   return (
     <div className="pace-dashboard">
