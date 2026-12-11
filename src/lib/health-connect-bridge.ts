@@ -19,6 +19,7 @@ export type HealthConnectPayload = {
 
 export type NativeHealthConnect = {
   requestSync: () => void;
+  setAccountId?: (userId: string) => void;
   acknowledgeSync?: (queueId: string) => void;
   getPendingCount?: () => number;
   _receive?: (json: string) => void;
@@ -35,6 +36,12 @@ let initialized = false;
 
 export function isNativeHealthConnectAvailable() {
   return typeof window !== "undefined" && typeof window.PaceHealthConnect?.requestSync === "function";
+}
+
+export function setNativeHealthConnectAccountId(userId: string | null) {
+  if (!isNativeHealthConnectAvailable()) return false;
+  window.PaceHealthConnect!.setAccountId?.(userId ?? "");
+  return true;
 }
 
 export function initHealthConnectBridge(onSync?: (result: { inserted: number; source: string } | { error: string }) => void) {

@@ -27,4 +27,20 @@ class BleSyncStoreInstrumentedTest {
         assertEquals(0,BleSyncStore.readForAccount(context,"user-a").length())
         assertEquals(1,BleSyncStore.readForAccount(context,"user-b").length())
     }
+    @Test fun healthConnectQueueIsEncryptedAccountScopedAndAcknowledgedPerAccount() {
+        context.getSharedPreferences("pace_health", Context.MODE_PRIVATE).edit().clear().commit()
+        val payload = JSONObject().put("source", "health_connect").put("samples", org.json.JSONArray())
+        val queueId = PendingHealthQueue.enqueue(context, payload, "user-a")
+        val raw = context.getSharedPreferences("pace_health", Context.MODE_PRIVATE)
+            .getString("pending_queue", "[]") ?: "[]"
+        assertTrue(raw.contains("ciphertext"))
+        assertFalse(raw.contains("health_connect"))
+        assertEquals(1, PendingHealthQueue.readForDelivery(context, "user-a").items.length())
+        assertEquals(0, PendingHealthQueue.readForDelivery(context, "user-b").items.length())
+        assertFalse(PendingHealthQueue.acknowledge(context, queueId, "user-b"))
+        assertEquals(1, PendingHealthQueue.readForDelivery(context, "user-a").items.length())
+        assertTrue(PendingHealthQueue.acknowledge(context, queueId, "user-a"))
+        assertEquals(0, PendingHealthQueue.readForDelivery(context, "user-a").items.length())
+    }
+
 }

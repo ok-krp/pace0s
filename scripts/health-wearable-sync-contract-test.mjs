@@ -10,6 +10,9 @@ const mainActivity=read("android/app/src/main/java/com/paceos/app/MainActivity.k
 const boot=read("android/app/src/main/java/com/paceos/app/BleBootReceiver.kt");
 const apple=read("src/components/HealthSourcesSection.tsx"), healthKit=read("ios/PaceHealthKitBridge.swift");
 const health=read("src/hooks/use-health.tsx"), root=read("src/routes/__root.tsx");
+const healthReader=read("android/app/src/main/java/com/paceos/app/HealthConnectReader.kt");
+const healthWorker=read("android/app/src/main/java/com/paceos/app/HealthSyncWorker.kt");
+const healthBridge=read("src/lib/health-connect-bridge.ts");
 assert.match(watch,/insertEncryptedHealthSamples/); assert.match(watch,/encryptHealthSampleForUpload/); assert.doesNotMatch(watch,/insertHealthSamples/);
 assert.match(watch,/uuid: 0x181d[\s\S]*char: 0x2a9d[\s\S]*parse: parseWeight/);
 assert.match(watch,/uuid: 0x181b[\s\S]*char: 0x2a9c[\s\S]*parse: parseBodyFat/);
@@ -29,4 +32,10 @@ assert.match(apple,/encryptHealthSampleForUpload/); assert.doesNotMatch(apple,/e
 assert.match(healthKit,/sample\.uuid\.uuidString/); assert.match(healthKit,/\.bodyFatPercentage/);
 assert.match(healthKit,/HKCategoryValueSleepAnalysis/); assert.match(healthKit,/exercise_duration_min/);
 assert.match(health,/body_fat_pct/); assert.match(root,/setNativeWatchAccountId\(user\?\.id \?\? null\)/);
+assert.match(healthReader,/aggregateTimestamp = dayStart\.toInstant\(\)/);
+assert.match(healthWorker,/activeAccountId\(applicationContext\)/);
+assert.match(healthWorker,/fun readForDelivery\(context: Context, userId: String\)/);
+assert.match(healthWorker,/owner_user_id/);
+assert.match(healthBridge,/setAccountId\?: \(userId: string\) => void/);
+assert.match(healthBridge,/setNativeHealthConnectAccountId/);
 console.log("Health wearable sync contract: OK");

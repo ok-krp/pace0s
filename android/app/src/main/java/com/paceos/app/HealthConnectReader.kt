@@ -48,8 +48,9 @@ class HealthConnectReader(context: Context) {
 
         for (offset in 0 until days) {
             val dayStart = now.minusDays(offset).with(LocalTime.MIDNIGHT)
-            val dayEnd = if (offset == 0L) now else dayStart.plusDays(1)
-            val range = TimeRangeFilter.between(dayStart.toInstant(), dayEnd.toInstant())
+            val rangeEnd = if (offset == 0L) now else dayStart.plusDays(1)
+            val range = TimeRangeFilter.between(dayStart.toInstant(), rangeEnd.toInstant())
+            val aggregateTimestamp = dayStart.toInstant()
             val dayKey = dayStart.toLocalDate().toString()
             val aggregate = client.aggregate(AggregateRequest(
                 metrics = setOf(
@@ -60,10 +61,10 @@ class HealthConnectReader(context: Context) {
                 ),
                 timeRangeFilter = range,
             ))
-            aggregate[StepsRecord.COUNT_TOTAL]?.let { add(out, dayEnd.toInstant(), "steps", it.toDouble(), "health_connect", "daily:steps:$dayKey") }
-            aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { add(out, dayEnd.toInstant(), "kcal_active", it.inKilocalories, "health_connect", "daily:kcal_active:$dayKey") }
-            aggregate[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { add(out, dayEnd.toInstant(), "kcal_total", it.inKilocalories, "health_connect", "daily:kcal_total:$dayKey") }
-            aggregate[DistanceRecord.DISTANCE_TOTAL]?.let { add(out, dayEnd.toInstant(), "distance_m", it.inMeters, "health_connect", "daily:distance_m:$dayKey") }
+            aggregate[StepsRecord.COUNT_TOTAL]?.let { add(out, aggregateTimestamp, "steps", it.toDouble(), "health_connect", "daily:steps:$dayKey") }
+            aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { add(out, aggregateTimestamp, "kcal_active", it.inKilocalories, "health_connect", "daily:kcal_active:$dayKey") }
+            aggregate[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { add(out, aggregateTimestamp, "kcal_total", it.inKilocalories, "health_connect", "daily:kcal_total:$dayKey") }
+            aggregate[DistanceRecord.DISTANCE_TOTAL]?.let { add(out, aggregateTimestamp, "distance_m", it.inMeters, "health_connect", "daily:distance_m:$dayKey") }
         }
 
         val historyRange = TimeRangeFilter.between(now.minusDays(days).toInstant(), now.toInstant())

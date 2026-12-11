@@ -25,11 +25,13 @@ class HealthSyncWorker(appContext: Context, params: WorkerParameters) : Coroutin
             if (!granted.containsAll(HealthConnectReader.READ_PERMISSIONS)) return Result.success()
             if (!granted.contains(PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)) return Result.success()
 
+            val ownerUserId = PendingHealthQueue.activeAccountId(applicationContext)
+            if (ownerUserId.isBlank()) return Result.success()
             val payload = HealthConnectReader(applicationContext).read(7)
             val sampleCount = payload.optJSONArray("samples")?.length() ?: 0
             if (sampleCount == 0) return Result.success()
 
-            PendingHealthQueue.enqueue(applicationContext, payload)
+            PendingHealthQueue.enqueue(applicationContext, payload, ownerUserId)
             Result.success()
         } catch (_: Exception) { Result.retry() }
     }
@@ -41,6 +43,7 @@ class HealthSyncWorker(appContext: Context, params: WorkerParameters) : Coroutin
 object PendingHealthQueue {
     private const val PREFS = "pace_health"
     private const val QUEUE = "pending_queue"
+    private const val ACTIVE_USER_ID = "active_user_id"
 
     data class DeliveryResult(
         val items: JSONArray,
@@ -49,11 +52,23 @@ object PendingHealthQueue {
     )
 
     @Synchronized
-    fun enqueue(context: Context, payload: JSONObject): String {
+    fun setActiveAccountId(context: Context, userId: String) {
+        check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(ACTIVE_USER_ID, userId).commit()) {
+            "Unable to update Health Connect account scope"
+        }
+    }
+
+    fun activeAccountId(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(ACTIVE_USER_ID, "") ?: ""
+
+    @Synchronized
+    fun enqueue(context: Context, payload: JSONObject, ownerUserId: String): String {
+        require(ownerUserId.isNotBlank()) { "An authenticated Pace account is required for Health Connect imports" }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val current = readRaw(prefs)
         val id = UUID.randomUUID().toString()
-        val encrypted = QueueCrypto.encrypt(payload.toString())
+        val ownedPayload = JSONObject(payload.toString()).put("owner_user_id", ownerUserId)
+        val encrypted = QueueCrypto.encrypt(ownedPayload.toString())
         current.put(
             JSONObject()
                 .put("id", id)
@@ -68,10 +83,11 @@ object PendingHealthQueue {
     }
 
     @Synchronized
-    fun peek(context: Context): JSONArray = readForDelivery(context).items
+    fun peek(context: Context): JSONArray = readForDelivery(context, activeAccountId(context)).items
 
     @Synchronized
-    fun readForDelivery(context: Context): DeliveryResult {
+    fun readForDelivery(context: Context, userId: String): DeliveryResult {
+        if (userId.isBlank()) return DeliveryResult(JSONArray(), 0, false)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val current = readRaw(prefs)
         val result = JSONArray()
@@ -90,10 +106,12 @@ object PendingHealthQueue {
                     item.getString("ciphertext"),
                     item.getString("iv"),
                 )
+                val payload = JSONObject(plaintext)
+                if (payload.optString("owner_user_id") != userId) continue
                 result.put(
                     JSONObject()
                         .put("id", item.getString("id"))
-                        .put("payload", JSONObject(plaintext))
+                        .put("payload", payload)
                         .put("createdAt", item.optLong("createdAt")),
                 )
             } catch (error: QueueCrypto.KeyUnavailableException) {
@@ -108,7 +126,8 @@ object PendingHealthQueue {
     }
 
     @Synchronized
-    fun acknowledge(context: Context, id: String): Boolean {
+    fun acknowledge(context: Context, id: String, expectedUserId: String): Boolean {
+        if (id.isBlank() || expectedUserId.isBlank()) return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val current = readRaw(prefs)
         val remaining = JSONArray()
@@ -118,6 +137,10 @@ object PendingHealthQueue {
             if (item == null) {
                 remaining.put(current.opt(i))
             } else if (item.optString("id") == id) {
+                val owner = try {
+                    JSONObject(QueueCrypto.decrypt(item.getString("ciphertext"), item.getString("iv"))).optString("owner_user_id")
+                } catch (_: Exception) { return false }
+                if (owner != expectedUserId) return false
                 removed = true
             } else {
                 remaining.put(item)
