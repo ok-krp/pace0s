@@ -84,7 +84,7 @@ function SportPage() {
         endedAt: row.ended_at ? Date.parse(String(row.ended_at)) : undefined,
         durationMin: row.duration_min == null ? undefined : Number(row.duration_min),
         notes: row.notes ? String(row.notes) : undefined,
-        isTemporary: Boolean(row.is_temporary),
+        isTemporary: Boolean(row.is_temporary) && !row.ended_at,
         updatedAt: row.updated_at ? String(row.updated_at) : undefined,
         exercises: (Array.isArray(row.sport_workout_exercises) ? row.sport_workout_exercises : []).map((exercise) => {
           const item = exercise as Record<string, unknown>;
@@ -272,14 +272,14 @@ function SportPage() {
     }, { onConflict: "id" });
     if (sessionError) throw sessionError;
 
-    // Deleting workout exercises cascades to their sets; parent remains stable.
-    const { error: clearExercisesError } = await supabase
-      .from("sport_workout_exercises")
-      .delete()
-      .eq("session_id", normalizedSession.id);
-    if (clearExercisesError) throw clearExercisesError;
-
     try {
+      // Deleting workout exercises cascades to their sets; parent remains stable.
+      const { error: clearExercisesError } = await supabase
+        .from("sport_workout_exercises")
+        .delete()
+        .eq("session_id", normalizedSession.id);
+      if (clearExercisesError) throw clearExercisesError;
+
       const workoutExercises = normalizedExercises.map((exercise, position) => ({
         id: crypto.randomUUID(),
         session_id: normalizedSession.id,
@@ -359,7 +359,7 @@ function SportPage() {
       }).then(() => {
         if (revision === cloudSaveRevisionRef.current) autosaveErrorRef.current = null;
       });
-    }, 450);
+    }, 800);
 
     return () => window.clearTimeout(timer);
   }, [active, exs, persistCloudSession]);
