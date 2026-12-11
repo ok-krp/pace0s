@@ -66,7 +66,7 @@ function GroupedNav({ currentPath, onNavigate }: { currentPath: string; onNaviga
   </nav>;
 }
 
-function BottomNav({ currentPath, onNavigate }: { currentPath: string; onNavigate?: () => void }) { return <div className="mt-auto pt-4 border-t border-[color-mix(in_oklab,white_calc(var(--glass-edge)*30%),transparent)] space-y-0.5"><NavLink to="/profile" active={currentPath === "/profile"} onClick={onNavigate} /><NavLink to="/settings" active={currentPath === "/settings"} onClick={onNavigate} /></div>; }
+function BottomNav({ currentPath, onNavigate }: { currentPath: string; onNavigate?: () => void }) { return <div className="mt-auto flex-none pt-3 border-t border-[color-mix(in_oklab,white_calc(var(--glass-edge)*30%),transparent)] space-y-0.5"><NavLink to="/profile" active={currentPath === "/profile"} onClick={onNavigate} /><NavLink to="/settings" active={currentPath === "/settings"} onClick={onNavigate} /></div>; }
 function SidebarContent({ currentPath, onNavigate }: { currentPath: string; onNavigate?: () => void }) {
   return <>
     <button
@@ -82,7 +82,7 @@ function SidebarContent({ currentPath, onNavigate }: { currentPath: string; onNa
       <GroupedNav currentPath={currentPath} onNavigate={onNavigate} />
     </div>
     <BottomNav currentPath={currentPath} onNavigate={onNavigate} />
-    <div className="flex-none px-3 pt-3 text-[11px] text-muted-foreground">v2 · cloud sync</div>
+    <div className="flex-none px-3 pt-2 text-[11px] text-muted-foreground">v2 · cloud sync</div>
   </>;
 }
 
@@ -127,7 +127,7 @@ export function MobileTopBar() {
             aria-label="Navigation mobile"
             className="pace-mobile-drawer fixed left-0 top-0 bottom-0 z-[9999] flex h-[100dvh] w-[280px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden p-4 xl:hidden"
           >
-            <div className="flex h-full min-h-0 flex-col">
+            <div className="flex w-full min-h-0 flex-1 flex-col">
               <div className="flex items-center justify-between flex-none pb-3">
                 <div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Navigation</div>
                 <button
