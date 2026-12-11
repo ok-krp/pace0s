@@ -101,7 +101,7 @@
     "bip39": "^3.1.2",
     "@capacitor/android": "^8.5.2",
     "@capacitor/core": "^9.0.0",
-    "@capgo/capacitor-health": "^8.11.2"
+    "@capgo/capacitor-health": "^9.0.0"
   },
   "optionalDependencies": {
     "@rolldown/binding-linux-x64-gnu": "1.4.0"
