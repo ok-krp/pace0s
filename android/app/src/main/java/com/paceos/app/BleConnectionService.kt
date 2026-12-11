@@ -140,7 +140,7 @@ class BleConnectionService : Service() {
             }
             BAT_CHAR -> { type = "battery"; value = (b[0].toInt() and 255).toDouble() }
             WEIGHT_CHAR -> { if (b.size < 3) return; val flags = b[0].toInt() and 255; val raw = (b[1].toInt() and 255) or ((b[2].toInt() and 255) shl 8); val kg = if ((flags and 1) == 0) raw * 0.005 else raw * 0.01 * 0.45359237; if (!kg.isFinite() || kg <= 2.0 || kg >= 400.0) return; type = "weight_kg"; value = kg }
-            BODY_COMP_CHAR -> { if (b.size < 3) return; val raw = (b[1].toInt() and 255) or ((b[2].toInt() and 255) shl 8); val pct = raw * 0.1; if (!pct.isFinite() || pct <= 2.0 || pct >= 70.0) return; type = "body_fat_pct"; value = pct }
+            BODY_COMP_CHAR -> { if (b.size < 4) return; val raw = (b[2].toInt() and 255) or ((b[3].toInt() and 255) shl 8); val pct = raw * 0.1; if (!pct.isFinite() || pct <= 2.0 || pct >= 70.0) return; type = "body_fat_pct"; value = pct }
             else -> return
         }
         if (accountId.isBlank()) return

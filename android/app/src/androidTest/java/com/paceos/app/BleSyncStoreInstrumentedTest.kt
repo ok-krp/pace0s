@@ -21,7 +21,9 @@ class BleSyncStoreInstrumentedTest {
         assertEquals(1,BleSyncStore.readForAccount(context,"user-a").length())
         assertEquals(1,BleSyncStore.readForAccount(context,"user-b").length())
         assertEquals(0,BleSyncStore.readForAccount(context,"user-c").length())
-        assertTrue(BleSyncStore.acknowledge(context,"queue-a"))
+        assertFalse(BleSyncStore.acknowledge(context,"queue-a","user-b"))
+        assertEquals(1,BleSyncStore.readForAccount(context,"user-a").length())
+        assertTrue(BleSyncStore.acknowledge(context,"queue-a","user-a"))
         assertEquals(0,BleSyncStore.readForAccount(context,"user-a").length())
         assertEquals(1,BleSyncStore.readForAccount(context,"user-b").length())
     }

@@ -40,12 +40,16 @@ object BleSyncStore {
         return result
     }
     @Synchronized fun pendingCountForAccount(ctx:Context,userId:String):Int=readForAccount(ctx,userId).length()
-    @Synchronized fun acknowledge(ctx:Context,queueId:String):Boolean {
-        if(queueId.isBlank())return false
+    @Synchronized fun acknowledge(ctx:Context,queueId:String,expectedUserId:String):Boolean {
+        if(queueId.isBlank()||expectedUserId.isBlank())return false
         val prefs=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE); val current=readRaw(prefs); val remaining=JSONArray(); var removed=false
         for(index in 0 until current.length()){
             val item=current.optJSONObject(index)?:continue
-            if(item.optString("queue_id")==queueId)removed=true else remaining.put(item)
+            if(item.optString("queue_id")==queueId){
+                val owner=try { JSONObject(BleQueueCrypto.decrypt(item.getString("ciphertext"),item.getString("iv"))).optString("owner_user_id") } catch (_:Exception) { return false }
+                if(owner!=expectedUserId)return false
+                removed=true
+            } else remaining.put(item)
         }
         if(!removed)return false
         check(prefs.edit().putString(QUEUE,remaining.toString()).commit()) { "Unable to acknowledge BLE queue item" }
