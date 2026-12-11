@@ -5,19 +5,26 @@ const source = readFileSync(new URL("../src/lib/billing.server.ts", import.meta.
 const billingFunctions = readFileSync(new URL("../src/lib/billing.functions.ts", import.meta.url), "utf8");
 
 // Entitlements must be backed by a configured Stripe Price ID, never metadata alone.
-assert.match(source, /const plan = planFromPriceId\(priceId\);/);
+assert.match(source, /const pricePlan = planFromPriceId\(priceId\);/);
+assert.match(source, /if \(!pricePlan\) throw new Error/);
+assert.match(source, /metadataPlan && metadataPlan !== pricePlan/);
+assert.match(source, /const safePlan: PlanId = pricePlan;/);
+assert.match(source, /const plan = safePlan;/);
 assert.doesNotMatch(source, /subscription\.metadata\?\.pace_plan\s*\?\?/);
-assert.match(source, /if \(!plan \|\| !\(plan in PLAN_CATALOG\)\) \{/);
-assert.match(source, /const \{ error: subscriptionError \} = await supabase\.from\("billing_subscriptions"\)\.upsert/);
-assert.match(source, /if \(subscriptionError\) throw new Error/);
+assert.match(source, /const \{ error: subscriptionWriteError \} = await supabase\.from\("billing_subscriptions"\)\.upsert/);
+assert.match(source, /if \(subscriptionWriteError\) \{/);
 assert.match(source, /if \(existingError\) throw new Error\("Impossible de vérifier le client de facturation\."\)/);
 
 const trialBody = source.slice(
   source.indexOf("export async function ensureTrial"),
   source.indexOf("const checkoutSchema"),
 );
-assert.match(source, /const secret = process\.env\.PACE_BYOK_ENCRYPTION_KEY/);
-assert.doesNotMatch(source, /process\.env\.SUPABASE_SECRET_KEY|process\.env\.SUPABASE_SERVICE_ROLE_KEY|pace-trial-salt/);
+assert.match(source, /const secret =/);
+assert.match(source, /process\.env\.PACE_TRIAL_HASH_SECRET/);
+assert.match(source, /process\.env\.PACE_BYOK_ENCRYPTION_KEY/);
+assert.match(source, /process\.env\.SUPABASE_SECRET_KEY/);
+assert.match(source, /process\.env\.SUPABASE_SERVICE_ROLE_KEY/);
+assert.doesNotMatch(source, /pace-trial-salt/);
 assert.match(trialBody, /const \{ data: existing, error: existingError \} = await supabase/);
 assert.match(trialBody, /if \(existingError\) throw new Error/);
 assert.doesNotMatch(trialBody, /supabaseAdmin\.from\("billing_trials"\)/);

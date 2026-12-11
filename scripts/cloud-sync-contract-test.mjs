@@ -819,9 +819,11 @@ assert.ok(
   "Consent hydration must ignore decisions from older legal/policy versions",
 );
 assert.ok(
-  legalConsentFunctions.includes("const seenGranularConsents = new Set")
-    && legalConsentFunctions.includes("if (seenGranularConsents.has(key)) continue;"),
-  "Consent hydration must retain the newest row for each granular category, including explicit denials",
+  legalConsentFunctions.includes("resolveGranularConsentOptions(granularRows)")
+    && legalConsentClient.includes("const resolved = new Set<string>()")
+    && legalConsentClient.includes("if (resolved.has(record.consent_type)) continue;")
+    && legalConsentClient.includes("decision_sequence"),
+  "Consent hydration must retain the newest row for each granular category, including explicit denials and deterministic timestamp ties",
 );
 assert.ok(
   legalConsentFunctions.includes("opts.ai = opts.ai_processing")

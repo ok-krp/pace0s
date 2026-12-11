@@ -31,7 +31,10 @@
     "test:anon-table-access": "node scripts/test-anon-table-access-contract.mjs",
     "test:anon-rpc": "node scripts/test-anon-rpc-contract.mjs",
     "test:migration-versions": "node scripts/test-migration-versions.mjs",
-    "test:health-e2ee-rpc-consent": "node scripts/test-health-e2ee-rpc-consent.mjs"
+    "test:health-e2ee-rpc-consent": "node scripts/test-health-e2ee-rpc-consent.mjs",
+    "test:billing-entitlement": "node --experimental-strip-types scripts/test-billing-entitlement-expiry.mjs",
+    "test:ai-cloud-quota": "node scripts/test-ai-cloud-quota-enforcement.mjs",
+    "test:ai-consent": "node scripts/test-ai-consent-policy.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.10",
