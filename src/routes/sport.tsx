@@ -17,6 +17,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { generateSportProgression } from "@/lib/sport-progression.functions";
 
 export const Route = createFileRoute("/sport")({
+  validateSearch: (search: Record<string, unknown>) => {
+    const tab = typeof search.tab === "string" && search.tab.length <= 160 ? search.tab : undefined;
+    return tab ? { tab } : {};
+  },
   head: () => ({ meta: [{ title: "Sport — Pace" }, { name: "description", content: "Exercices, programmes, séances : votre suivi sportif tout-en-un." }] }),
   component: SportPage,
 });
@@ -42,6 +46,7 @@ function getWorkingSets(sets: SessionSet[]) {
 }
 
 function SportPage() {
+  const { tab: requestedTab } = Route.useSearch();
   const [exs, setExs] = useLocalState<Exercise[]>("pace.sport.exercises", []);
   const [progs, setProgs] = useLocalState<Program[]>("pace.sport.programs", []);
   const [sessions, setSessions] = useLocalState<WorkoutSession[]>("pace.sport.sessions", []);
@@ -50,9 +55,16 @@ function SportPage() {
   const [cloudHistoryReady, setCloudHistoryReady] = useState(false);
   const [progressionLoading, setProgressionLoading] = useState(false);
   const generateProgression = useServerFn(generateSportProgression);
-  const [tab, setTab] = useState("sessions");
+  const [tab, setTab] = useState(requestedTab ?? "sessions");
   const [focusEx, setFocusEx] = useState<string | null>(null);
   const openOverload = useCallback((exerciseId: string) => { setFocusEx(exerciseId); setTab("overload"); }, []);
+  useEffect(() => {
+    if (!requestedTab) return;
+    const fixedTabs = ["sessions", "archived", "exercises", "overload", "history"];
+    const isProgramTab = progs.some((program) => !program.isArchived && requestedTab === "program-" + program.id);
+    if (fixedTabs.includes(requestedTab) || isProgramTab) setTab(requestedTab);
+  }, [requestedTab, progs]);
+
   const todayDow = new Date().getDay();
 
   const loadCloudSportHistory = useCallback(async () => {

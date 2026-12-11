@@ -218,9 +218,9 @@ function Dashboard() {
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Sport du jour</div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={() => navigate({ to: "/sport" })} className="rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">Séances</button>
-          <button type="button" onClick={() => navigate({ to: "/sport" })} className="rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">Surcharge</button>
-          <button type="button" onClick={() => navigate({ to: "/sport" })} className="rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">+ Exercice</button>
+          <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: "sessions" } })} className="rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">Séances</button>
+          <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: "overload" } })} className="rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">Surcharge</button>
+          <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: activeWorkout?.programId ? "program-" + activeWorkout.programId : scheduledWorkout ? "program-" + scheduledWorkout.id : "exercises" } })} className="rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">+ Exercice</button>
         </div>
       </div>
       <div className="flex items-start justify-between gap-3 mb-3">
@@ -248,7 +248,7 @@ function Dashboard() {
                   <div className="text-sm font-semibold truncate">{meta?.name ?? "Exercice"}</div>
                   <div className="text-[11px] text-muted-foreground truncate">{exercise.sets.length} séries × {firstSet?.reps ?? 0} reps · {firstSet?.weight ?? 0} kg</div>
                 </div>
-                <button type="button" onClick={() => navigate({ to: "/sport" })} className="shrink-0 rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">Modifier</button>
+                <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: activeWorkout?.programId ? "program-" + activeWorkout.programId : scheduledWorkout ? "program-" + scheduledWorkout.id : "exercises" } })} className="shrink-0 rounded-lg glass-thin px-2.5 py-1.5 text-[11px] font-medium">Modifier</button>
               </div>;
             })}
           </div>
@@ -257,7 +257,7 @@ function Dashboard() {
         <div className="text-xs text-muted-foreground">Volume validé : <span className="font-mono font-semibold text-foreground">{Math.round(homeValidatedVolume).toLocaleString("fr-FR")} / {Math.round(homePlannedVolume).toLocaleString("fr-FR")} kg</span></div>
         <div className="flex items-center gap-2">
           {!activeWorkout && scheduledWorkout && <button type="button" onClick={startHomeWorkout} className="text-xs font-medium text-primary">Démarrer →</button>}
-          <button type="button" onClick={() => navigate({ to: "/sport" })} className="text-xs font-semibold text-primary">Gérer la séance →</button>
+          <button type="button" onClick={() => navigate({ to: "/sport", search: { tab: activeWorkout?.programId ? "program-" + activeWorkout.programId : scheduledWorkout ? "program-" + scheduledWorkout.id : "sessions" } })} className="text-xs font-semibold text-primary">Gérer la séance →</button>
         </div>
       </div>
     </motion.div>
