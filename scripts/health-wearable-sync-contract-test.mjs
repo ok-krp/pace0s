@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+const read = (file) => fs.readFileSync(path.join(process.cwd(), file), "utf8");
+const watch=read("src/components/WatchManager.tsx"), bleManager=read("src/components/BleDeviceManager.tsx");
+const nativeBridge=read("src/lib/native-watch-bridge.ts"), importLog=read("src/lib/import-log.ts");
+const bleStore=read("android/app/src/main/java/com/paceos/app/BleSyncStore.kt");
+const bleService=read("android/app/src/main/java/com/paceos/app/BleConnectionService.kt");
+const mainActivity=read("android/app/src/main/java/com/paceos/app/MainActivity.kt");
+const boot=read("android/app/src/main/java/com/paceos/app/BleBootReceiver.kt");
+const apple=read("src/components/HealthSourcesSection.tsx"), healthKit=read("ios/PaceHealthKitBridge.swift");
+const health=read("src/hooks/use-health.tsx"), root=read("src/routes/__root.tsx");
+const healthReader=read("android/app/src/main/java/com/paceos/app/HealthConnectReader.kt");
+const healthWorker=read("android/app/src/main/java/com/paceos/app/HealthSyncWorker.kt");
+const healthBridge=read("src/lib/health-connect-bridge.ts");
+assert.match(watch,/insertEncryptedHealthSamples/); assert.match(watch,/encryptHealthSampleForUpload/); assert.doesNotMatch(watch,/insertHealthSamples/);
+assert.match(watch,/uuid: 0x181d[\s\S]*char: 0x2a9d[\s\S]*parse: parseWeight/);
+assert.match(watch,/uuid: 0x181b[\s\S]*char: 0x2a9c[\s\S]*parse: parseBodyFat/);
+assert.match(watch,/acknowledgeNativeWatchSample/); assert.match(watch,/setSyncError\(/);
+assert.doesNotMatch(watch,/setInterval\(\(\) => void readAll\(\), 5000\)/);
+assert.match(watch,/ownerUserId !== user\?\.id/);
+assert.match(bleManager,/insertEncryptedHealthSamples/); assert.match(bleManager,/body_fat_pct/); assert.doesNotMatch(bleManager,/insertHealthSamples/);
+assert.match(bleManager,/rememberSamples\(chunk\)/); assert.match(importLog,/options: \{ remember\?: boolean \}/); assert.match(importLog,/export function rememberSamples/);
+assert.match(nativeBridge,/setAccountId\?: \(userId: string\) => void/); assert.match(nativeBridge,/acknowledgeSample\?: \(queueId: string\) => void/);
+assert.match(nativeBridge,/requestPendingSamples\?\.\(\)/); assert.match(nativeBridge,/owner_user_id\?: string/);
+assert.match(bleStore,/BleQueueCrypto\.encrypt/); assert.match(bleStore,/readForAccount\(ctx:Context,userId:String\)/);
+assert.match(bleStore,/fun acknowledge\(ctx:Context,queueId:String,expectedUserId:String\)/); assert.match(bleStore,/payload\.optString\("owner_user_id"\)!=userId/);
+assert.match(bleService,/BODY_COMP_SERVICE/); assert.match(bleService,/parseWeightScale\(b, receivedAt\)/); assert.match(bleService,/parseBodyComposition\(b, receivedAt\)/); assert.match(bleService,/type = "weight_kg"/); assert.match(bleService,/0\.45359237/);
+assert.match(bleService,/"owner_user_id", accountId/); assert.match(mainActivity,/fun setAccountId\(userId:String\)/); assert.match(mainActivity,/BleSyncStore\.acknowledge\(this@MainActivity,id,BleSyncStore\.activeAccountId\(this@MainActivity\)\)/);
+assert.match(mainActivity,/BleSyncStore\.readForAccount\(this,userId\)/); assert.match(boot,/EXTRA_USER_ID/); assert.match(root,/if \(!loading\) \{ setNativeWatchAccountId/);
+assert.match(apple,/encryptHealthSampleForUpload/); assert.doesNotMatch(apple,/encryptHealthPayload/);
+assert.match(healthKit,/sample\.uuid\.uuidString/); assert.match(healthKit,/\.bodyFatPercentage/);
+assert.match(healthKit,/HKCategoryValueSleepAnalysis/); assert.match(healthKit,/exercise_duration_min/);
+assert.match(health,/body_fat_pct/); assert.match(health,/body_water_mass_kg/); assert.match(health,/bone_mass_kg/); assert.match(health,/lean_mass_kg/); assert.match(health,/height_m/); assert.match(health,/basal_metabolic_rate_kcal/);
+assert.match(root,/setNativeWatchAccountId\(user\?\.id \?\? null\)/);
+assert.match(healthReader,/aggregateTimestamp = dayStart\.toInstant\(\)/);
+for (const recordType of ["BodyFatRecord", "BodyWaterMassRecord", "BoneMassRecord", "LeanBodyMassRecord", "HeightRecord", "BasalMetabolicRateRecord"]) {
+  assert.ok(healthReader.includes(`ReadRecordsRequest(${recordType}::class`), `Health Connect must import ${recordType}`);
+  assert.ok(healthReader.includes(`getReadPermission(${recordType}::class`), `Health Connect must request ${recordType} permission`);
+}
+for (const permission of ["READ_BODY_FAT", "READ_BODY_WATER_MASS", "READ_BONE_MASS", "READ_LEAN_BODY_MASS", "READ_HEIGHT", "READ_BASAL_METABOLIC_RATE"]) {
+  assert.ok(read("android/app/src/main/AndroidManifest.xml").includes(`android.permission.health.${permission}`), `Manifest missing ${permission}`);
+}
+assert.match(healthReader,/percentage\.value/);
+assert.match(healthReader,/mass\.inKilograms/);
+assert.match(healthReader,/height\.inMeters/);
+assert.match(healthReader,/inKilocaloriesPerDay/);
+assert.match(healthWorker,/activeAccountId\(applicationContext\)/);
+assert.match(healthWorker,/fun readForDelivery\(context: Context, userId: String\)/);
+assert.match(healthWorker,/owner_user_id/);
+assert.match(healthBridge,/setAccountId\?: \(userId: string\) => void/);
+assert.match(healthBridge,/setNativeHealthConnectAccountId/);
+console.log("Health wearable sync contract: OK");

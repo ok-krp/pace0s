@@ -4,6 +4,12 @@ import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.BasalMetabolicRateRecord
+import androidx.health.connect.client.records.BodyFatRecord
+import androidx.health.connect.client.records.BodyWaterMassRecord
+import androidx.health.connect.client.records.BoneMassRecord
+import androidx.health.connect.client.records.HeightRecord
+import androidx.health.connect.client.records.LeanBodyMassRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
@@ -37,6 +43,12 @@ class HealthConnectReader(context: Context) {
             HealthPermission.getReadPermission(SleepSessionRecord::class),
             HealthPermission.getReadPermission(ExerciseSessionRecord::class),
             HealthPermission.getReadPermission(WeightRecord::class),
+            HealthPermission.getReadPermission(BodyFatRecord::class),
+            HealthPermission.getReadPermission(BodyWaterMassRecord::class),
+            HealthPermission.getReadPermission(BoneMassRecord::class),
+            HealthPermission.getReadPermission(LeanBodyMassRecord::class),
+            HealthPermission.getReadPermission(HeightRecord::class),
+            HealthPermission.getReadPermission(BasalMetabolicRateRecord::class),
         )
         val BACKGROUND_READ_PERMISSION = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
     }
@@ -48,8 +60,9 @@ class HealthConnectReader(context: Context) {
 
         for (offset in 0 until days) {
             val dayStart = now.minusDays(offset).with(LocalTime.MIDNIGHT)
-            val dayEnd = if (offset == 0L) now else dayStart.plusDays(1)
-            val range = TimeRangeFilter.between(dayStart.toInstant(), dayEnd.toInstant())
+            val rangeEnd = if (offset == 0L) now else dayStart.plusDays(1)
+            val range = TimeRangeFilter.between(dayStart.toInstant(), rangeEnd.toInstant())
+            val aggregateTimestamp = dayStart.toInstant()
             val dayKey = dayStart.toLocalDate().toString()
             val aggregate = client.aggregate(AggregateRequest(
                 metrics = setOf(
@@ -60,10 +73,10 @@ class HealthConnectReader(context: Context) {
                 ),
                 timeRangeFilter = range,
             ))
-            aggregate[StepsRecord.COUNT_TOTAL]?.let { add(out, dayEnd.toInstant(), "steps", it.toDouble(), "health_connect", "daily:steps:$dayKey") }
-            aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { add(out, dayEnd.toInstant(), "kcal_active", it.inKilocalories, "health_connect", "daily:kcal_active:$dayKey") }
-            aggregate[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { add(out, dayEnd.toInstant(), "kcal_total", it.inKilocalories, "health_connect", "daily:kcal_total:$dayKey") }
-            aggregate[DistanceRecord.DISTANCE_TOTAL]?.let { add(out, dayEnd.toInstant(), "distance_m", it.inMeters, "health_connect", "daily:distance_m:$dayKey") }
+            aggregate[StepsRecord.COUNT_TOTAL]?.let { add(out, aggregateTimestamp, "steps", it.toDouble(), "health_connect", "daily:steps:$dayKey") }
+            aggregate[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.let { add(out, aggregateTimestamp, "kcal_active", it.inKilocalories, "health_connect", "daily:kcal_active:$dayKey") }
+            aggregate[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { add(out, aggregateTimestamp, "kcal_total", it.inKilocalories, "health_connect", "daily:kcal_total:$dayKey") }
+            aggregate[DistanceRecord.DISTANCE_TOTAL]?.let { add(out, aggregateTimestamp, "distance_m", it.inMeters, "health_connect", "daily:distance_m:$dayKey") }
         }
 
         val historyRange = TimeRangeFilter.between(now.minusDays(days).toInstant(), now.toInstant())
@@ -75,6 +88,24 @@ class HealthConnectReader(context: Context) {
         }
         client.readRecords(ReadRecordsRequest(WeightRecord::class, historyRange)).records.forEach { record ->
             add(out, record.time, "weight_kg", record.weight.inKilograms, origin(record), "weight:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(BodyFatRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "body_fat_pct", record.percentage.value, origin(record), "body_fat:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(BodyWaterMassRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "body_water_mass_kg", record.mass.inKilograms, origin(record), "body_water:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(BoneMassRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "bone_mass_kg", record.mass.inKilograms, origin(record), "bone_mass:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(LeanBodyMassRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "lean_mass_kg", record.mass.inKilograms, origin(record), "lean_mass:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(HeightRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "height_m", record.height.inMeters, origin(record), "height:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(BasalMetabolicRateRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "basal_metabolic_rate_kcal", record.basalMetabolicRate.inKilocaloriesPerDay, origin(record), "bmr:${recordId(record)}")
         }
         client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, historyRange)).records.forEach { record ->
             val duration = ChronoUnit.SECONDS.between(record.startTime, record.endTime).toDouble() / 60.0

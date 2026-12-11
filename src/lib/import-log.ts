@@ -31,7 +31,7 @@ function hashSample(s: { ts: string; type: string; source: string; value: number
 }
 
 /** Retourne uniquement les échantillons non déjà vus, et mémorise les nouveaux. */
-export function dedupeSamples<T extends { ts: string; type: string; source: string; value: number }>(samples: T[]): { fresh: T[]; skipped: number } {
+export function dedupeSamples<T extends { ts: string; type: string; source: string; value: number }>(samples: T[], options: { remember?: boolean } = {}): { fresh: T[]; skipped: number } {
   const seen = new Set(safeReadArr<string>(SEEN_KEY));
   const fresh: T[] = [];
   let skipped = 0;
@@ -42,10 +42,21 @@ export function dedupeSamples<T extends { ts: string; type: string; source: stri
     fresh.push(s);
   }
   // rolling window
+  if (options.remember !== false) persistSeen(seen);
+  return { fresh, skipped };
+}
+
+function persistSeen(seen: Set<string>) {
   let arr = Array.from(seen);
   if (arr.length > SEEN_MAX) arr = arr.slice(arr.length - SEEN_MAX);
   safeWrite(SEEN_KEY, arr);
-  return { fresh, skipped };
+}
+
+/** Commit import identities only after a successful cloud write. */
+export function rememberSamples<T extends { ts: string; type: string; source: string; value: number }>(samples: T[]) {
+  const seen = new Set(safeReadArr<string>(SEEN_KEY));
+  for (const sample of samples) seen.add(hashSample(sample));
+  persistSeen(seen);
 }
 
 export function logImport(entry: Omit<ImportEntry, "ts"> & { ts?: string }) {

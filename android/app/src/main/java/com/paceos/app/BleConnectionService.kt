@@ -23,6 +23,7 @@ class BleConnectionService : Service() {
         const val ACTION_DISCONNECT = "com.paceos.app.BLE_DISCONNECT"
         const val EXTRA_ADDRESS = "address"
         const val EXTRA_NAME = "name"
+        const val EXTRA_USER_ID = "user_id"
         const val CHANNEL_ID = "pace_watch"
         const val NOTIFICATION_ID = 4101
         private val HR_SERVICE = UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb")
@@ -31,12 +32,15 @@ class BleConnectionService : Service() {
         private val BAT_CHAR = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
         private val WEIGHT_SERVICE = UUID.fromString("0000181d-0000-1000-8000-00805f9b34fb")
         private val WEIGHT_CHAR = UUID.fromString("00002a9d-0000-1000-8000-00805f9b34fb")
+        private val BODY_COMP_SERVICE = UUID.fromString("0000181b-0000-1000-8000-00805f9b34fb")
+        private val BODY_COMP_CHAR = UUID.fromString("00002a9c-0000-1000-8000-00805f9b34fb")
         private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
 
     private var gatt: BluetoothGatt? = null
     private var address: String? = null
     private var deviceName = "Montre"
+    private var accountId = ""
     private var attempts = 0
     private val handler = Handler(mainLooper)
     private var reconnectRunnable: Runnable? = null
@@ -49,6 +53,7 @@ class BleConnectionService : Service() {
         BleSyncStore.device(this)?.let { (savedAddress, savedName) ->
             address = savedAddress
             deviceName = savedName
+            accountId = BleSyncStore.deviceUserId(this)
         }
         startForeground(NOTIFICATION_ID, notification("Connexion de la montre en arrière-plan"))
         if (address != null) handler.post { connect() }
@@ -59,8 +64,9 @@ class BleConnectionService : Service() {
             ACTION_CONNECT -> {
                 address = intent.getStringExtra(EXTRA_ADDRESS)
                 deviceName = intent.getStringExtra(EXTRA_NAME) ?: "Montre"
-                if (!address.isNullOrBlank()) {
-                    BleSyncStore.saveDevice(this, address!!, deviceName)
+                accountId = intent.getStringExtra(EXTRA_USER_ID) ?: accountId
+                if (!address.isNullOrBlank() && accountId.isNotBlank()) {
+                    BleSyncStore.saveDevice(this, address!!, deviceName, accountId)
                     cancelReconnect()
                     connect()
                 }
@@ -72,6 +78,7 @@ class BleConnectionService : Service() {
     }
 
     private fun connect() {
+        if (accountId.isBlank()) return
         val addr = address ?: return
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
             status("permission_missing", "Permission Bluetooth manquante"); return
@@ -103,6 +110,7 @@ class BleConnectionService : Service() {
             subscribe(g, HR_SERVICE, HR_CHAR)
             subscribe(g, BAT_SERVICE, BAT_CHAR)
             subscribe(g, WEIGHT_SERVICE, WEIGHT_CHAR)
+            subscribe(g, BODY_COMP_SERVICE, BODY_COMP_CHAR)
             status("ready", "$deviceName prêt — synchronisation active")
         }
 
@@ -121,22 +129,51 @@ class BleConnectionService : Service() {
 
     private fun parse(uuid: UUID, b: ByteArray) {
         if (b.isEmpty()) return
-        val type: String
-        val value: Double
-        when (uuid) {
+        val receivedAt = System.currentTimeMillis()
+        val measurements = when (uuid) {
             HR_CHAR -> {
-                val f = b[0].toInt() and 255
-                val hr = if ((f and 1) == 0) b.getOrNull(1)?.toInt()?.and(255) ?: return
-                else if (b.size >= 3) (b[1].toInt() and 255) or ((b[2].toInt() and 255) shl 8) else return
-                type = "heart_rate"; value = hr.toDouble()
+                val flags = b[0].toInt() and 255
+                val bpm = if ((flags and 1) == 0) {
+                    b.getOrNull(1)?.toInt()?.and(255) ?: return
+                } else {
+                    if (b.size < 3) return
+                    (b[1].toInt() and 255) or ((b[2].toInt() and 255) shl 8)
+                }
+                listOf(BleScaleMeasurementParser.Measurement("heart_rate", bpm.toDouble(), receivedAt))
             }
-            BAT_CHAR -> { type = "battery"; value = (b[0].toInt() and 255).toDouble() }
-            WEIGHT_CHAR -> { if (b.size < 3) return; val raw = (b[1].toInt() and 255) or ((b[2].toInt() and 255) shl 8); type = "weight"; value = raw * 0.005 }
-            else -> return
+            BAT_CHAR -> listOf(BleScaleMeasurementParser.Measurement("battery", (b[0].toInt() and 255).toDouble(), receivedAt))
+            WEIGHT_CHAR -> BleScaleMeasurementParser.parseWeightScale(b, receivedAt)
+            BODY_COMP_CHAR -> BleScaleMeasurementParser.parseBodyComposition(b, receivedAt)
+            else -> emptyList()
         }
-        val sample = JSONObject().put("ts", System.currentTimeMillis()).put("type", type).put("value", value).put("source", "ble:$deviceName")
-        BleSyncStore.enqueue(this, sample)
-        sendBroadcast(Intent("com.paceos.app.BLE_SAMPLE").setPackage(packageName).putExtra("sample", sample.toString()))
+        measurements.forEach(::persistMeasurement)
+    }
+
+    private fun persistMeasurement(measurement: BleScaleMeasurementParser.Measurement) {
+        if (accountId.isBlank()) return
+        val deviceId = address ?: return
+        val queueId = UUID.randomUUID().toString()
+        val sample = JSONObject()
+            .put("ts", measurement.timestampMs)
+            .put("type", measurement.type)
+            .put("value", measurement.value)
+            .put("source", "ble:$deviceName")
+            .put("source_id", deviceId)
+            // queue_id is an ACK token only; it must never affect the cross-device dedupe hash.
+            .put("external_id", "ble:$deviceId:${measurement.type}:${measurement.timestampMs}:${measurement.value}")
+            .put("queue_id", queueId)
+            .put("owner_user_id", accountId)
+        try {
+            BleSyncStore.enqueue(this, sample)
+        } catch (_: Exception) {
+            status("queue_error", "Impossible de conserver une mesure BLE en sécurité")
+            return
+        }
+        sendBroadcast(
+            Intent("com.paceos.app.BLE_SAMPLE")
+                .setPackage(packageName)
+                .putExtra("sample", sample.toString()),
+        )
     }
 
     private fun reconnect() {
@@ -151,7 +188,7 @@ class BleConnectionService : Service() {
 
     private fun disconnect(clear: Boolean) {
         cancelReconnect()
-        if (clear) { address = null; BleSyncStore.clearDevice(this) }
+        if (clear) { address = null; accountId = ""; BleSyncStore.clearDevice(this) }
         gatt?.disconnect(); gatt?.close(); gatt = null
         stopSelf()
     }
