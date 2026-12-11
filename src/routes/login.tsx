@@ -20,19 +20,34 @@ function safeNext(next: string): string {
 }
 
 function getAppOrigin(): string {
-  const configured = import.meta.env.VITE_SITE_URL?.trim().replace(/\/$/, "");
-  if (configured) return configured;
-
-  // Vercel's per-deployment hostnames are disposable. OAuth must return to the
-  // durable branch alias so the callback never targets an expired deployment.
   const hostname = window.location.hostname.toLowerCase();
+
+  // OAuth must never return to an immutable per-deployment Vercel hostname:
+  // such hosts stop resolving when their Preview deployment is deleted.
   const stableVercelHosts = new Set([
     "pace0s.vercel.app",
     "pace0s-ok-s-projects25.vercel.app",
     "pace0s-git-main-ok-s-projects25.vercel.app",
+    "pace0s-preview-ok-s-projects25.vercel.app",
   ]);
-  if (hostname.endsWith(".vercel.app") && !stableVercelHosts.has(hostname)) {
-    return "https://pace0s-git-feature-account-synced-appear-df964a-ok-s-projects25.vercel.app";
+
+  if (hostname.endsWith(".vercel.app")) {
+    if (stableVercelHosts.has(hostname)) return window.location.origin;
+
+    // Send all disposable Preview URLs to the durable Preview callback origin.
+    return "https://pace0s-preview-ok-s-projects25.vercel.app";
+  }
+
+  const configured = import.meta.env.VITE_SITE_URL?.trim();
+  if (configured) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === "https:" || url.hostname === "localhost") {
+        return url.origin;
+      }
+    } catch {
+      console.warn("[Auth] Ignoring invalid VITE_SITE_URL");
+    }
   }
 
   return window.location.origin;
