@@ -33,4 +33,5 @@ jobs:
       - run: bun run test:supabase-config
       - run: bun run test:rich-note-sanitization
       - run: bun run test:byok
+      - run: bun run test:health-e2ee-upsert-migration
       - run: bun run lint
