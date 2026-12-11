@@ -4,6 +4,12 @@ import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.BasalMetabolicRateRecord
+import androidx.health.connect.client.records.BodyFatRecord
+import androidx.health.connect.client.records.BodyWaterMassRecord
+import androidx.health.connect.client.records.BoneMassRecord
+import androidx.health.connect.client.records.HeightRecord
+import androidx.health.connect.client.records.LeanBodyMassRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
@@ -37,6 +43,12 @@ class HealthConnectReader(context: Context) {
             HealthPermission.getReadPermission(SleepSessionRecord::class),
             HealthPermission.getReadPermission(ExerciseSessionRecord::class),
             HealthPermission.getReadPermission(WeightRecord::class),
+            HealthPermission.getReadPermission(BodyFatRecord::class),
+            HealthPermission.getReadPermission(BodyWaterMassRecord::class),
+            HealthPermission.getReadPermission(BoneMassRecord::class),
+            HealthPermission.getReadPermission(LeanBodyMassRecord::class),
+            HealthPermission.getReadPermission(HeightRecord::class),
+            HealthPermission.getReadPermission(BasalMetabolicRateRecord::class),
         )
         val BACKGROUND_READ_PERMISSION = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
     }
@@ -76,6 +88,24 @@ class HealthConnectReader(context: Context) {
         }
         client.readRecords(ReadRecordsRequest(WeightRecord::class, historyRange)).records.forEach { record ->
             add(out, record.time, "weight_kg", record.weight.inKilograms, origin(record), "weight:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(BodyFatRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "body_fat_pct", record.percentage.value, origin(record), "body_fat:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(BodyWaterMassRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "body_water_mass_kg", record.mass.inKilograms, origin(record), "body_water:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(BoneMassRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "bone_mass_kg", record.mass.inKilograms, origin(record), "bone_mass:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(LeanBodyMassRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "lean_mass_kg", record.mass.inKilograms, origin(record), "lean_mass:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(HeightRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "height_m", record.height.inMeters, origin(record), "height:${recordId(record)}")
+        }
+        client.readRecords(ReadRecordsRequest(BasalMetabolicRateRecord::class, historyRange)).records.forEach { record ->
+            add(out, record.time, "basal_metabolic_rate_kcal", record.basalMetabolicRate.inKilocaloriesPerDay, origin(record), "bmr:${recordId(record)}")
         }
         client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, historyRange)).records.forEach { record ->
             val duration = ChronoUnit.SECONDS.between(record.startTime, record.endTime).toDouble() / 60.0

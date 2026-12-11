@@ -9,14 +9,18 @@ import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/
 
 export type HealthToday = {
   steps: number; kcalActive: number; kcalTotal: number; distanceM: number; sleepMin: number; exerciseMin: number;
-  heartRate: number | null; restingHeartRate: number | null; weightKg: number | null; bodyFatPct: number | null; oxygenSaturation: number | null;
+  heartRate: number | null; restingHeartRate: number | null; weightKg: number | null; bodyFatPct: number | null;
+  bodyWaterMassKg: number | null; boneMassKg: number | null; leanMassKg: number | null; heightM: number | null; basalMetabolicRateKcal: number | null;
+  oxygenSaturation: number | null;
   temperatureC: number | null; cadenceRpm: number | null; powerW: number | null; sources: Record<string, string | null>;
   lastSource: string | null; lastTs: string | null; count: number;
 };
 
 const EMPTY: HealthToday = {
   steps: 0, kcalActive: 0, kcalTotal: 0, distanceM: 0, sleepMin: 0, exerciseMin: 0,
-  heartRate: null, restingHeartRate: null, weightKg: null, bodyFatPct: null, oxygenSaturation: null,
+  heartRate: null, restingHeartRate: null, weightKg: null, bodyFatPct: null,
+  bodyWaterMassKg: null, boneMassKg: null, leanMassKg: null, heightM: null, basalMetabolicRateKcal: null,
+  oxygenSaturation: null,
   temperatureC: null, cadenceRpm: null, powerW: null, sources: {}, lastSource: null, lastTs: null, count: 0,
 };
 
@@ -37,6 +41,7 @@ type EncryptedHealthRecord = {
 const SAMPLE_TYPES = new Set([
   "steps", "kcal_active", "kcal_total", "heart_rate", "resting_heart_rate",
   "distance_m", "sleep_min", "exercise_duration_min", "weight_kg", "body_fat_pct",
+  "body_water_mass_kg", "bone_mass_kg", "lean_mass_kg", "height_m", "basal_metabolic_rate_kcal",
   "oxygen_saturation", "temperature_c", "cadence_rpm", "power_w",
 ]);
 
@@ -66,6 +71,7 @@ function aggregateHealthSamples(samples: HealthSample[], timeZone: string): Heal
 
   const sum = (type: string) =>
     today.filter((sample) => sample.type === type).reduce((total, sample) => total + Number(sample.value), 0);
+  const allLatest = (type: string) => samples.filter((sample) => sample.type === type).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))[0] ?? null;
   const latest = (type: string) => today.find((sample) => sample.type === type)?.value ?? null;
   const latestSource = (type: string) => today.find((sample) => sample.type === type)?.source ?? null;
 
@@ -78,14 +84,19 @@ function aggregateHealthSamples(samples: HealthSample[], timeZone: string): Heal
     exerciseMin: Math.round(sum("exercise_duration_min")),
     heartRate: latest("heart_rate"),
     restingHeartRate: latest("resting_heart_rate"),
-    weightKg: latest("weight_kg"),
-    bodyFatPct: latest("body_fat_pct"),
+    weightKg: allLatest("weight_kg")?.value ?? null,
+    bodyFatPct: allLatest("body_fat_pct")?.value ?? null,
+    bodyWaterMassKg: allLatest("body_water_mass_kg")?.value ?? null,
+    boneMassKg: allLatest("bone_mass_kg")?.value ?? null,
+    leanMassKg: allLatest("lean_mass_kg")?.value ?? null,
+    heightM: allLatest("height_m")?.value ?? null,
+    basalMetabolicRateKcal: allLatest("basal_metabolic_rate_kcal")?.value ?? null,
     oxygenSaturation: latest("oxygen_saturation"),
     temperatureC: latest("temperature_c"),
     cadenceRpm: latest("cadence_rpm"),
     powerW: latest("power_w"),
     sources: Object.fromEntries(
-      ["steps", "kcal_active", "kcal_total", "distance_m", "sleep_min", "exercise_duration_min", "heart_rate", "resting_heart_rate", "weight_kg", "body_fat_pct"]
+      ["steps", "kcal_active", "kcal_total", "distance_m", "sleep_min", "exercise_duration_min", "heart_rate", "resting_heart_rate", "weight_kg", "body_fat_pct", "body_water_mass_kg", "bone_mass_kg", "lean_mass_kg", "height_m", "basal_metabolic_rate_kcal"]
         .map((type) => [type, latestSource(type)]),
     ),
     lastSource: today[0]?.source ?? null,
