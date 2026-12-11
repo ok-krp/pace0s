@@ -629,3 +629,38 @@ body:has(.pace-app-shell)::-webkit-scrollbar {
   width: 0;
   height: 0;
 }
+
+
+/* The mobile tab bar is a fixed, opaque surface. Never sample scrolling pixels
+   through a backdrop filter or animated pseudo-element. */
+.pace-mobile-tabbar {
+  position: fixed !important;
+  inset-inline: 0 !important;
+  inset-block-end: 0 !important;
+  top: auto !important;
+  z-index: 110 !important;
+  transform: none !important;
+  isolation: isolate;
+}
+.pace-mobile-tabbar__surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--background) !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.10) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+  contain: paint;
+}
+.pace-mobile-tabbar__surface::before,
+.pace-mobile-tabbar__surface::after {
+  content: none !important;
+  display: none !important;
+}
+.pace-mobile-tabbar__surface a {
+  transform: none !important;
+}
