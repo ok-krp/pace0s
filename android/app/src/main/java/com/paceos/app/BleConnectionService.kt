@@ -129,30 +129,51 @@ class BleConnectionService : Service() {
 
     private fun parse(uuid: UUID, b: ByteArray) {
         if (b.isEmpty()) return
-        val type: String
-        val value: Double
-        when (uuid) {
+        val receivedAt = System.currentTimeMillis()
+        val measurements = when (uuid) {
             HR_CHAR -> {
-                val f = b[0].toInt() and 255
-                val hr = if ((f and 1) == 0) b.getOrNull(1)?.toInt()?.and(255) ?: return
-                else if (b.size >= 3) (b[1].toInt() and 255) or ((b[2].toInt() and 255) shl 8) else return
-                type = "heart_rate"; value = hr.toDouble()
+                val flags = b[0].toInt() and 255
+                val bpm = if ((flags and 1) == 0) {
+                    b.getOrNull(1)?.toInt()?.and(255) ?: return
+                } else {
+                    if (b.size < 3) return
+                    (b[1].toInt() and 255) or ((b[2].toInt() and 255) shl 8)
+                }
+                listOf(BleScaleMeasurementParser.Measurement("heart_rate", bpm.toDouble(), receivedAt))
             }
-            BAT_CHAR -> { type = "battery"; value = (b[0].toInt() and 255).toDouble() }
-            WEIGHT_CHAR -> { if (b.size < 3) return; val flags = b[0].toInt() and 255; val raw = (b[1].toInt() and 255) or ((b[2].toInt() and 255) shl 8); val kg = if ((flags and 1) == 0) raw * 0.005 else raw * 0.01 * 0.45359237; if (!kg.isFinite() || kg <= 2.0 || kg >= 400.0) return; type = "weight_kg"; value = kg }
-            BODY_COMP_CHAR -> { if (b.size < 4) return; val raw = (b[2].toInt() and 255) or ((b[3].toInt() and 255) shl 8); val pct = raw * 0.1; if (!pct.isFinite() || pct <= 2.0 || pct >= 70.0) return; type = "body_fat_pct"; value = pct }
-            else -> return
+            BAT_CHAR -> listOf(BleScaleMeasurementParser.Measurement("battery", (b[0].toInt() and 255).toDouble(), receivedAt))
+            WEIGHT_CHAR -> BleScaleMeasurementParser.parseWeightScale(b, receivedAt)
+            BODY_COMP_CHAR -> BleScaleMeasurementParser.parseBodyComposition(b, receivedAt)
+            else -> emptyList()
         }
+        measurements.forEach(::persistMeasurement)
+    }
+
+    private fun persistMeasurement(measurement: BleScaleMeasurementParser.Measurement) {
         if (accountId.isBlank()) return
-        val timestamp = System.currentTimeMillis()
-        val queueId = UUID.randomUUID().toString()
         val deviceId = address ?: return
-        val sample = JSONObject().put("ts", timestamp).put("type", type).put("value", value)
-            .put("source", "ble:$deviceName").put("source_id", deviceId)
-            .put("external_id", "ble:$deviceId:$type:$timestamp:$queueId")
-            .put("queue_id", queueId).put("owner_user_id", accountId)
-        try { BleSyncStore.enqueue(this, sample) } catch (_: Exception) { status("queue_error", "Impossible de conserver une mesure BLE en sécurité"); return }
-        sendBroadcast(Intent("com.paceos.app.BLE_SAMPLE").setPackage(packageName).putExtra("sample", sample.toString()))
+        val queueId = UUID.randomUUID().toString()
+        val sample = JSONObject()
+            .put("ts", measurement.timestampMs)
+            .put("type", measurement.type)
+            .put("value", measurement.value)
+            .put("source", "ble:$deviceName")
+            .put("source_id", deviceId)
+            // queue_id is an ACK token only; it must never affect the cross-device dedupe hash.
+            .put("external_id", "ble:$deviceId:${measurement.type}:${measurement.timestampMs}:${measurement.value}")
+            .put("queue_id", queueId)
+            .put("owner_user_id", accountId)
+        try {
+            BleSyncStore.enqueue(this, sample)
+        } catch (_: Exception) {
+            status("queue_error", "Impossible de conserver une mesure BLE en sécurité")
+            return
+        }
+        sendBroadcast(
+            Intent("com.paceos.app.BLE_SAMPLE")
+                .setPackage(packageName)
+                .putExtra("sample", sample.toString()),
+        )
     }
 
     private fun reconnect() {
