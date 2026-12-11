@@ -1,6 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { memo, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { memo, useState } from "react";
 import { LayoutDashboard, Moon, Apple, Scale, Briefcase, Calendar, Wallet, Settings, Sparkles, User as UserIcon, Menu, Dumbbell, AlertTriangle, ChevronDown, Wrench, History, Search, Watch, ShoppingCart } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 /* Legacy Radix Sheet imports kept commented for rollback/reference:
@@ -8,24 +7,30 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 */
 import { useNavPrefs, type NavItemKey } from "@/hooks/use-nav-prefs";
 import { useLocalState } from "@/lib/storage";
-import { springSoft, interactiveRing } from "@/lib/motion";
-const NativeNavLink = ({ to, className, children, onClick, draggable, onDragStart }: { to: NavItemKey; className?: string; children: React.ReactNode; onClick?: React.MouseEventHandler<HTMLAnchorElement>; draggable?: boolean; onDragStart?: React.DragEventHandler<HTMLAnchorElement> }) => <Link to={to} onClick={onClick} onDragStart={onDragStart} draggable={draggable} className={className}>{children}</Link>;
+import { interactiveRing } from "@/lib/motion";
+const NativeNavLink = ({ to, className, children, onClick }: { to: NavItemKey; className?: string; children: React.ReactNode; onClick?: React.MouseEventHandler<HTMLAnchorElement> }) => <Link to={to} onClick={onClick} className={className}>{children}</Link>;
 export const NAV_REGISTRY: Record<NavItemKey, { label: string; icon: typeof LayoutDashboard }> = { "/": { label: "Accueil", icon: LayoutDashboard }, "/assistant": { label: "Assistant IA", icon: Sparkles }, "/development": { label: "Développement", icon: Wrench }, "/ai-activity": { label: "Actions IA", icon: History }, "/nutrition": { label: "Nutrition", icon: Apple }, "/courses": { label: "Courses", icon: ShoppingCart }, "/sport": { label: "Sport", icon: Dumbbell }, "/watch": { label: "Montre", icon: Watch }, "/sleep": { label: "Sommeil", icon: Moon }, "/routine": { label: "Routine", icon: Moon }, "/body": { label: "Poids & Corps", icon: Scale }, "/work": { label: "Travail", icon: Briefcase }, "/calendar": { label: "Calendrier", icon: Calendar }, "/recalls": { label: "Rappels conso", icon: AlertTriangle }, "/finance": { label: "Finance & Invest.", icon: Wallet }, "/profile": { label: "Profil", icon: UserIcon }, "/settings": { label: "Paramètres", icon: Settings } };
 type Group = { id: string; label: string; items: NavItemKey[] };
 const GROUPS: Group[] = [{ id: "assistant", label: "Intelligence Artificielle", items: ["/assistant", "/development", "/ai-activity"] }, { id: "nutrition", label: "Nutrition", items: ["/nutrition", "/courses"] }, { id: "activite", label: "Activité", items: ["/body", "/sport", "/watch", "/sleep", "/calendar", "/work"] }, { id: "finance", label: "Finance", items: ["/finance"] }];
 const getNavItem = (key: string) => NAV_REGISTRY[key as NavItemKey];
-const NavLink = memo(function NavLink({ to, active, onClick, draggable = false, dragging = false }: { to: NavItemKey; active: boolean; onClick?: React.MouseEventHandler<HTMLAnchorElement>; draggable?: boolean; dragging?: boolean }) { const it = getNavItem(to); if (!it) return null; const Icon = it.icon; const className = `group flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-[background,box-shadow,color,transform,opacity] duration-200 ${interactiveRing} ${dragging ? "scale-[1.04] opacity-70 z-10 shadow-lg bg-primary/10 cursor-grabbing" : ""} ${active ? "text-foreground font-medium bg-[rgb(var(--glass-tint)/calc(var(--glass-tint-strength)+0.16))] shadow-[inset_0_1px_0_0_color-mix(in_oklab,white_calc(var(--glass-edge)*55%),transparent),0_0_0_1px_color-mix(in_oklab,var(--primary)_14%,transparent),0_6px_18px_-12px_color-mix(in_oklab,var(--primary)_50%,transparent)]" : "text-muted-foreground hover:bg-[rgb(var(--glass-tint)/calc(var(--glass-tint-strength)*0.5))]"} ${draggable ? "touch-pan-y select-none" : ""}`; return <NativeNavLink to={to} onClick={onClick} className={className} draggable={false} onDragStart={(e) => e.preventDefault()}><Icon className={`size-4 shrink-0 ${active ? "text-primary" : ""}`} /><span>{it.label}</span></NativeNavLink>; });
+const NavLink = memo(function NavLink({ to, active, onClick }: { to: NavItemKey; active: boolean; onClick?: React.MouseEventHandler<HTMLAnchorElement> }) {
+  const item = getNavItem(to);
+  if (!item) return null;
+  const Icon = item.icon;
+  const className = `group flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150 ${interactiveRing} ${active
+    ? "text-foreground font-medium bg-[color-mix(in_oklab,var(--primary)_10%,var(--background))] shadow-[inset_0_0_0_1px_var(--border)]"
+    : "text-muted-foreground hover:bg-[color-mix(in_oklab,var(--foreground)_5%,transparent)]"}`;
+  return <NativeNavLink to={to} onClick={onClick} className={className}>
+    <Icon className={`size-4 shrink-0 ${active ? "text-primary" : ""}`} />
+    <span>{item.label}</span>
+  </NativeNavLink>;
+});
 
 function GroupedNav({ currentPath, onNavigate }: { currentPath: string; onNavigate?: () => void }) {
   const [openMap, setOpenMap] = useLocalState<Record<string, boolean>>("pace.sidebar.groups", { assistant: true, nutrition: true, activite: true, finance: true });
-  const [orderMap, setOrderMap] = useLocalState<Record<string, NavItemKey[]>>("pace.sidebar.submenu-order", {});
-  const [recallCount] = useLocalState<number>("pace.recalls.count", 0);
+  const [orderMap] = useLocalState<Record<string, NavItemKey[]>>("pace.sidebar.submenu-order", {});
   const { visibleOrder } = useNavPrefs();
   const visibleSet = new Set(visibleOrder);
-  const [dragging, setDragging] = useState<{ groupId: string; key: NavItemKey } | null>(null);
-  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const suppressClick = useRef(false);
-  const pointerOrigins = useRef<Record<string, { x: number; y: number }>>({});
 
   const orderedItems = (group: Group) => {
     const visible = group.items.filter((to) => visibleSet.has(to));
@@ -33,75 +38,30 @@ function GroupedNav({ currentPath, onNavigate }: { currentPath: string; onNaviga
     return [...saved.filter((to) => visible.includes(to)), ...visible.filter((to) => !saved.includes(to))];
   };
 
-  const clearTimer = (key: string) => {
-    if (timers.current[key]) clearTimeout(timers.current[key]);
-    delete timers.current[key];
-  };
-
-  const startLongPress = (groupId: string, key: NavItemKey, e: React.PointerEvent) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    const timerKey = `${groupId}:${key}`;
-    clearTimer(timerKey);
-    pointerOrigins.current[timerKey] = { x: e.clientX, y: e.clientY };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    timers.current[timerKey] = setTimeout(() => {
-      setDragging({ groupId, key });
-      suppressClick.current = true;
-      if (navigator.vibrate) navigator.vibrate(18);
-    }, 650);
-  };
-
-  const handleMove = (groupId: string, key: NavItemKey, e: React.PointerEvent) => {
-    const timerKey = `${groupId}:${key}`;
-    const origin = pointerOrigins.current[timerKey];
-    if (!dragging || dragging.groupId !== groupId || dragging.key !== key) {
-      if (origin && Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) clearTimer(timerKey);
-      return;
-    }
-    e.preventDefault();
-    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-sidebar-item]");
-    const targetGroup = target?.dataset.sidebarGroup;
-    const targetKey = target?.dataset.sidebarItem as NavItemKey | undefined;
-    if (!targetGroup || targetGroup !== groupId || !targetKey || targetKey === key) return;
-    setOrderMap((previous) => {
-      const current = orderedItems(GROUPS.find((g) => g.id === groupId)!);
-      const from = current.indexOf(key);
-      const to = current.indexOf(targetKey);
-      if (from < 0 || to < 0 || from === to) return previous;
-      const next = [...current];
-      next.splice(from, 1);
-      next.splice(to, 0, key);
-      return { ...previous, [groupId]: next };
-    });
-  };
-
-  const endPointer = (groupId: string, key: NavItemKey, e?: React.PointerEvent) => {
-    const timerKey = `${groupId}:${key}`;
-    clearTimer(timerKey);
-    delete pointerOrigins.current[timerKey];
-    if (e && e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    if (dragging?.groupId === groupId && dragging.key === key) setDragging(null);
-  };
-
-  return <nav className="flex flex-col gap-0.5">
+  return <nav aria-label="Navigation principale" className="flex flex-col gap-0.5">
     <NavLink to="/" active={currentPath === "/"} onClick={onNavigate} />
-    {GROUPS.map((g) => {
-      const items = orderedItems(g);
+    {GROUPS.map((group) => {
+      const items = orderedItems(group);
       if (!items.length) return null;
       const hasActive = items.includes(currentPath as NavItemKey);
-      const open = openMap[g.id] ?? hasActive;
-      return <Collapsible key={g.id} open={open} onOpenChange={(v) => setOpenMap((p) => ({ ...p, [g.id]: v }))} className="mt-3 pt-3 border-t border-[color-mix(in_oklab,white_calc(var(--glass-edge)*30%),transparent)]">
-        <CollapsibleTrigger className={`w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground rounded-md transition-colors duration-300 ${interactiveRing}`}>
-          <span>{g.label}</span><motion.span animate={{ rotate: open ? 180 : 0 }} transition={springSoft} className="inline-flex"><ChevronDown className="size-3" /></motion.span>
+      const open = openMap[group.id] ?? hasActive;
+      return <Collapsible
+        key={group.id}
+        open={open}
+        onOpenChange={(value) => setOpenMap((previous) => ({ ...previous, [group.id]: value }))}
+        className="mt-3 border-t border-[var(--border)] pt-3"
+      >
+        <CollapsibleTrigger className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground ${interactiveRing}`}>
+          <span>{group.label}</span>
+          <ChevronDown className={`size-3 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
         </CollapsibleTrigger>
-        <CollapsibleContent className="flex flex-col gap-0.5 mt-0.5">
-          {items.map((to) => <div key={to} data-sidebar-item={to} data-sidebar-group={g.id} onPointerDown={(e) => startLongPress(g.id, to, e)} onPointerMove={(e) => handleMove(g.id, to, e)} onPointerUp={(e) => endPointer(g.id, to, e)} onPointerCancel={(e) => endPointer(g.id, to, e)} onDragStart={(e) => e.preventDefault()}>
-            <NavLink to={to} active={currentPath === to} onClick={(event) => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation(); return; } onNavigate?.(); }} draggable dragging={dragging?.groupId === g.id && dragging.key === to} />
-          </div>)}
+        <CollapsibleContent className="mt-0.5 flex flex-col gap-0.5">
+          {items.map((to) => (
+            <NavLink key={to} to={to} active={currentPath === to} onClick={onNavigate} />
+          ))}
         </CollapsibleContent>
       </Collapsible>;
     })}
-    {dragging && <div className="px-3 pt-1 text-[10px] text-muted-foreground">Maintenir 0,5 s, puis glisser pour réorganiser</div>}
   </nav>;
 }
 
@@ -127,7 +87,7 @@ function SidebarContent({ currentPath, onNavigate }: { currentPath: string; onNa
 
 export function AppSidebar() {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  return <aside className="pace-desktop-sidebar fixed left-3 top-3 bottom-3 z-[100] hidden xl:flex w-72 min-h-0 flex-none flex-col overflow-hidden px-3 py-5 glass-card rounded-3xl border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)] isolate">
+  return <aside aria-label="Navigation latérale" className="pace-desktop-sidebar fixed left-3 top-3 bottom-3 z-[100] hidden xl:flex w-72 min-h-0 flex-none flex-col overflow-hidden px-3 py-5">
     <SidebarContent currentPath={path} />
   </aside>;
 }
