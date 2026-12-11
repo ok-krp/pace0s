@@ -100,7 +100,7 @@
     "zod": "^3.24.2",
     "bip39": "^3.1.2",
     "@capacitor/android": "^8.5.2",
-    "@capacitor/core": "^8.5.2",
+    "@capacitor/core": "^9.0.0",
     "@capgo/capacitor-health": "^8.11.2"
   },
   "optionalDependencies": {
