@@ -27,7 +27,7 @@ assert.match(bleStore,/BleQueueCrypto\.encrypt/); assert.match(bleStore,/readFor
 assert.match(bleStore,/fun acknowledge\(ctx:Context,queueId:String,expectedUserId:String\)/); assert.match(bleStore,/payload\.optString\("owner_user_id"\)!=userId/);
 assert.match(bleService,/BODY_COMP_SERVICE/); assert.match(bleService,/b\[2\][\s\S]*b\[3\]/); assert.match(bleService,/type = "weight_kg"/); assert.match(bleService,/0\.45359237/);
 assert.match(bleService,/"owner_user_id", accountId/); assert.match(mainActivity,/fun setAccountId\(userId:String\)/); assert.match(mainActivity,/BleSyncStore\.acknowledge\(this@MainActivity,id,BleSyncStore\.activeAccountId\(this@MainActivity\)\)/);
-assert.match(mainActivity,/BleSyncStore\.readForAccount\(this,userId\)/); assert.match(boot,/EXTRA_USER_ID/); assert.match(root,/if \(!loading\) setNativeWatchAccountId/);
+assert.match(mainActivity,/BleSyncStore\.readForAccount\(this,userId\)/); assert.match(boot,/EXTRA_USER_ID/); assert.match(root,/if \(!loading\) \{ setNativeWatchAccountId/);
 assert.match(apple,/encryptHealthSampleForUpload/); assert.doesNotMatch(apple,/encryptHealthPayload/);
 assert.match(healthKit,/sample\.uuid\.uuidString/); assert.match(healthKit,/\.bodyFatPercentage/);
 assert.match(healthKit,/HKCategoryValueSleepAnalysis/); assert.match(healthKit,/exercise_duration_min/);
