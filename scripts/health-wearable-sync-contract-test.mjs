@@ -35,8 +35,8 @@ assert.match(health,/body_fat_pct/); assert.match(health,/body_water_mass_kg/); 
 assert.match(root,/setNativeWatchAccountId\(user\?\.id \?\? null\)/);
 assert.match(healthReader,/aggregateTimestamp = dayStart\.toInstant\(\)/);
 for (const recordType of ["BodyFatRecord", "BodyWaterMassRecord", "BoneMassRecord", "LeanBodyMassRecord", "HeightRecord", "BasalMetabolicRateRecord"]) {
-  assert.match(healthReader, new RegExp(`ReadRecordsRequest\\(\\${recordType}::class`), `Health Connect must import ${recordType}`);
-  assert.match(healthReader, new RegExp(`getReadPermission\\(\\${recordType}::class`), `Health Connect must request ${recordType} permission`);
+  assert.ok(healthReader.includes(`ReadRecordsRequest(${recordType}::class`), `Health Connect must import ${recordType}`);
+  assert.ok(healthReader.includes(`getReadPermission(${recordType}::class`), `Health Connect must request ${recordType} permission`);
 }
 for (const permission of ["READ_BODY_FAT", "READ_BODY_WATER_MASS", "READ_BONE_MASS", "READ_LEAN_BODY_MASS", "READ_HEIGHT", "READ_BASAL_METABOLIC_RATE"]) {
   assert.ok(read("android/app/src/main/AndroidManifest.xml").includes(`android.permission.health.${permission}`), `Manifest missing ${permission}`);
