@@ -16,7 +16,7 @@ export type HealthToday = {
 
 const EMPTY: HealthToday = {
   steps: 0, kcalActive: 0, kcalTotal: 0, distanceM: 0, sleepMin: 0, exerciseMin: 0,
-  heartRate: null, restingHeartRate: null, weightKg: null, bodyFatPct: null, oxygenSaturation: null;
+  heartRate: null, restingHeartRate: null, weightKg: null, bodyFatPct: null, oxygenSaturation: null,
   temperatureC: null, cadenceRpm: null, powerW: null, sources: {}, lastSource: null, lastTs: null, count: 0,
 };
 
