@@ -57,6 +57,8 @@ function SportPage() {
   const [active, setActive] = useLocalState<WorkoutSession | null>("pace.sport.active", null);
   const [targets, setTargets] = useState<Record<string, ProgressionTarget>>({});
   const [cloudHistoryReady, setCloudHistoryReady] = useState(false);
+  const [cloudSessionIds, setCloudSessionIds] = useState<Set<string>>(new Set());
+  const [legacyImporting, setLegacyImporting] = useState(false);
   const [cloudSaveState, setCloudSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [cloudSaveError, setCloudSaveError] = useState("");
   const cloudActiveIdRef = useRef<string | null>(null);
@@ -118,6 +120,7 @@ function SportPage() {
         }),
       })).filter((session) => Number.isFinite(session.startedAt));
 
+      setCloudSessionIds(new Set(mapped.map((session) => session.id)));
       const completed = mapped.filter((session) => !session.isTemporary);
       setSessions((current) => {
         const byId = new Map<string, WorkoutSession>();
@@ -403,6 +406,40 @@ function SportPage() {
     }
   }, []);
 
+  // Older completed workouts may still exist only in this device's local state.
+  // Never upload them silently: localStorage is not account-scoped, so the user
+  // must explicitly confirm that these local records belong to the signed-in account.
+  const localOnlySessions = useMemo(
+    () => sessions.filter((session) => !session.isTemporary && !cloudSessionIds.has(session.id)),
+    [sessions, cloudSessionIds],
+  );
+
+  const importLocalSessions = useCallback(async () => {
+    if (legacyImporting || !localOnlySessions.length) return;
+    const confirmed = window.confirm(
+      "Importer " + localOnlySessions.length + " séance(s) présentes uniquement sur cet appareil vers le compte PaceOS actuellement connecté ? Vérifie que ces données appartiennent bien à ce compte. Les séances déjà présentes dans Supabase ne seront pas dupliquées.",
+    );
+    if (!confirmed) return;
+
+    setLegacyImporting(true);
+    let imported = 0;
+    try {
+      for (const session of localOnlySessions) {
+        await persistCloudSession({ ...session, isTemporary: false }, exs, false);
+        imported += 1;
+        setCloudSessionIds((current) => new Set([...current, session.id]));
+      }
+      await loadCloudSportHistory();
+      toast.success(imported + " séance(s) importée(s) et confirmée(s) dans Supabase.");
+    } catch (error) {
+      toast.error("Import interrompu après " + imported + " séance(s).", {
+        description: error instanceof Error ? error.message : "Erreur réseau inconnue.",
+      });
+    } finally {
+      setLegacyImporting(false);
+    }
+  }, [legacyImporting, localOnlySessions, persistCloudSession, exs, loadCloudSportHistory]);
+
   const enqueueCloudSessionSave = useCallback((
     session: WorkoutSession,
     availableExercises: Exercise[],
@@ -529,7 +566,18 @@ function SportPage() {
   };
   const last7 = lastNDays(7); const sessionsThisWeek = sessions.filter((s) => last7.includes(s.date)); const daysActive = new Set(sessionsThisWeek.map((s) => s.date)).size;
   return <div>
-    <PageHeader title="Sport" subtitle="Tes exercices, tes programmes, tes séances — à ton image." />{!cloudHistoryReady && <div className="text-[11px] text-amber-600 dark:text-amber-300 mb-2">Synchronisation de l’historique Sport…</div>}
+    <PageHeader title="Sport" subtitle="Tes exercices, tes programmes, tes séances — à ton image." />
+    {cloudHistoryReady && localOnlySessions.length > 0 && (
+      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 mb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-sm font-medium">{localOnlySessions.length} séance(s) locale(s) non retrouvée(s) dans les tables cloud</div>
+          <p className="text-xs text-muted-foreground mt-1">Elles peuvent provenir d'une ancienne version ou d'un autre compte utilisé sur cet appareil. Vérifie le compte connecté avant de les importer.</p>
+        </div>
+        <Button size="sm" variant="secondary" disabled={legacyImporting} onClick={() => void importLocalSessions()} className="shrink-0">
+          {legacyImporting ? "Import en cours…" : "Importer vers ce compte"}
+        </Button>
+      </div>
+    )}{!cloudHistoryReady && <div className="text-[11px] text-amber-600 dark:text-amber-300 mb-2">Synchronisation de l’historique Sport…</div>}
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3"><StatCard label="Séances des 7 derniers jours" value={sessionsThisWeek.length} unit={sessionsThisWeek.length > 1 ? "séances" : "séance"} icon={<Dumbbell className="size-4" />} /><StatCard label="Jours actifs (sur 7)" value={`${daysActive} / 7`} icon={<CalIcon className="size-4" />} /></div>
     {active ? <ActiveSession active={active} setActive={setActive} exs={exs} sessions={sessions} targets={targets} cloudSaveState={cloudSaveState} cloudSaveError={cloudSaveError} onFinish={finishSession} onCancel={cancelSession} /> : <div className="rounded-2xl glass-card p-4 sm:p-5 mb-3"><div className="flex items-center justify-between mb-3 gap-2 flex-wrap"><h2 className="font-display text-base sm:text-lg font-semibold flex items-center gap-2"><CalIcon className="size-4 text-muted-foreground" /> Aujourd'hui ({DAYS_LABELS[todayDow]})</h2><Button size="sm" variant="secondary" onClick={() => startSession()} className="rounded-lg"><Play className="size-3 mr-1" />Séance libre</Button></div>{todayPrograms.length === 0 ? <div className="text-sm text-muted-foreground">Aucun programme prévu aujourd'hui. Crée-en un dans l'onglet Programmes.</div> : <div className="grid sm:grid-cols-2 gap-2">{todayPrograms.map((p) => <div key={p.id} className="rounded-xl glass-thin p-3 flex items-center gap-3"><div className="text-2xl">{p.emoji}</div><div className="flex-1 min-w-0"><div className="font-medium truncate">{p.name}</div><div className="text-xs text-muted-foreground">{p.items.length} exercice{p.items.length === 1 ? "" : "s"}</div></div><Button size="sm" onClick={() => startSession(p)} className="rounded-lg"><Play className="size-3 mr-1" />Démarrer</Button></div>)}</div>}</div>}
     <Tabs value={tab} onValueChange={setTab} className="w-full"><div className="overflow-x-auto -mx-1 px-1 mb-2 scrollbar-hide"><TabsList className="inline-flex w-max min-w-full"><TabsTrigger value="programs" className="text-xs sm:text-sm">Programmes</TabsTrigger><TabsTrigger value="archived" className="text-xs sm:text-sm"><Archive className="size-3 mr-1" />Archivés</TabsTrigger><TabsTrigger value="exercises" className="text-xs sm:text-sm">Exercices</TabsTrigger><TabsTrigger value="overload" className="text-xs sm:text-sm"><TrendingUp className="size-3 mr-1" />Surcharge</TabsTrigger><TabsTrigger value="history" className="text-xs sm:text-sm"><History className="size-3 mr-1" />Historique</TabsTrigger></TabsList></div><TabsContent value="programs"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived={false} /></TabsContent><TabsContent value="archived"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived /></TabsContent><TabsContent value="exercises"><ExercisesTab exs={exs} setExs={setExs} /></TabsContent><TabsContent value="overload"><OverloadTab exs={exs} setExs={setExs} progs={progs} setProgs={setProgs} sessions={sessions} targets={targets} focusExerciseId={focusEx} /></TabsContent><TabsContent value="history"><HistoryTab sessions={sessions} exs={exs} onDelete={async (id) => { const { data, error } = await supabase.rpc("sport_delete_workout", { p_id: id }); if (error || data !== true) { toast.error("Suppression de la séance impossible."); return; } setSessions((p) => p.filter((s) => s.id !== id)); toast.success("Séance supprimée de l’historique."); }} /></TabsContent></Tabs>
