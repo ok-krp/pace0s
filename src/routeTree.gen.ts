@@ -14,6 +14,7 @@ import { Route as AiActivityRouteImport } from './routes/ai-activity'
 import { Route as AssistantRouteImport } from './routes/assistant'
 import { Route as BodyRouteImport } from './routes/body'
 import { Route as CalendarRouteImport } from './routes/calendar'
+import { Route as CoursesRouteImport } from './routes/courses'
 import { Route as DevelopmentRouteImport } from './routes/development'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as InvestmentsRouteImport } from './routes/investments'
@@ -32,8 +33,10 @@ import { Route as WatchRouteImport } from './routes/watch'
 import { Route as WaterRouteImport } from './routes/water'
 import { Route as WorkRouteImport } from './routes/work'
 import { Route as ApiAiChatRouteImport } from './routes/api/ai-chat'
+import { Route as ApiErrorReportRouteImport } from './routes/api/error-report'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 import { Route as AiAgentTypeConversationIdRouteImport } from './routes/ai.$agentType.$conversationId'
+import { Route as ApiStripeWebhookRouteImport } from './routes/api/stripe/webhook'
 import { Route as ApiPublicHooksRemindersRouteImport } from './routes/api/public/hooks/reminders'
 
 const IndexRoute = IndexRouteImport.update({
@@ -59,6 +62,11 @@ const BodyRoute = BodyRouteImport.update({
 const CalendarRoute = CalendarRouteImport.update({
   id: '/calendar',
   path: '/calendar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CoursesRoute = CoursesRouteImport.update({
+  id: '/courses',
+  path: '/courses',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevelopmentRoute = DevelopmentRouteImport.update({
@@ -151,6 +159,11 @@ const ApiAiChatRoute = ApiAiChatRouteImport.update({
   path: '/api/ai-chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiErrorReportRoute = ApiErrorReportRouteImport.update({
+  id: '/api/error-report',
+  path: '/api/error-report',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
   id: '/.lovable/oauth/consent',
   path: '/.lovable/oauth/consent',
@@ -162,6 +175,11 @@ const AiAgentTypeConversationIdRoute =
     path: '/ai/$agentType/$conversationId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
+  id: '/api/stripe/webhook',
+  path: '/api/stripe/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicHooksRemindersRoute = ApiPublicHooksRemindersRouteImport.update({
   id: '/api/public/hooks/reminders',
   path: '/api/public/hooks/reminders',
@@ -174,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/assistant': typeof AssistantRoute
   '/body': typeof BodyRoute
   '/calendar': typeof CalendarRoute
+  '/courses': typeof CoursesRoute
   '/development': typeof DevelopmentRoute
   '/finance': typeof FinanceRoute
   '/investments': typeof InvestmentsRoute
@@ -192,8 +211,10 @@ export interface FileRoutesByFullPath {
   '/water': typeof WaterRoute
   '/work': typeof WorkRoute
   '/api/ai-chat': typeof ApiAiChatRoute
+  '/api/error-report': typeof ApiErrorReportRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/ai/$agentType/$conversationId': typeof AiAgentTypeConversationIdRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/public/hooks/reminders': typeof ApiPublicHooksRemindersRoute
 }
 export interface FileRoutesByTo {
@@ -202,6 +223,7 @@ export interface FileRoutesByTo {
   '/assistant': typeof AssistantRoute
   '/body': typeof BodyRoute
   '/calendar': typeof CalendarRoute
+  '/courses': typeof CoursesRoute
   '/development': typeof DevelopmentRoute
   '/finance': typeof FinanceRoute
   '/investments': typeof InvestmentsRoute
@@ -220,8 +242,10 @@ export interface FileRoutesByTo {
   '/water': typeof WaterRoute
   '/work': typeof WorkRoute
   '/api/ai-chat': typeof ApiAiChatRoute
+  '/api/error-report': typeof ApiErrorReportRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/ai/$agentType/$conversationId': typeof AiAgentTypeConversationIdRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/public/hooks/reminders': typeof ApiPublicHooksRemindersRoute
 }
 export interface FileRoutesById {
@@ -231,6 +255,7 @@ export interface FileRoutesById {
   '/assistant': typeof AssistantRoute
   '/body': typeof BodyRoute
   '/calendar': typeof CalendarRoute
+  '/courses': typeof CoursesRoute
   '/development': typeof DevelopmentRoute
   '/finance': typeof FinanceRoute
   '/investments': typeof InvestmentsRoute
@@ -249,8 +274,10 @@ export interface FileRoutesById {
   '/water': typeof WaterRoute
   '/work': typeof WorkRoute
   '/api/ai-chat': typeof ApiAiChatRoute
+  '/api/error-report': typeof ApiErrorReportRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/ai/$agentType/$conversationId': typeof AiAgentTypeConversationIdRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/public/hooks/reminders': typeof ApiPublicHooksRemindersRoute
 }
 export interface FileRouteTypes {
@@ -261,6 +288,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/body'
     | '/calendar'
+    | '/courses'
     | '/development'
     | '/finance'
     | '/investments'
@@ -279,8 +307,10 @@ export interface FileRouteTypes {
     | '/water'
     | '/work'
     | '/api/ai-chat'
+    | '/api/error-report'
     | '/.lovable/oauth/consent'
     | '/ai/$agentType/$conversationId'
+    | '/api/stripe/webhook'
     | '/api/public/hooks/reminders'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -289,6 +319,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/body'
     | '/calendar'
+    | '/courses'
     | '/development'
     | '/finance'
     | '/investments'
@@ -307,8 +338,10 @@ export interface FileRouteTypes {
     | '/water'
     | '/work'
     | '/api/ai-chat'
+    | '/api/error-report'
     | '/.lovable/oauth/consent'
     | '/ai/$agentType/$conversationId'
+    | '/api/stripe/webhook'
     | '/api/public/hooks/reminders'
   id:
     | '__root__'
@@ -317,6 +350,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/body'
     | '/calendar'
+    | '/courses'
     | '/development'
     | '/finance'
     | '/investments'
@@ -335,8 +369,10 @@ export interface FileRouteTypes {
     | '/water'
     | '/work'
     | '/api/ai-chat'
+    | '/api/error-report'
     | '/.lovable/oauth/consent'
     | '/ai/$agentType/$conversationId'
+    | '/api/stripe/webhook'
     | '/api/public/hooks/reminders'
   fileRoutesById: FileRoutesById
 }
@@ -346,6 +382,7 @@ export interface RootRouteChildren {
   AssistantRoute: typeof AssistantRoute
   BodyRoute: typeof BodyRoute
   CalendarRoute: typeof CalendarRoute
+  CoursesRoute: typeof CoursesRoute
   DevelopmentRoute: typeof DevelopmentRoute
   FinanceRoute: typeof FinanceRoute
   InvestmentsRoute: typeof InvestmentsRoute
@@ -364,8 +401,10 @@ export interface RootRouteChildren {
   WaterRoute: typeof WaterRoute
   WorkRoute: typeof WorkRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
+  ApiErrorReportRoute: typeof ApiErrorReportRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   AiAgentTypeConversationIdRoute: typeof AiAgentTypeConversationIdRoute
+  ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
   ApiPublicHooksRemindersRoute: typeof ApiPublicHooksRemindersRoute
 }
 
@@ -404,6 +443,13 @@ declare module '@tanstack/react-router' {
       path: '/calendar'
       fullPath: '/calendar'
       preLoaderRoute: typeof CalendarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/courses': {
+      id: '/courses'
+      path: '/courses'
+      fullPath: '/courses'
+      preLoaderRoute: typeof CoursesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/development': {
@@ -532,6 +578,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/error-report': {
+      id: '/api/error-report'
+      path: '/api/error-report'
+      fullPath: '/api/error-report'
+      preLoaderRoute: typeof ApiErrorReportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/.lovable/oauth/consent': {
       id: '/.lovable/oauth/consent'
       path: '/.lovable/oauth/consent'
@@ -544,6 +597,13 @@ declare module '@tanstack/react-router' {
       path: '/ai/$agentType/$conversationId'
       fullPath: '/ai/$agentType/$conversationId'
       preLoaderRoute: typeof AiAgentTypeConversationIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/stripe/webhook': {
+      id: '/api/stripe/webhook'
+      path: '/api/stripe/webhook'
+      fullPath: '/api/stripe/webhook'
+      preLoaderRoute: typeof ApiStripeWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/hooks/reminders': {
@@ -562,6 +622,7 @@ const rootRouteChildren: RootRouteChildren = {
   AssistantRoute: AssistantRoute,
   BodyRoute: BodyRoute,
   CalendarRoute: CalendarRoute,
+  CoursesRoute: CoursesRoute,
   DevelopmentRoute: DevelopmentRoute,
   FinanceRoute: FinanceRoute,
   InvestmentsRoute: InvestmentsRoute,
@@ -580,8 +641,10 @@ const rootRouteChildren: RootRouteChildren = {
   WaterRoute: WaterRoute,
   WorkRoute: WorkRoute,
   ApiAiChatRoute: ApiAiChatRoute,
+  ApiErrorReportRoute: ApiErrorReportRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   AiAgentTypeConversationIdRoute: AiAgentTypeConversationIdRoute,
+  ApiStripeWebhookRoute: ApiStripeWebhookRoute,
   ApiPublicHooksRemindersRoute: ApiPublicHooksRemindersRoute,
 }
 export const routeTree = rootRouteImport
