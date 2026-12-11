@@ -37,24 +37,24 @@ class PendingHealthQueueInstrumentedTest {
             .put("source", "test")
             .put("samples", JSONArray().put(JSONObject().put("type", "steps").put("value", 42)))
 
-        PendingHealthQueue.enqueue(context, payload)
+        PendingHealthQueue.enqueue(context, payload, "user-a")
 
         val raw = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
             .getString("pending_queue", "") ?: ""
         assertFalse(raw.contains("\"payload\""))
         assertTrue(raw.contains("\"ciphertext\""))
         assertTrue(raw.contains("\"iv\""))
-        assertEquals(1, PendingHealthQueue.peek(context).length())
+        assertEquals(1, PendingHealthQueue.readForDelivery(context, "user-a").items.length())
     }
 
     @Test
     fun acknowledgeRemovesOnlyTheAckedItem() {
-        val first = PendingHealthQueue.enqueue(context, JSONObject().put("source", "first").put("samples", JSONArray()))
-        val second = PendingHealthQueue.enqueue(context, JSONObject().put("source", "second").put("samples", JSONArray()))
+        val first = PendingHealthQueue.enqueue(context, JSONObject().put("source", "first").put("samples", JSONArray()), "user-a")
+        val second = PendingHealthQueue.enqueue(context, JSONObject().put("source", "second").put("samples", JSONArray()), "user-a")
 
-        assertTrue(PendingHealthQueue.acknowledge(context, first))
+        assertTrue(PendingHealthQueue.acknowledge(context, first, "user-a"))
 
-        val remaining = PendingHealthQueue.peek(context)
+        val remaining = PendingHealthQueue.readForDelivery(context, "user-a").items
         assertEquals(1, remaining.length())
         assertEquals(second, remaining.getJSONObject(0).getString("id"))
     }
@@ -69,7 +69,7 @@ class PendingHealthQueueInstrumentedTest {
         raw.getJSONObject(0).put("ciphertext", "not-valid-base64")
         assertTrue(prefs.edit().putString("pending_queue", raw.toString()).commit())
 
-        val result = PendingHealthQueue.readForDelivery(context)
+        val result = PendingHealthQueue.readForDelivery(context, "user-a")
         assertEquals(1, result.unreadableCount)
         assertFalse(result.keyUnavailable)
         assertEquals(1, result.items.length())
@@ -81,7 +81,7 @@ class PendingHealthQueueInstrumentedTest {
 
     @Test
     fun missingKeyIsReportedWithoutDeletingQueue() {
-        val id = PendingHealthQueue.enqueue(context, JSONObject().put("source", "key-loss").put("samples", JSONArray()))
+        val id = PendingHealthQueue.enqueue(context, JSONObject().put("source", "key-loss").put("samples", JSONArray()), "user-a")
 
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         keyStore.deleteEntry(keyAlias)
@@ -106,7 +106,7 @@ class PendingHealthQueueInstrumentedTest {
 
         var failed = false
         try {
-            PendingHealthQueue.peek(context)
+            PendingHealthQueue.readForDelivery(context, "user-a").items
         } catch (_: Exception) {
             failed = true
         }
@@ -119,13 +119,14 @@ class PendingHealthQueueInstrumentedTest {
         val id = PendingHealthQueue.enqueue(
             context,
             JSONObject().put("source", "valid").put("samples", JSONArray()),
+            "user-a",
         )
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val raw = JSONArray(prefs.getString("pending_queue", "[]"))
         raw.put("unreadable-entry")
         assertTrue(prefs.edit().putString("pending_queue", raw.toString()).commit())
 
-        assertTrue(PendingHealthQueue.acknowledge(context, id))
+        assertTrue(PendingHealthQueue.acknowledge(context, id, "user-a"))
 
         val persisted = JSONArray(prefs.getString("pending_queue", "[]"))
         assertEquals(1, persisted.length())
@@ -133,7 +134,7 @@ class PendingHealthQueueInstrumentedTest {
     }
 
     @Test
-    fun legacyPayloadMigratesToCiphertextAndRemainsReadable() {
+    fun legacyPayloadWithoutOwnerIsEncryptedButNotDeliveredToAnArbitraryAccount() {
         val legacy = JSONArray().put(
             JSONObject()
                 .put("id", "legacy-id")
@@ -145,14 +146,15 @@ class PendingHealthQueueInstrumentedTest {
 
         val result = PendingHealthQueue.readForDelivery(context)
         assertEquals(0, result.unreadableCount)
-        assertEquals(1, result.items.length())
-        assertEquals("legacy-id", result.items.getJSONObject(0).getString("id"))
+        assertEquals(0, result.items.length())
+        assertEquals(0, result.unreadableCount)
 
         val migrated = JSONArray(prefs.getString("pending_queue", "[]"))
         val item = migrated.getJSONObject(0)
         assertFalse(item.has("payload"))
         assertTrue(item.has("ciphertext"))
         assertTrue(item.has("iv"))
+        assertFalse(JSONObject(QueueCrypto.decrypt(item.getString("ciphertext"), item.getString("iv"))).has("owner_user_id"))
     }
 
     private fun clearState() {
