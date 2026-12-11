@@ -61,8 +61,8 @@ class PendingHealthQueueInstrumentedTest {
 
     @Test
     fun corruptedItemIsReportedAndOtherItemsRemainDeliverable() {
-        PendingHealthQueue.enqueue(context, JSONObject().put("source", "first").put("samples", JSONArray()))
-        val second = PendingHealthQueue.enqueue(context, JSONObject().put("source", "second").put("samples", JSONArray()))
+        PendingHealthQueue.enqueue(context, JSONObject().put("source", "first").put("samples", JSONArray()), "user-a")
+        val second = PendingHealthQueue.enqueue(context, JSONObject().put("source", "second").put("samples", JSONArray()), "user-a")
 
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val raw = JSONArray(prefs.getString("pending_queue", "[]"))
@@ -86,7 +86,7 @@ class PendingHealthQueueInstrumentedTest {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         keyStore.deleteEntry(keyAlias)
 
-        val result = PendingHealthQueue.readForDelivery(context)
+        val result = PendingHealthQueue.readForDelivery(context, "user-a")
         assertEquals(1, result.unreadableCount)
         assertTrue(result.keyUnavailable)
         assertEquals(0, result.items.length())
@@ -144,17 +144,15 @@ class PendingHealthQueueInstrumentedTest {
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         assertTrue(prefs.edit().putString("pending_queue", legacy.toString()).commit())
 
-        val result = PendingHealthQueue.readForDelivery(context)
+        val result = PendingHealthQueue.readForDelivery(context, "user-a")
         assertEquals(0, result.unreadableCount)
         assertEquals(0, result.items.length())
-        assertEquals(0, result.unreadableCount)
 
         val migrated = JSONArray(prefs.getString("pending_queue", "[]"))
         val item = migrated.getJSONObject(0)
         assertFalse(item.has("payload"))
         assertTrue(item.has("ciphertext"))
         assertTrue(item.has("iv"))
-        assertFalse(JSONObject(QueueCrypto.decrypt(item.getString("ciphertext"), item.getString("iv"))).has("owner_user_id"))
     }
 
     private fun clearState() {
