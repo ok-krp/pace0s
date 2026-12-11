@@ -19,7 +19,8 @@ import { generateSportProgression } from "@/lib/sport-progression.functions";
 export const Route = createFileRoute("/sport")({
   validateSearch: (search: Record<string, unknown>) => {
     const tab = typeof search.tab === "string" && search.tab.length <= 160 ? search.tab : undefined;
-    return tab ? { tab } : {};
+    const validTabs = ["sessions", "archived", "exercises", "overload", "history"];
+    return tab && (validTabs.includes(tab) || tab.startsWith("program-")) ? { tab } : {};
   },
   head: () => ({ meta: [{ title: "Sport — Pace" }, { name: "description", content: "Exercices, programmes, séances : votre suivi sportif tout-en-un." }] }),
   component: SportPage,
@@ -60,10 +61,8 @@ function SportPage() {
   const openOverload = useCallback((exerciseId: string) => { setFocusEx(exerciseId); setTab("overload"); }, []);
   useEffect(() => {
     if (!requestedTab) return;
-    const fixedTabs = ["sessions", "archived", "exercises", "overload", "history"];
-    const isProgramTab = progs.some((program) => !program.isArchived && requestedTab === "program-" + program.id);
-    if (fixedTabs.includes(requestedTab) || isProgramTab) setTab(requestedTab);
-  }, [requestedTab, progs]);
+    setTab(requestedTab);
+  }, [requestedTab]);
 
   const todayDow = new Date().getDay();
 
