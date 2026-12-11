@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dumbbell, Plus, Trash2, Play, Square, Check, Pencil, Calendar as CalIcon, History, Archive, ArchiveRestore } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/Stat";
 import { useLocalState, todayKey, lastNDays } from "@/lib/storage";
@@ -26,7 +26,7 @@ type ProgramItem = { exerciseId: string; sets: number; reps: number; weight?: nu
 type Program = { id: string; name: string; emoji: string; days: number[]; items: ProgramItem[]; isArchived?: boolean };
 type SessionSet = { reps: number; weight: number; done: boolean };
 type SessionExercise = { exerciseId: string; sets: SessionSet[]; note?: string };
-type WorkoutSession = { id: string; date: string; programId?: string; name: string; startedAt: number; endedAt?: number; durationMin?: number; exercises: SessionExercise[]; notes?: string };
+type WorkoutSession = { id: string; date: string; programId?: string; name: string; startedAt: number; endedAt?: number; durationMin?: number; exercises: SessionExercise[]; notes?: string; isTemporary?: boolean; updatedAt?: string };
 type ProgressionTarget = { exerciseId: string; targetSets: number; targetReps: number; targetWeight: number; strategy: string; rationale: string; basedOnSessionId: string };
 const MUSCLES = ["Pectoraux", "Dos", "Épaules", "Biceps", "Triceps", "Jambes", "Quadriceps", "Ischios", "Fessiers", "Mollets", "Abdos", "Cardio", "Autre"];
 const DAYS_LABELS = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
@@ -48,6 +48,10 @@ function SportPage() {
   const [active, setActive] = useLocalState<WorkoutSession | null>("pace.sport.active", null);
   const [targets, setTargets] = useState<Record<string, ProgressionTarget>>({});
   const [cloudHistoryReady, setCloudHistoryReady] = useState(false);
+  const cloudActiveIdRef = useRef<string | null>(null);
+  const cloudSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const cloudSaveRevisionRef = useRef(0);
+  const autosaveErrorRef = useRef<string | null>(null);
   const [progressionLoading, setProgressionLoading] = useState(false);
   const generateProgression = useServerFn(generateSportProgression);
   const [tab, setTab] = useState("programs");
@@ -58,37 +62,96 @@ function SportPage() {
   const loadCloudSportHistory = useCallback(async () => {
     const { data: userData, error: authError } = await supabase.auth.getUser();
     if (authError || !userData.user) return;
+
     const [{ data: cloudSessions, error: sessionError }, { data: cloudTargets, error: targetError }] = await Promise.all([
-      supabase.from("sport_workout_sessions").select("id,program_id,name,workout_date,started_at,ended_at,duration_min,notes,sport_workout_exercises(id,exercise_id,position,note,sport_workout_sets(id,set_number,reps,weight,done))").eq("user_id", userData.user.id).order("workout_date", { ascending: false }).limit(200),
-      supabase.from("sport_progression_targets").select("exercise_id,target_sets,target_reps,target_weight,strategy,rationale,based_on_session_id").eq("user_id", userData.user.id),
+      supabase.from("sport_workout_sessions")
+        .select("id,program_id,name,workout_date,started_at,ended_at,duration_min,notes,is_temporary,updated_at,sport_workout_exercises(id,exercise_id,position,note,sport_workout_sets(id,set_number,reps,weight,done))")
+        .eq("user_id", userData.user.id)
+        .order("workout_date", { ascending: false })
+        .limit(200),
+      supabase.from("sport_progression_targets")
+        .select("exercise_id,target_sets,target_reps,target_weight,strategy,rationale,based_on_session_id")
+        .eq("user_id", userData.user.id),
     ]);
+
     if (!sessionError && cloudSessions) {
       const mapped = (cloudSessions as unknown as Array<Record<string, unknown>>).map((row) => ({
-        id: String(row.id), date: String(row.workout_date), programId: row.program_id ? String(row.program_id) : undefined, name: String(row.name),
-        startedAt: Date.parse(String(row.started_at)), endedAt: row.ended_at ? Date.parse(String(row.ended_at)) : undefined,
-        durationMin: row.duration_min == null ? undefined : Number(row.duration_min), notes: row.notes ? String(row.notes) : undefined,
+        id: String(row.id),
+        date: String(row.workout_date),
+        programId: row.program_id ? String(row.program_id) : undefined,
+        name: String(row.name),
+        startedAt: Date.parse(String(row.started_at)),
+        endedAt: row.ended_at ? Date.parse(String(row.ended_at)) : undefined,
+        durationMin: row.duration_min == null ? undefined : Number(row.duration_min),
+        notes: row.notes ? String(row.notes) : undefined,
+        isTemporary: Boolean(row.is_temporary),
+        updatedAt: row.updated_at ? String(row.updated_at) : undefined,
         exercises: (Array.isArray(row.sport_workout_exercises) ? row.sport_workout_exercises : []).map((exercise) => {
           const item = exercise as Record<string, unknown>;
-          return { exerciseId: String(item.exercise_id), note: item.note ? String(item.note) : undefined, sets: (Array.isArray(item.sport_workout_sets) ? item.sport_workout_sets : []).map((set) => { const s = set as Record<string, unknown>; return { setNumber: Number(s.set_number ?? 0), reps: Number(s.reps ?? 0), weight: Number(s.weight ?? 0), done: Boolean(s.done) }; }).sort((a, b) => a.setNumber - b.setNumber).map(({ reps, weight, done }) => ({ reps, weight, done })) };
+          return {
+            exerciseId: String(item.exercise_id),
+            note: item.note ? String(item.note) : undefined,
+            sets: (Array.isArray(item.sport_workout_sets) ? item.sport_workout_sets : [])
+              .map((set) => {
+                const value = set as Record<string, unknown>;
+                return {
+                  setNumber: Number(value.set_number ?? 0),
+                  reps: Number(value.reps ?? 0),
+                  weight: Number(value.weight ?? 0),
+                  done: Boolean(value.done),
+                };
+              })
+              .sort((a, b) => a.setNumber - b.setNumber)
+              .map(({ reps, weight, done }) => ({ reps, weight, done })),
+          };
         }),
       })).filter((session) => Number.isFinite(session.startedAt));
+
+      const completed = mapped.filter((session) => !session.isTemporary);
       setSessions((current) => {
         const byId = new Map<string, WorkoutSession>();
-        for (const session of current) byId.set(session.id, session);
-        for (const session of mapped) byId.set(session.id, session);
+        for (const session of current) if (!session.isTemporary) byId.set(session.id, session);
+        for (const session of completed) byId.set(session.id, session);
         return [...byId.values()].sort((a, b) => b.date.localeCompare(a.date) || b.startedAt - a.startedAt);
       });
+
+      const remoteActive = mapped
+        .filter((session) => session.isTemporary && !session.endedAt)
+        .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || b.startedAt - a.startedAt)[0];
+
+      if (remoteActive) {
+        cloudActiveIdRef.current = remoteActive.id;
+        // Hydrate only an empty local slot. Never overwrite live edits on this device.
+        setActive((current) => current ? current : remoteActive);
+      } else if (cloudActiveIdRef.current) {
+        const previousRemoteId = cloudActiveIdRef.current;
+        cloudActiveIdRef.current = null;
+        setActive((current) => current?.id === previousRemoteId ? null : current);
+      }
     }
+
     if (!targetError && cloudTargets) {
       setTargets(Object.fromEntries((cloudTargets as Array<Record<string, unknown>>).map((row) => [String(row.exercise_id), {
-        exerciseId: String(row.exercise_id), targetSets: Number(row.target_sets), targetReps: Number(row.target_reps), targetWeight: Number(row.target_weight),
-        strategy: String(row.strategy), rationale: String(row.rationale ?? ""), basedOnSessionId: String(row.based_on_session_id ?? ""),
+        exerciseId: String(row.exercise_id),
+        targetSets: Number(row.target_sets),
+        targetReps: Number(row.target_reps),
+        targetWeight: Number(row.target_weight),
+        strategy: String(row.strategy),
+        rationale: String(row.rationale ?? ""),
+        basedOnSessionId: String(row.based_on_session_id ?? ""),
       }])));
     }
     setCloudHistoryReady(!sessionError);
-  }, [setSessions]);
+  }, [setSessions, setActive]);
 
   useEffect(() => { void loadCloudSportHistory(); }, [loadCloudSportHistory]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadCloudSportHistory();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [loadCloudSportHistory]);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,7 +192,11 @@ function SportPage() {
     return done.length ? { sets: done.map((set) => ({ ...set })), sessionId: previous!.id } : null;
   }, [sessions]);
 
-  const persistCloudSession = useCallback(async (session: WorkoutSession, availableExercises: Exercise[]) => {
+  const persistCloudSession = useCallback(async (
+    session: WorkoutSession,
+    availableExercises: Exercise[],
+    isTemporary = false,
+  ) => {
     const { data: userData, error: authError } = await supabase.auth.getUser();
     if (authError || !userData.user) throw new Error("Session Supabase expirée.");
 
@@ -138,22 +205,13 @@ function SportPage() {
       ...exercise,
       sets: exercise.sets.map((set) => ({
         ...set,
-        // The database enforces reps > 0. Empty numeric inputs must never
-        // turn into an invalid 0-rep set at finish time.
         reps: Math.max(1, Math.trunc(Number(set.reps) || 1)),
         weight: Math.max(0, Number(set.weight) || 0),
       })),
     }));
-
-    const normalizedSession: WorkoutSession = {
-      ...session,
-      exercises: normalizedExercises,
-    };
-
-    // Local Sport state is synced asynchronously. Make the finish action
-    // resilient when an exercise/program was created moments earlier and is
-    // not in Supabase yet.
+    const normalizedSession: WorkoutSession = { ...session, exercises: normalizedExercises };
     const exerciseIds = [...new Set(normalizedExercises.map((exercise) => exercise.exerciseId))];
+
     if (exerciseIds.length) {
       const { data: existingExercises, error: existingExercisesError } = await supabase
         .from("sport_exercises")
@@ -197,28 +255,29 @@ function SportPage() {
         .eq("id", programId)
         .maybeSingle();
       if (programError) throw programError;
-      // A stale local program must not prevent the workout itself from being saved.
       if (!program) programId = null;
     }
 
-    // Make retries idempotent: if a previous attempt partially inserted the
-    // session before failing on a child row, remove that partial tree first.
-    const { error: cleanupError } = await supabase.rpc("sport_delete_workout", { p_id: normalizedSession.id });
-    if (cleanupError) throw cleanupError;
-
-    const { error: sessionError } = await supabase.from("sport_workout_sessions").insert({
+    const { error: sessionError } = await supabase.from("sport_workout_sessions").upsert({
       id: normalizedSession.id,
       user_id: userId,
       program_id: programId,
       name: normalizedSession.name,
       workout_date: normalizedSession.date,
       started_at: new Date(normalizedSession.startedAt).toISOString(),
-      ended_at: normalizedSession.endedAt ? new Date(normalizedSession.endedAt).toISOString() : null,
-      duration_min: normalizedSession.durationMin ?? null,
+      ended_at: isTemporary || !normalizedSession.endedAt ? null : new Date(normalizedSession.endedAt).toISOString(),
+      duration_min: isTemporary ? null : normalizedSession.durationMin ?? null,
       notes: normalizedSession.notes ?? null,
-      is_temporary: false,
-    });
+      is_temporary: isTemporary,
+    }, { onConflict: "id" });
     if (sessionError) throw sessionError;
+
+    // Deleting workout exercises cascades to their sets; parent remains stable.
+    const { error: clearExercisesError } = await supabase
+      .from("sport_workout_exercises")
+      .delete()
+      .eq("session_id", normalizedSession.id);
+    if (clearExercisesError) throw clearExercisesError;
 
     try {
       const workoutExercises = normalizedExercises.map((exercise, position) => ({
@@ -250,18 +309,69 @@ function SportPage() {
         }
       }
     } catch (error) {
-      const { error: rollbackError } = await supabase.rpc("sport_delete_workout", { p_id: normalizedSession.id });
-      if (rollbackError) throw rollbackError;
+      // If finalization fails after the parent update, keep it resumable.
+      if (!isTemporary) {
+        await supabase.from("sport_workout_sessions")
+          .update({ is_temporary: true, ended_at: null, duration_min: null })
+          .eq("id", normalizedSession.id)
+          .eq("user_id", userId);
+      }
       throw error;
     }
-  }, []);  const todayPrograms = progs.filter((p) => !p.isArchived && p.days.includes(todayDow));
+  }, []);
+
+  const enqueueCloudSessionSave = useCallback((
+    session: WorkoutSession,
+    availableExercises: Exercise[],
+    isTemporary: boolean,
+  ) => {
+    const operation = cloudSaveQueueRef.current
+      .catch(() => undefined)
+      .then(() => persistCloudSession(session, availableExercises, isTemporary));
+    cloudSaveQueueRef.current = operation;
+    return operation;
+  }, [persistCloudSession]);
+
+  useEffect(() => {
+    if (!active) {
+      cloudSaveRevisionRef.current += 1;
+      return;
+    }
+
+    const snapshot = active;
+    const revision = ++cloudSaveRevisionRef.current;
+    const timer = window.setTimeout(() => {
+      const operation = cloudSaveQueueRef.current
+        .catch(() => undefined)
+        .then(() => {
+          if (revision !== cloudSaveRevisionRef.current) return;
+          return persistCloudSession(snapshot, exs, true);
+        })
+        .then(() => undefined);
+      cloudSaveQueueRef.current = operation;
+      void operation.catch((error) => {
+        if (revision !== cloudSaveRevisionRef.current) return;
+        const message = error instanceof Error ? error.message : "Erreur réseau inconnue.";
+        if (autosaveErrorRef.current !== message) {
+          autosaveErrorRef.current = message;
+          toast.error("Séance non synchronisée", { description: message });
+        }
+      }).then(() => {
+        if (revision === cloudSaveRevisionRef.current) autosaveErrorRef.current = null;
+      });
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [active, exs, persistCloudSession]);
+
+  const todayPrograms = progs.filter((p) => !p.isArchived && p.days.includes(todayDow));
   const startSession = (program?: Program) => {
     const exercises: SessionExercise[] = program ? program.items.map((it) => {
       const last = lastPerformance(it.exerciseId);
       const source = last?.sets?.length ? last.sets : Array.from({ length: it.sets }, () => ({ reps: it.reps, weight: it.weight ?? 0, done: false }));
       return { exerciseId: it.exerciseId, sets: source.map((set) => ({ reps: set.reps, weight: set.weight, done: false })) };
     }) : [];
-    const s: WorkoutSession = { id: crypto.randomUUID(), date: todayKey(), programId: program?.id, name: program?.name ?? "Séance libre", startedAt: Date.now(), exercises };
+    const s: WorkoutSession = { id: crypto.randomUUID(), date: todayKey(), programId: program?.id, name: program?.name ?? "Séance libre", startedAt: Date.now(), exercises, isTemporary: true };
     setActive(s); toast.success("Séance démarrée", { description: program ? "Les séries démarrent avec les performances de la dernière séance." : undefined });
   };
   const finishSession = async () => {
@@ -269,13 +379,15 @@ function SportPage() {
     const ended = Date.now();
     const final: WorkoutSession = { ...active, endedAt: ended, durationMin: Math.round((ended - active.startedAt) / 60000) };
     setProgressionLoading(true);
+    cloudSaveRevisionRef.current += 1;
     try {
-      await persistCloudSession(final, exs);
+      await enqueueCloudSessionSave({ ...final, isTemporary: false }, exs, false);
     } catch (error) {
       setProgressionLoading(false);
       toast.error("La séance n'a pas été enregistrée dans Supabase", { description: error instanceof Error ? error.message : "Réessaie avant de quitter la séance." });
       return;
     }
+    final.isTemporary = false;
     setSessions((p) => [final, ...p.filter((item) => item.id !== final.id)]);
     setActive(null);
     const completedExerciseIds = final.exercises.filter((exercise) => exercise.sets.some((set) => set.done)).map((exercise) => exercise.exerciseId);
@@ -292,7 +404,20 @@ function SportPage() {
     }
     setProgressionLoading(false);
   };
-  const cancelSession = () => { if (!confirm("Abandonner la séance en cours ?")) return; setActive(null); };
+  const cancelSession = async () => {
+    if (!active || !confirm("Abandonner la séance en cours ?")) return;
+    cloudSaveRevisionRef.current += 1;
+    try {
+      await cloudSaveQueueRef.current.catch(() => undefined);
+      const { error } = await supabase.rpc("sport_delete_workout", { p_id: active.id });
+      if (error) throw error;
+      setActive(null);
+    } catch (error) {
+      toast.error("Impossible d'abandonner la séance dans Supabase", {
+        description: error instanceof Error ? error.message : "Réessaie sans quitter la séance.",
+      });
+    }
+  };
   const last7 = lastNDays(7); const sessionsThisWeek = sessions.filter((s) => last7.includes(s.date)); const daysActive = new Set(sessionsThisWeek.map((s) => s.date)).size;
   return <div>
     <PageHeader title="Sport" subtitle="Tes exercices, tes programmes, tes séances — à ton image." />{!cloudHistoryReady && <div className="text-[11px] text-amber-600 dark:text-amber-300 mb-2">Synchronisation de l’historique Sport…</div>}
