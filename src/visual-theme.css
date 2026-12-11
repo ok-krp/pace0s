@@ -644,3 +644,22 @@
 /* Mobile navigation inherits the same theme material as dashboard cards. */
 [data-visual-theme="signal"] .pace-mobile-drawer { background:var(--sg-chrome)!important; color:var(--sg-text)!important; border:1px solid var(--sg-border)!important; backdrop-filter:blur(18px) saturate(115%)!important; -webkit-backdrop-filter:blur(18px) saturate(115%)!important; box-shadow:var(--glass-elev-2)!important; }
 [data-visual-theme="glass"] .pace-mobile-drawer { background:var(--lg-fill)!important; color:var(--foreground)!important; border:1px solid var(--lg-border)!important; backdrop-filter:blur(34px) saturate(100%)!important; -webkit-backdrop-filter:blur(34px) saturate(100%)!important; }
+
+
+/* Override theme glass effects for the fixed mobile navigation surface. */
+[data-visual-theme="signal"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface,
+[data-visual-theme="glass"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface {
+  background: var(--background) !important;
+  color: var(--foreground) !important;
+  border-color: var(--border) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.10) !important;
+}
+[data-visual-theme="signal"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface::before,
+[data-visual-theme="signal"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface::after,
+[data-visual-theme="glass"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface::before,
+[data-visual-theme="glass"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface::after {
+  content: none !important;
+  display: none !important;
+}
