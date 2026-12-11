@@ -1,5 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { LayoutDashboard, Moon, Apple, Scale, Briefcase, Calendar, Wallet, Settings, Sparkles, User as UserIcon, Menu, Dumbbell, AlertTriangle, ChevronDown, Wrench, History, Search, Watch, ShoppingCart } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 /* Legacy Radix Sheet imports kept commented for rollback/reference:
@@ -97,64 +98,75 @@ export function MobileTopBar() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const current = getNavItem(path)?.label ?? "Pace";
 
-  return <>
-    <header className="xl:hidden sticky top-0 z-[120] flex items-center gap-2 mx-3 mt-[max(0.5rem,env(safe-area-inset-top))] mb-1 px-3 py-2 glass-card rounded-2xl border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)]">
-      <button
-        type="button"
-        className={`relative z-[130] size-10 ${interactiveRing}`}
-        aria-label="Menu"
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
-      >
-        <Menu className="size-5" />
-      </button>
-      <div className="flex-1 font-display font-semibold text-sm truncate">{current}</div>
-      <button onClick={() => window.dispatchEvent(new Event("pace.command-palette.open"))} aria-label="Rechercher" className={`size-10 ${interactiveRing}`}>
-        <Search className="size-4" />
-      </button>
-    </header>
+  useEffect(() => {
+    if (!open) return;
+    const scrollContainer = document.querySelector<HTMLElement>(".pace-main-scroll");
+    const previousOverflowY = scrollContainer?.style.overflowY ?? "";
+    if (scrollContainer) scrollContainer.style.overflowY = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (scrollContainer) scrollContainer.style.overflowY = previousOverflowY;
+    };
+  }, [open]);
 
-    {open && <>
-      <div
-        className="fixed inset-0 z-[9998] bg-black/60 backdrop-blur-sm xl:hidden"
-        aria-hidden="true"
-        onClick={() => setOpen(false)}
-      />
-      <aside
-        aria-label="Navigation mobile"
-        className="pace-mobile-drawer glass-card fixed inset-y-0 left-0 z-[9999] flex h-dvh w-[280px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden p-4 shadow-2xl transition-transform duration-300 ease-in-out translate-x-0 xl:hidden"
-      >
-        <div className="flex h-full min-h-0 flex-col">
-          <div className="flex items-center justify-between flex-none pb-3">
-            <div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Navigation</div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="size-9 grid place-items-center rounded-md text-muted-foreground hover:text-foreground"
-              aria-label="Fermer le menu"
-            >
-              <span aria-hidden="true" className="text-xl leading-none">×</span>
-            </button>
-          </div>
-          <SidebarContent currentPath={path} onNavigate={() => setOpen(false)} />
-        </div>
-      </aside>
-    </>}
+  const drawer = open && typeof document !== "undefined"
+    ? createPortal(
+        <>
+          <div
+            className="pace-mobile-drawer-backdrop fixed inset-0 z-[9998] xl:hidden"
+            aria-hidden="true"
+            onClick={() => setOpen(false)}
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation mobile"
+            className="pace-mobile-drawer fixed left-0 top-0 bottom-0 z-[9999] flex h-[100dvh] w-[280px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden p-4 xl:hidden"
+          >
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="flex items-center justify-between flex-none pb-3">
+                <div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Navigation</div>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="size-9 grid place-items-center rounded-md text-muted-foreground hover:text-foreground"
+                  aria-label="Fermer le menu"
+                >
+                  <span aria-hidden="true" className="text-xl leading-none">×</span>
+                </button>
+              </div>
+              <SidebarContent currentPath={path} onNavigate={() => setOpen(false)} />
+            </div>
+          </aside>
+        </>,
+        document.body,
+      )
+    : null;
 
-    {/*
-      Legacy Radix Sheet implementation kept intact for rollback/reference.
-      The direct drawer above intentionally replaces the portal/overlay path:
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger asChild>...</SheetTrigger>
-        <SheetContent side="left" ...>
-          <SheetTitle className="sr-only">Menu de navigation</SheetTitle>
-          <div className="flex h-full min-h-0 flex-col overflow-hidden">
-            <SidebarContent currentPath={path} onNavigate={() => setOpen(false)} />
-          </div>
-        </SheetContent>
-      </Sheet>
-    */}
-  </>;
+  return (
+    <>
+      <header className="xl:hidden sticky top-0 z-[120] flex items-center gap-2 mx-3 mt-[max(0.5rem,env(safe-area-inset-top))] mb-1 px-3 py-2 glass-card rounded-2xl border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)]">
+        <button
+          type="button"
+          className={`relative z-[130] size-10 ${interactiveRing}`}
+          aria-label="Menu"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+        >
+          <Menu className="size-5" />
+        </button>
+        <div className="flex-1 font-display font-semibold text-sm truncate">{current}</div>
+        <button onClick={() => window.dispatchEvent(new Event("pace.command-palette.open"))} aria-label="Rechercher" className={`size-10 ${interactiveRing}`}>
+          <Search className="size-4" />
+        </button>
+      </header>
+      {drawer}
+    </>
+  );
 }
 export function MobileTabBar() {
   const path = useRouterState({ select: (s) => s.location.pathname });
