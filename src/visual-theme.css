@@ -709,11 +709,14 @@ aside.pace-mobile-drawer {
   left: 0 !important;
   width: min(280px, calc(100vw - 24px)) !important;
   max-width: calc(100vw - 24px) !important;
-  height: 100vh !important;
-  height: 100dvh !important;
-  min-height: 100vh !important;
+  /* Let top + bottom define the mobile viewport height. Setting height as
+     well over-constrains fixed positioning on mobile Safari/Chrome and can
+     leave the drawer offset when the visual viewport changes. */
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
   margin: 0 !important;
-  padding: 16px !important;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)) !important;
   transform: none !important;
   translate: none !important;
   transition: none !important;
