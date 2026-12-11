@@ -29,6 +29,9 @@ const SUGGESTIONS: Record<AgentType, string[]> = {
   build: ["Créer un bug : le scan se ferme trop tôt", "Proposer une amélioration pour le suivi du sommeil", "Structurer une fonctionnalité de planification des repas"],
 };
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const SAFE_IMAGE_MIME_TYPES = new Set([
+  "image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/avif", "image/heic", "image/heif",
+]);
 const LOCAL_SAFE_QUERY = /^(?!.*\b(ajoute|ajouter|supprime|supprimer|modifie|modifier|mets|mettre|crée|créer|enregistre|programme|séance|exercice|nutrition|repas|poids|objectif|calories|macro|scan|photo|bug|développement|donnée|donnees|data|habitude|routine|hydratation|eau|sommeil|dormi|travail|note|bu)\b).{1,4000}$/is;
 
 class AiChatErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -87,6 +90,7 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   const autoApprovalKeyRef = useRef<string | null>(null);
   const [input, setInput] = useState("");
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [selectedImagePreview, setSelectedImagePreview] = useState<string | null>(null);
   const [pendingUserText, setPendingUserText] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -138,7 +142,42 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, status, pendingUserText]);
   useEffect(() => { if (error) setFailure(describeChatError(error)); }, [error]);
 
-  const chooseImage = (file: File | undefined) => { if (!file) return; if (!file.type.startsWith("image/")) { toast.error("Sélectionnez une image."); return; } if (file.size > MAX_IMAGE_BYTES) { toast.error("L’image doit faire au maximum 5 Mo."); return; } setSelectedImage(file); setFailure(null); };
+  // Read the chosen file as image data for React's img.src attribute; never parse it as HTML.
+  useEffect(() => {
+    if (!selectedImage) {
+      setSelectedImagePreview(null);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      setSelectedImagePreview(typeof result === "string" && result.startsWith("data:image/") ? result : null);
+    };
+    reader.onerror = () => setSelectedImagePreview(null);
+    reader.readAsDataURL(selectedImage);
+
+    return () => {
+      reader.onload = null;
+      reader.onerror = null;
+      if (reader.readyState === FileReader.LOADING) reader.abort();
+    };
+  }, [selectedImage]);
+
+  const chooseImage = (file: File | undefined) => {
+    if (!file) return;
+    if (!SAFE_IMAGE_MIME_TYPES.has(file.type.toLowerCase())) {
+      toast.error("Format non pris en charge. Utilisez JPEG, PNG, WebP, GIF, AVIF ou HEIC.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      toast.error("L’image doit faire au maximum 5 Mo.");
+      return;
+    }
+    setSelectedImagePreview(null);
+    setSelectedImage(file);
+    setFailure(null);
+  };
 
   const send = async (text = input, file = selectedImage) => {
     const clean = text.trim();
@@ -200,10 +239,10 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
         <div ref={bottomRef} />
       </div>
       <footer className="shrink-0 p-3 sm:p-4 border-t border-border/60">
-        {selectedImage && <div className="mb-2 flex items-center gap-2 rounded-xl glass-thin p-2"><img src={URL.createObjectURL(selectedImage)} alt="Aperçu de la photo" className="size-16 rounded-lg object-cover" /><div className="min-w-0 flex-1"><div className="text-xs font-medium truncate">{selectedImage.name}</div><div className="text-[11px] text-muted-foreground">Photo prête pour l’analyse</div></div><Button size="icon" variant="ghost" onClick={() => setSelectedImage(null)} aria-label="Supprimer la photo"><X className="size-4" /></Button></div>}
+        {selectedImage && <div className="mb-2 flex items-center gap-2 rounded-xl glass-thin p-2">{selectedImagePreview && <img src={selectedImagePreview} alt="Aperçu de la photo" className="size-16 rounded-lg object-cover" />}<div className="min-w-0 flex-1"><div className="text-xs font-medium truncate">{selectedImage.name}</div><div className="text-[11px] text-muted-foreground">Photo prête pour l’analyse</div></div><Button size="icon" variant="ghost" onClick={() => setSelectedImage(null)} aria-label="Supprimer la photo"><X className="size-4" /></Button></div>}
         <div className="glass-thin rounded-2xl p-2 flex items-end gap-2">
-          <input ref={galleryInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => { chooseImage(event.target.files?.[0]); event.currentTarget.value = ""; }} />
-          <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(event) => { chooseImage(event.target.files?.[0]); event.currentTarget.value = ""; }} />
+          <input ref={galleryInputRef} type="file" accept="image/jpeg,image/jpg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif" className="hidden" onChange={(event) => { chooseImage(event.target.files?.[0]); event.currentTarget.value = ""; }} />
+          <input ref={cameraInputRef} type="file" accept="image/jpeg,image/jpg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif" capture="environment" className="hidden" onChange={(event) => { chooseImage(event.target.files?.[0]); event.currentTarget.value = ""; }} />
           <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label="Ajouter une photo" disabled={busy}><ImagePlus className="size-5" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start" side="top"><DropdownMenuItem onSelect={() => cameraInputRef.current?.click()}><ImagePlus className="size-4" />Prendre une photo</DropdownMenuItem><DropdownMenuItem onSelect={() => galleryInputRef.current?.click()}><Plus className="size-4" />Choisir dans la galerie</DropdownMenuItem><DropdownMenuItem onSelect={() => setSelectedImage(null)} disabled={!selectedImage}><X className="size-4" />Annuler</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
           <Textarea ref={inputRef} autoFocus value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder={selectedImage ? "Décrivez ce que Pace doit analyser…" : agentType === "coach" ? "Parlez de votre journée ou demandez une action…" : "Décrivez un bug, une idée ou une fonctionnalité…"} rows={1} className="min-h-11 max-h-40 resize-none border-0 bg-transparent focus-visible:ring-0" />
           <Button size="icon" onClick={() => void send()} disabled={(!input.trim() && !selectedImage) || busy} aria-label="Envoyer">{busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}</Button>
