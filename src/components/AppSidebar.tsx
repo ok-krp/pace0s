@@ -204,7 +204,7 @@ export function MobileTabBar() {
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startPoint = useRef<{ x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
-  const pointerOrigins = useRef<Record<string, { x: number; y: number }>>({});
+
 
   const clearPress = () => {
     if (pressTimer.current) clearTimeout(pressTimer.current);
