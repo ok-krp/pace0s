@@ -41,6 +41,15 @@ function getWorkingSets(sets: SessionSet[]) {
   return isDropSet ? done.slice(0, -1) : done;
 }
 
+async function stableUuidFromKey(key: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  const bytes = new Uint8Array(digest).slice(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
 function SportPage() {
   const [exs, setExs] = useLocalState<Exercise[]>("pace.sport.exercises", []);
   const [progs, setProgs] = useLocalState<Program[]>("pace.sport.programs", []);
@@ -48,6 +57,8 @@ function SportPage() {
   const [active, setActive] = useLocalState<WorkoutSession | null>("pace.sport.active", null);
   const [targets, setTargets] = useState<Record<string, ProgressionTarget>>({});
   const [cloudHistoryReady, setCloudHistoryReady] = useState(false);
+  const [cloudSaveState, setCloudSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [cloudSaveError, setCloudSaveError] = useState("");
   const cloudActiveIdRef = useRef<string | null>(null);
   const cloudSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const cloudSaveRevisionRef = useRef(0);
@@ -198,7 +209,8 @@ function SportPage() {
     isTemporary = false,
   ) => {
     const { data: userData, error: authError } = await supabase.auth.getUser();
-    if (authError || !userData.user) throw new Error("Session Supabase expirée.");
+    if (authError) throw authError;
+    if (!userData.user) throw new Error("Aucun utilisateur Supabase connecté.");
 
     const userId = userData.user.id;
     const normalizedExercises = session.exercises.map((exercise) => ({
@@ -237,12 +249,23 @@ function SportPage() {
         }));
 
       if (missingExercises.length) {
-        const { error: exerciseSyncError } = await supabase.from("sport_exercises").insert(missingExercises);
+        // Idempotent for parallel autosaves or concurrent first-time saves.
+        const { error: exerciseSyncError } = await supabase
+          .from("sport_exercises")
+          .upsert(missingExercises, { onConflict: "id" });
         if (exerciseSyncError) throw exerciseSyncError;
       }
 
-      if (existingIds.size + missingExercises.length < exerciseIds.length) {
-        throw new Error("Un ou plusieurs exercices de la séance ne sont plus disponibles dans Supabase.");
+      const { data: confirmedExercises, error: confirmExercisesError } = await supabase
+        .from("sport_exercises")
+        .select("id")
+        .eq("user_id", userId)
+        .in("id", exerciseIds);
+      if (confirmExercisesError) throw confirmExercisesError;
+      const confirmedIds = new Set((confirmedExercises ?? []).map((row) => String(row.id)));
+      const unresolved = exerciseIds.filter((id) => !confirmedIds.has(id));
+      if (unresolved.length) {
+        throw new Error("Un ou plusieurs exercices n'existent pas dans Supabase. Vérifie l'onglet Exercices puis réessaie.");
       }
     }
 
@@ -258,63 +281,123 @@ function SportPage() {
       if (!program) programId = null;
     }
 
-    const { error: sessionError } = await supabase.from("sport_workout_sessions").upsert({
-      id: normalizedSession.id,
-      user_id: userId,
-      program_id: programId,
-      name: normalizedSession.name,
-      workout_date: normalizedSession.date,
-      started_at: new Date(normalizedSession.startedAt).toISOString(),
-      ended_at: isTemporary || !normalizedSession.endedAt ? null : new Date(normalizedSession.endedAt).toISOString(),
-      duration_min: isTemporary ? null : normalizedSession.durationMin ?? null,
-      notes: normalizedSession.notes ?? null,
-      is_temporary: isTemporary,
-    }, { onConflict: "id" });
+    const { data: savedSession, error: sessionError } = await supabase
+      .from("sport_workout_sessions")
+      .upsert({
+        id: normalizedSession.id,
+        user_id: userId,
+        program_id: programId,
+        name: normalizedSession.name,
+        workout_date: normalizedSession.date,
+        started_at: new Date(normalizedSession.startedAt).toISOString(),
+        ended_at: isTemporary || !normalizedSession.endedAt ? null : new Date(normalizedSession.endedAt).toISOString(),
+        duration_min: isTemporary ? null : normalizedSession.durationMin ?? null,
+        notes: normalizedSession.notes ?? null,
+        is_temporary: isTemporary,
+      }, { onConflict: "id" })
+      .select("id,is_temporary,updated_at")
+      .single();
     if (sessionError) throw sessionError;
+    if (!savedSession?.id || String(savedSession.id) !== normalizedSession.id) {
+      throw new Error("Supabase n'a pas confirmé l'enregistrement de la séance.");
+    }
+
+    cloudActiveIdRef.current = isTemporary ? normalizedSession.id : null;
 
     try {
-      // Deleting workout exercises cascades to their sets; parent remains stable.
-      const { error: clearExercisesError } = await supabase
+      const { data: previousWorkoutExercises, error: previousExercisesError } = await supabase
         .from("sport_workout_exercises")
-        .delete()
+        .select("id")
         .eq("session_id", normalizedSession.id);
-      if (clearExercisesError) throw clearExercisesError;
+      if (previousExercisesError) throw previousExercisesError;
 
-      const workoutExercises = normalizedExercises.map((exercise, position) => ({
-        id: crypto.randomUUID(),
+      const workoutExercises = await Promise.all(normalizedExercises.map(async (exercise, position) => ({
+        id: await stableUuidFromKey(`${normalizedSession.id}:exercise:${exercise.exerciseId}:position:${position}`),
         session_id: normalizedSession.id,
         exercise_id: exercise.exerciseId,
         position,
         note: exercise.note ?? null,
-      }));
+      })));
 
       if (workoutExercises.length) {
-        const { error: exerciseError } = await supabase.from("sport_workout_exercises").insert(workoutExercises);
+        const { data: savedExercises, error: exerciseError } = await supabase
+          .from("sport_workout_exercises")
+          .upsert(workoutExercises, { onConflict: "id" })
+          .select("id");
         if (exerciseError) throw exerciseError;
+        if ((savedExercises ?? []).length !== workoutExercises.length) {
+          throw new Error("Supabase n'a pas confirmé tous les exercices de la séance.");
+        }
+      }
 
-        const sets = normalizedExercises.flatMap((exercise, exerciseIndex) =>
-          exercise.sets.map((set, setIndex) => ({
-            id: crypto.randomUUID(),
-            workout_exercise_id: workoutExercises[exerciseIndex].id,
-            set_number: setIndex + 1,
-            reps: set.reps,
-            weight: set.weight,
-            done: set.done,
-          })),
-        );
+      const sets = (await Promise.all(normalizedExercises.map(async (exercise, exerciseIndex) => {
+        const workoutExerciseId = workoutExercises[exerciseIndex].id;
+        return Promise.all(exercise.sets.map(async (set, setIndex) => ({
+          id: await stableUuidFromKey(`${normalizedSession.id}:exercise:${exercise.exerciseId}:position:${exerciseIndex}:set:${setIndex + 1}`),
+          workout_exercise_id: workoutExerciseId,
+          set_number: setIndex + 1,
+          reps: set.reps,
+          weight: set.weight,
+          done: set.done,
+        })));
+      }))).flat();
 
-        if (sets.length) {
-          const { error: setError } = await supabase.from("sport_workout_sets").insert(sets);
-          if (setError) throw setError;
+      if (sets.length) {
+        const { data: savedSets, error: setError } = await supabase
+          .from("sport_workout_sets")
+          .upsert(sets, { onConflict: "id" })
+          .select("id");
+        if (setError) throw setError;
+        if ((savedSets ?? []).length !== sets.length) {
+          throw new Error("Supabase n'a pas confirmé toutes les séries de la séance.");
+        }
+      }
+
+      // Do not prune while the workout is temporary: another device may still
+      // be editing its copy. Cleanup is performed only on finalization.
+      if (!isTemporary) {
+        const previousIds = (previousWorkoutExercises ?? []).map((row) => String(row.id));
+        const allExerciseRowIds = [...new Set([...previousIds, ...workoutExercises.map((row) => row.id)])];
+        if (allExerciseRowIds.length) {
+          const { data: previousSets, error: previousSetsError } = await supabase
+            .from("sport_workout_sets")
+            .select("id")
+            .in("workout_exercise_id", allExerciseRowIds);
+          if (previousSetsError) throw previousSetsError;
+
+          const desiredSetIds = new Set(sets.map((set) => set.id));
+          const obsoleteSetIds = (previousSets ?? [])
+            .map((row) => String(row.id))
+            .filter((id) => !desiredSetIds.has(id));
+          if (obsoleteSetIds.length) {
+            const { error: removeSetsError } = await supabase
+              .from("sport_workout_sets")
+              .delete()
+              .in("id", obsoleteSetIds);
+            if (removeSetsError) throw removeSetsError;
+          }
+        }
+
+        const desiredExerciseIds = new Set(workoutExercises.map((row) => row.id));
+        const obsoleteExerciseIds = (previousWorkoutExercises ?? [])
+          .map((row) => String(row.id))
+          .filter((id) => !desiredExerciseIds.has(id));
+        if (obsoleteExerciseIds.length) {
+          const { error: removeExercisesError } = await supabase
+            .from("sport_workout_exercises")
+            .delete()
+            .in("id", obsoleteExerciseIds);
+          if (removeExercisesError) throw removeExercisesError;
         }
       }
     } catch (error) {
-      // If finalization fails after the parent update, keep it resumable.
+      // Preserve a recoverable active record if finalization is only partially successful.
       if (!isTemporary) {
         await supabase.from("sport_workout_sessions")
           .update({ is_temporary: true, ended_at: null, duration_min: null })
           .eq("id", normalizedSession.id)
           .eq("user_id", userId);
+        cloudActiveIdRef.current = normalizedSession.id;
       }
       throw error;
     }
@@ -343,26 +426,33 @@ function SportPage() {
     const timer = window.setTimeout(() => {
       const operation = cloudSaveQueueRef.current
         .catch(() => undefined)
-        .then(() => {
+        .then(async () => {
           if (revision !== cloudSaveRevisionRef.current) return;
-          return persistCloudSession(snapshot, exs, true);
-        })
-        .then(() => undefined);
+          setCloudSaveState("saving");
+          setCloudSaveError("");
+          await persistCloudSession(snapshot, exs, true);
+        });
       cloudSaveQueueRef.current = operation;
-      void operation.catch((error) => {
+      void operation.then(() => {
+        if (revision !== cloudSaveRevisionRef.current) return;
+        autosaveErrorRef.current = null;
+        setCloudSaveState("saved");
+        setCloudSaveError("");
+      }).catch((error) => {
         if (revision !== cloudSaveRevisionRef.current) return;
         const message = error instanceof Error ? error.message : "Erreur réseau inconnue.";
+        setCloudSaveState("error");
+        setCloudSaveError(message);
         if (autosaveErrorRef.current !== message) {
           autosaveErrorRef.current = message;
           toast.error("Séance non synchronisée", { description: message });
         }
-      }).then(() => {
-        if (revision === cloudSaveRevisionRef.current) autosaveErrorRef.current = null;
       });
-    }, 800);
+    }, 650);
 
     return () => window.clearTimeout(timer);
   }, [active, exs, persistCloudSession]);
+
 
   const todayPrograms = progs.filter((p) => !p.isArchived && p.days.includes(todayDow));
   const startSession = (program?: Program) => {
@@ -372,19 +462,38 @@ function SportPage() {
       return { exerciseId: it.exerciseId, sets: source.map((set) => ({ reps: set.reps, weight: set.weight, done: false })) };
     }) : [];
     const s: WorkoutSession = { id: crypto.randomUUID(), date: todayKey(), programId: program?.id, name: program?.name ?? "Séance libre", startedAt: Date.now(), exercises, isTemporary: true };
-    setActive(s); toast.success("Séance démarrée", { description: program ? "Les séries démarrent avec les performances de la dernière séance." : undefined });
+    setActive(s);
+    setCloudSaveState("saving");
+    setCloudSaveError("");
+    void enqueueCloudSessionSave(s, exs, true).then(() => {
+      setCloudSaveState("saved");
+    }).catch((error) => {
+      const message = error instanceof Error ? error.message : "Erreur réseau inconnue.";
+      setCloudSaveState("error");
+      setCloudSaveError(message);
+      toast.error("Séance non synchronisée", { description: message });
+    });
+    toast.success("Séance démarrée", { description: program ? "Les séries démarrent avec les performances de la dernière séance." : undefined });
   };
   const finishSession = async () => {
     if (!active || progressionLoading) return;
     const ended = Date.now();
     const final: WorkoutSession = { ...active, endedAt: ended, durationMin: Math.round((ended - active.startedAt) / 60000) };
     setProgressionLoading(true);
+    setCloudSaveState("saving");
+    setCloudSaveError("");
     cloudSaveRevisionRef.current += 1;
     try {
       await enqueueCloudSessionSave({ ...final, isTemporary: false }, exs, false);
+      setCloudSaveState("saved");
+      setCloudSaveError("");
+      toast.success("Séance enregistrée et confirmée dans Supabase.");
     } catch (error) {
       setProgressionLoading(false);
-      toast.error("La séance n'a pas été enregistrée dans Supabase", { description: error instanceof Error ? error.message : "Réessaie avant de quitter la séance." });
+      const message = error instanceof Error ? error.message : "Erreur réseau inconnue.";
+      setCloudSaveState("error");
+      setCloudSaveError(message);
+      toast.error("La séance n'a pas été enregistrée dans Supabase", { description: message });
       return;
     }
     final.isTemporary = false;
@@ -422,12 +531,12 @@ function SportPage() {
   return <div>
     <PageHeader title="Sport" subtitle="Tes exercices, tes programmes, tes séances — à ton image." />{!cloudHistoryReady && <div className="text-[11px] text-amber-600 dark:text-amber-300 mb-2">Synchronisation de l’historique Sport…</div>}
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3"><StatCard label="Séances des 7 derniers jours" value={sessionsThisWeek.length} unit={sessionsThisWeek.length > 1 ? "séances" : "séance"} icon={<Dumbbell className="size-4" />} /><StatCard label="Jours actifs (sur 7)" value={`${daysActive} / 7`} icon={<CalIcon className="size-4" />} /></div>
-    {active ? <ActiveSession active={active} setActive={setActive} exs={exs} sessions={sessions} targets={targets} onFinish={finishSession} onCancel={cancelSession} /> : <div className="rounded-2xl glass-card p-4 sm:p-5 mb-3"><div className="flex items-center justify-between mb-3 gap-2 flex-wrap"><h2 className="font-display text-base sm:text-lg font-semibold flex items-center gap-2"><CalIcon className="size-4 text-muted-foreground" /> Aujourd'hui ({DAYS_LABELS[todayDow]})</h2><Button size="sm" variant="secondary" onClick={() => startSession()} className="rounded-lg"><Play className="size-3 mr-1" />Séance libre</Button></div>{todayPrograms.length === 0 ? <div className="text-sm text-muted-foreground">Aucun programme prévu aujourd'hui. Crée-en un dans l'onglet Programmes.</div> : <div className="grid sm:grid-cols-2 gap-2">{todayPrograms.map((p) => <div key={p.id} className="rounded-xl glass-thin p-3 flex items-center gap-3"><div className="text-2xl">{p.emoji}</div><div className="flex-1 min-w-0"><div className="font-medium truncate">{p.name}</div><div className="text-xs text-muted-foreground">{p.items.length} exercice{p.items.length === 1 ? "" : "s"}</div></div><Button size="sm" onClick={() => startSession(p)} className="rounded-lg"><Play className="size-3 mr-1" />Démarrer</Button></div>)}</div>}</div>}
+    {active ? <ActiveSession active={active} setActive={setActive} exs={exs} sessions={sessions} targets={targets} cloudSaveState={cloudSaveState} cloudSaveError={cloudSaveError} onFinish={finishSession} onCancel={cancelSession} /> : <div className="rounded-2xl glass-card p-4 sm:p-5 mb-3"><div className="flex items-center justify-between mb-3 gap-2 flex-wrap"><h2 className="font-display text-base sm:text-lg font-semibold flex items-center gap-2"><CalIcon className="size-4 text-muted-foreground" /> Aujourd'hui ({DAYS_LABELS[todayDow]})</h2><Button size="sm" variant="secondary" onClick={() => startSession()} className="rounded-lg"><Play className="size-3 mr-1" />Séance libre</Button></div>{todayPrograms.length === 0 ? <div className="text-sm text-muted-foreground">Aucun programme prévu aujourd'hui. Crée-en un dans l'onglet Programmes.</div> : <div className="grid sm:grid-cols-2 gap-2">{todayPrograms.map((p) => <div key={p.id} className="rounded-xl glass-thin p-3 flex items-center gap-3"><div className="text-2xl">{p.emoji}</div><div className="flex-1 min-w-0"><div className="font-medium truncate">{p.name}</div><div className="text-xs text-muted-foreground">{p.items.length} exercice{p.items.length === 1 ? "" : "s"}</div></div><Button size="sm" onClick={() => startSession(p)} className="rounded-lg"><Play className="size-3 mr-1" />Démarrer</Button></div>)}</div>}</div>}
     <Tabs value={tab} onValueChange={setTab} className="w-full"><div className="overflow-x-auto -mx-1 px-1 mb-2 scrollbar-hide"><TabsList className="inline-flex w-max min-w-full"><TabsTrigger value="programs" className="text-xs sm:text-sm">Programmes</TabsTrigger><TabsTrigger value="archived" className="text-xs sm:text-sm"><Archive className="size-3 mr-1" />Archivés</TabsTrigger><TabsTrigger value="exercises" className="text-xs sm:text-sm">Exercices</TabsTrigger><TabsTrigger value="overload" className="text-xs sm:text-sm"><TrendingUp className="size-3 mr-1" />Surcharge</TabsTrigger><TabsTrigger value="history" className="text-xs sm:text-sm"><History className="size-3 mr-1" />Historique</TabsTrigger></TabsList></div><TabsContent value="programs"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived={false} /></TabsContent><TabsContent value="archived"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived /></TabsContent><TabsContent value="exercises"><ExercisesTab exs={exs} setExs={setExs} /></TabsContent><TabsContent value="overload"><OverloadTab exs={exs} setExs={setExs} progs={progs} setProgs={setProgs} sessions={sessions} targets={targets} focusExerciseId={focusEx} /></TabsContent><TabsContent value="history"><HistoryTab sessions={sessions} exs={exs} onDelete={async (id) => { const { data, error } = await supabase.rpc("sport_delete_workout", { p_id: id }); if (error || data !== true) { toast.error("Suppression de la séance impossible."); return; } setSessions((p) => p.filter((s) => s.id !== id)); toast.success("Séance supprimée de l’historique."); }} /></TabsContent></Tabs>
   </div>;
 }
 
-function ActiveSession({ active, setActive, exs, sessions, targets, onFinish, onCancel }: { active: WorkoutSession; setActive: (v: WorkoutSession | null) => void; exs: Exercise[]; sessions: WorkoutSession[]; targets: Record<string, ProgressionTarget>; onFinish: () => void; onCancel: () => void }) {
+function ActiveSession({ active, setActive, exs, sessions, targets, cloudSaveState, cloudSaveError, onFinish, onCancel }: { active: WorkoutSession; setActive: (v: WorkoutSession | null) => void; exs: Exercise[]; sessions: WorkoutSession[]; targets: Record<string, ProgressionTarget>; cloudSaveState: "idle" | "saving" | "saved" | "error"; cloudSaveError: string; onFinish: () => void; onCancel: () => void }) {
   const updateSet = (exIdx: number, setIdx: number, patch: Partial<SessionSet>) => setActive({ ...active, exercises: active.exercises.map((e, i) => i !== exIdx ? e : { ...e, sets: e.sets.map((s, j) => j !== setIdx ? s : { ...s, ...patch }) }) });
   const addSet = (exIdx: number) => { const last = active.exercises[exIdx].sets.slice(-1)[0]; setActive({ ...active, exercises: active.exercises.map((e, i) => i !== exIdx ? e : { ...e, sets: [...e.sets, { reps: last?.reps ?? 8, weight: last?.weight ?? 0, done: false }] }) }); };
   const addExercise = (id: string) => {
@@ -446,7 +555,7 @@ function ActiveSession({ active, setActive, exs, sessions, targets, onFinish, on
     });
   };
   const removeExercise = (idx: number) => setActive({ ...active, exercises: active.exercises.filter((_, i) => i !== idx) });
-  return <div className="rounded-2xl glass-card p-5 mb-4"><div className="flex items-center justify-between mb-3 flex-wrap gap-2"><div><div className="text-xs text-primary font-medium uppercase tracking-wider">Séance en cours</div><h2 className="font-display text-xl font-semibold">{active.name}</h2></div><div className="flex gap-2"><Button variant="ghost" size="sm" onClick={onCancel}>Annuler</Button><Button onClick={onFinish} className="rounded-xl"><Square className="size-3 mr-1" />Terminer</Button></div></div><div className="space-y-3">{active.exercises.map((e, exIdx) => { const meta = exs.find((x) => x.id === e.exerciseId); return <div key={exIdx} className="rounded-xl glass-thin p-3"><div className="flex items-center justify-between mb-2"><div className="font-medium">{meta?.name ?? "Exercice"} <span className="text-xs text-muted-foreground">{meta?.muscle}</span>{targets[e.exerciseId] && <span className="ml-2 text-[11px] text-primary">(cible : {targets[e.exerciseId].targetSets} × {targets[e.exerciseId].targetReps}{targets[e.exerciseId].targetWeight > 0 ? ` @ ${targets[e.exerciseId].targetWeight} kg` : ""})</span>}</div><button onClick={() => removeExercise(exIdx)} aria-label="Retirer cet exercice" className="text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /></button></div><div className="space-y-1.5">{e.sets.map((s, j) => <div key={j} className="flex items-center gap-2"><span className="text-xs text-muted-foreground w-6">{j + 1}.</span><Input type="number" value={s.weight || ""} onChange={(ev) => updateSet(exIdx, j, { weight: +ev.target.value || 0 })} placeholder="kg" className="h-8 w-20 text-sm" /><span className="text-xs text-muted-foreground">×</span><Input type="number" value={s.reps || ""} onChange={(ev) => updateSet(exIdx, j, { reps: Math.max(1, +ev.target.value || 1) })} placeholder="reps" className="h-8 w-20 text-sm" /><button onClick={() => updateSet(exIdx, j, { done: !s.done })} className={`size-7 rounded-md grid place-items-center ${s.done ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}><Check className="size-3.5" /></button></div>)}<Button variant="ghost" size="sm" onClick={() => addSet(exIdx)} className="h-7 text-xs"><Plus className="size-3 mr-1" />Série</Button></div></div>; })}<SportExercisePicker exercises={exs} onChange={addExercise} /></div></div>;
+  return <div className="rounded-2xl glass-card p-5 mb-4"><div className="flex items-center justify-between mb-3 flex-wrap gap-2"><div><div className="text-xs text-primary font-medium uppercase tracking-wider">Séance en cours</div><h2 className="font-display text-xl font-semibold">{active.name}</h2></div><div className="flex gap-2"><Button variant="ghost" size="sm" onClick={onCancel}>Annuler</Button><Button onClick={onFinish} className="rounded-xl"><Square className="size-3 mr-1" />Terminer</Button></div></div><div aria-live="polite" className={`mb-3 text-xs ${cloudSaveState === "error" ? "text-destructive" : cloudSaveState === "saved" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}>{cloudSaveState === "saving" ? "Enregistrement de la séance dans Supabase…" : cloudSaveState === "saved" ? "Séance synchronisée avec Supabase" : cloudSaveState === "error" ? `Échec de synchronisation : ${cloudSaveError}` : "Synchronisation en attente…"}</div><div className="space-y-3">{active.exercises.map((e, exIdx) => { const meta = exs.find((x) => x.id === e.exerciseId); return <div key={exIdx} className="rounded-xl glass-thin p-3"><div className="flex items-center justify-between mb-2"><div className="font-medium">{meta?.name ?? "Exercice"} <span className="text-xs text-muted-foreground">{meta?.muscle}</span>{targets[e.exerciseId] && <span className="ml-2 text-[11px] text-primary">(cible : {targets[e.exerciseId].targetSets} × {targets[e.exerciseId].targetReps}{targets[e.exerciseId].targetWeight > 0 ? ` @ ${targets[e.exerciseId].targetWeight} kg` : ""})</span>}</div><button onClick={() => removeExercise(exIdx)} aria-label="Retirer cet exercice" className="text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /></button></div><div className="space-y-1.5">{e.sets.map((s, j) => <div key={j} className="flex items-center gap-2"><span className="text-xs text-muted-foreground w-6">{j + 1}.</span><Input type="number" value={s.weight || ""} onChange={(ev) => updateSet(exIdx, j, { weight: +ev.target.value || 0 })} placeholder="kg" className="h-8 w-20 text-sm" /><span className="text-xs text-muted-foreground">×</span><Input type="number" value={s.reps || ""} onChange={(ev) => updateSet(exIdx, j, { reps: Math.max(1, +ev.target.value || 1) })} placeholder="reps" className="h-8 w-20 text-sm" /><button onClick={() => updateSet(exIdx, j, { done: !s.done })} className={`size-7 rounded-md grid place-items-center ${s.done ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}><Check className="size-3.5" /></button></div>)}<Button variant="ghost" size="sm" onClick={() => addSet(exIdx)} className="h-7 text-xs"><Plus className="size-3 mr-1" />Série</Button></div></div>; })}<SportExercisePicker exercises={exs} onChange={addExercise} /></div></div>;
 }
 
 const ExercisesTab = memo(function ExercisesTab({ exs, setExs }: { exs: Exercise[]; setExs: (v: Exercise[] | ((p: Exercise[]) => Exercise[])) => void }) {
