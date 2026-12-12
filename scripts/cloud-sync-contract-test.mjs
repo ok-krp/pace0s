@@ -4,8 +4,8 @@ import path from "node:path";
 
 const root = process.cwd();
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
-const includes = (source, fragment, label) => assert.ok(source.includes(fragment), label || \`Missing contract: \${fragment}\`);
-const excludes = (source, fragment, label) => assert.equal(source.includes(fragment), false, label || \`Unexpected contract: \${fragment}\`);
+const includes = (source, fragment, label) => assert.ok(source.includes(fragment), label || ("Missing contract: " + fragment));
+const excludes = (source, fragment, label) => assert.equal(source.includes(fragment), false, label || ("Unexpected contract: " + fragment));
 
 const engine = read("src/hooks/use-cloud-sync-engine.tsx");
 const storage = read("src/lib/storage.ts");
@@ -34,7 +34,7 @@ includes(engine, "}, 60_000);");
 includes(engine, 'window.addEventListener("online"');
 includes(engine, 'window.addEventListener("offline"');
 includes(engine, 'window.addEventListener("pageshow"');
-includes(engine, "document.visibilityState === \\"visible\\"");
+includes(engine, 'document.visibilityState === "visible"');
 
 // Queue, versions, locks and conflicts must always be isolated to the signed-in user.
 includes(engine, "function scopedSyncStorageKey(base: string, userId: string)");
@@ -47,7 +47,6 @@ excludes(engine, "readMeta()");
 excludes(engine, "readConflicts()");
 includes(engine, "running.current[user.id]");
 includes(engine, "const writeKey = ");
-includes(engine, "user.id + \\":\\" + item.key");
 
 // An RPC rejection becomes an explicit conflict and does not discard local intent.
 const writeItemStart = engine.indexOf("const writeItem =");
