@@ -54,7 +54,7 @@ function mapOffProduct(barcode: string, p: Record<string, any>): OFFProduct {
 const OFF_FIELDS = "code,product_name,product_name_fr,brands,image_url,nutriments,nutriscore_grade,nova_group,ingredients_text,additives_tags,allergens_tags";
 
 export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct | null> {
-  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=${OFF_FIELDS}`);
+  const response = await fetch(`https://world.openfoodfacts.org/api/v3.6/product/${encodeURIComponent(barcode)}.json?fields=${OFF_FIELDS}`);
   if (!response.ok) return null;
   const data = await response.json() as { status?: number; product?: Record<string, any> };
   if (!data.product) return null;
