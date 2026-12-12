@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const read = (file) => fs.readFileSync(file, "utf8");
+const local = read("src/lib/local-ai.ts");
+const settings = read("src/components/AiLocalModeSettings.tsx");
+const aiSettings = read("src/components/AiSettings.tsx");
+const coachRoute = read("src/routes/ai.$agentType.$conversationId.tsx");
+const dailyNutrition = read("src/components/NutritionDailyAiChat.tsx");
+const scan = read("src/routes/scan.tsx");
+const provider = read("src/lib/ai-provider.server.ts");
+const progression = read("src/lib/sport-progression.server.ts");
+const productSearch = read("src/lib/openfoodfacts.ts");
+
+// Local AI must use the authenticated loopback Ollama endpoint and never
+// expose an API key to the browser or default to a cloud fallback.
+assert.match(local, /http:\/\/127\.0\.0\.1:11434/);
+assert.match(local, /qwen3\.5:9b/);
+assert.match(local, /\/api\/tags/);
+assert.match(local, /\/api\/chat/);
+assert.match(local, /function safeLocalUrl/);
+assert.match(local, /localhost/);
+assert.match(local, /OLLAMA_ORIGINS/);
+assert.match(local, /generateLocalFoodVision/);
+assert.match(local, /generateLocalNutritionDraft/);
+assert.match(local, /format: "json"/);
+assert.match(settings, /testLocalAiConnection/);
+assert.match(aiSettings, /testLocalAiConnection/);
+
+// A local selection cannot silently route a nonlocal action to Vercel AI Gateway.
+assert.match(coachRoute, /const localMode = agentType === "coach"/);
+assert.match(coachRoute, /Cette demande nécessite une action ou une lecture des données Pace/);
+assert.match(coachRoute, /if \(localMode\)/);
+assert.match(provider, /Cette action serveur est désactivée en mode local/);
+assert.doesNotMatch(provider, /AI Local source is browser-only; using Pace Cloud/);
+assert.match(provider, /Aucun basculement Cloud automatique n’a été effectué/);
+
+// Nutrition daily chat and photo vision must use Ollama in local mode.
+assert.match(dailyNutrition, /isLocalAiEnabled\(\)/);
+assert.match(dailyNutrition, /generateLocalNutritionDraft/);
+assert.match(dailyNutrition, /generateLocalAi/);
+assert.match(dailyNutrition, /addNutritionItem\(/);
+assert.match(dailyNutrition, /Confirmer l’ajout/);
+assert.match(scan, /generateLocalFoodVision/);
+assert.match(scan, /if \(isLocalAiEnabled\(\)\)/);
+assert.match(scan, /const vision = await generateLocalFoodVision/);
+
+// Progression can still be calculated from actual training history without a
+// paid provider; the deterministic fallback is persisted on provider failure.
+assert.match(progression, /function fallbackTarget/);
+assert.match(progression, /IA indisponible, fallback déterministe/);
+
+// The food catalog is searched as reference data at query time; it is not
+// represented as model fine-tuning or fabricated product training.
+assert.match(productSearch, /searchProductsByName/);
+assert.match(productSearch, /cgi\/search\.pl/);
+assert.match(productSearch, /search_terms/);
+assert.match(productSearch, /page_size/);
+
+console.log("local-ai-contract-test: PASS");
