@@ -53,8 +53,11 @@ assert.match(progression, /IA indisponible, fallback déterministe/);
 // The food catalog is searched as reference data at query time; it is not
 // represented as model fine-tuning or fabricated product training.
 assert.match(productSearch, /searchProductsByName/);
-assert.match(productSearch, /cgi\/search\.pl/);
-assert.match(productSearch, /search_terms/);
-assert.match(productSearch, /page_size/);
+assert.match(productSearch, /https:\/\/search\.openfoodfacts\.org\/search/);
+assert.match(productSearch, /method: "POST"/);
+assert.match(productSearch, /q: term/);
+assert.match(productSearch, /page_size: requestedSize/);
+assert.match(productSearch, /is_count_exact/);
+assert.match(productSearch, /product\.brands/);
 
 console.log("local-ai-contract-test: PASS");
