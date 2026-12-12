@@ -148,14 +148,14 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
     setFailure(null);
     if (!file) savePendingMessage(conversationId, messageText);
     try {
-      const localMode = agentType === "coach" && getLocalAiProfile() !== "cloud";
+      const localMode = getLocalAiProfile(agentType) !== "cloud";
       if (localMode) {
         if (file) throw new Error("Le modèle local traite les photos de repas depuis Nutrition → IA Nutrition. Les pièces jointes du chat général ne sont pas envoyées au Cloud en mode local.");
         if (!LOCAL_SAFE_QUERY.test(clean)) {
           throw new Error("Cette demande nécessite une action ou une lecture des données Pace. Le mode local traite les questions générales sans modifier le compte ; aucune requête Cloud n’a été envoyée.");
         }
         const history: LocalAiMessage[] = messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-6).map((message) => ({ role: message.role, content: message.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n") })).filter((message) => message.content.trim().length > 0);
-        const localResponse = await generateLocalAi([{ role: "system", content: "Tu es Pace, un coach sportif et nutritionnel concis. Réponds en français. Tu ne modifies jamais les données, ne prétends jamais avoir effectué une action et indique clairement les limites de tes informations. Tu fonctionnes localement sans accès aux données personnelles du compte." }, ...history, { role: "user", content: messageText }]);
+        const localResponse = await generateLocalAi([{ role: "system", content: "Tu es un assistant PaceOS exécuté localement sur l’appareil. Réponds en français, avec des étapes concrètes et une analyse rigoureuse. Si le profil est Coach, aide sur le sport, la nutrition et les habitudes ; si le profil est BUILD IA, aide à analyser du code, cadrer des bugs, concevoir une architecture et proposer des correctifs. Tu n’as pas accès aux fichiers du dépôt, ne modifies jamais le code, ne crées pas de tâche et ne prétends jamais avoir exécuté une action. Les demandes d’exécution, de modification de compte ou de dépôt doivent être réalisées par les outils serveur, indisponibles en mode local. Tu n’as pas accès aux données personnelles du compte sauf celles explicitement fournies dans le message." }, ...history, { role: "user", content: messageText }]);
         const userId = (await supabase.auth.getUser()).data.user?.id;
         if (userId && !ephemeral) {
           const { error: localSaveError } = await supabase.from("ai_messages").insert([{ conversation_id: conversationId, user_id: userId, role: "user", plain_text: messageText, parts: [{ type: "text", text: messageText }] }, { conversation_id: conversationId, user_id: userId, role: "assistant", plain_text: localResponse, parts: [{ type: "text", text: localResponse }] }]);
