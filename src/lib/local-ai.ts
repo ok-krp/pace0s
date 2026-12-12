@@ -4,7 +4,10 @@ import { z } from "zod";
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_MODEL = "qwen3.5:9b";
 const READY_KEY = "pace.local-ai.ready.v3";
-const LOCAL_ENABLED_KEY = "pace.ai.local.enabled";
+const LOCAL_ENABLED_KEYS = {
+  coach: "pace.ai.local.enabled",
+  build: "pace.ai.local.build.enabled",
+} as const;
 const OLLAMA_URL_KEY = "pace.ai.local.ollama_url";
 const OLLAMA_MODEL_KEY = "pace.ai.local.ollama_model";
 const TEXT_TIMEOUT_MS = 180_000;
@@ -62,13 +65,15 @@ export function setLocalAiSettings(input: Partial<LocalAiSettings>) {
   localStorage.removeItem(READY_KEY);
 }
 
-export function isLocalAiEnabled() {
+export type LocalAiAgent = "coach" | "build";
+
+export function isLocalAiEnabled(agent: LocalAiAgent = "coach") {
   if (typeof window === "undefined") return false;
-  try { return localStorage.getItem(LOCAL_ENABLED_KEY) === "1"; } catch { return false; }
+  try { return localStorage.getItem(LOCAL_ENABLED_KEYS[agent]) === "1"; } catch { return false; }
 }
 
-export function getLocalAiProfile(): LocalAiProfile {
-  return isLocalAiEnabled() ? "standard" : "cloud";
+export function getLocalAiProfile(agent: LocalAiAgent = "coach"): LocalAiProfile {
+  return isLocalAiEnabled(agent) ? "standard" : "cloud";
 }
 
 export function localAiSupported() {
@@ -79,12 +84,13 @@ export function localAiReady() {
   return isLocalAiEnabled() && typeof window !== "undefined" && localStorage.getItem(READY_KEY) === "1";
 }
 
-export function setLocalAiEnabled(enabled: boolean) {
+export function setLocalAiEnabled(enabled: boolean, agent: LocalAiAgent = "coach") {
   if (typeof window === "undefined") return;
-  if (enabled) localStorage.setItem(LOCAL_ENABLED_KEY, "1");
+  const key = LOCAL_ENABLED_KEYS[agent];
+  if (enabled) localStorage.setItem(key, "1");
   else {
-    localStorage.removeItem(LOCAL_ENABLED_KEY);
-    localStorage.removeItem(READY_KEY);
+    localStorage.removeItem(key);
+    if (!isLocalAiEnabled("coach") && !isLocalAiEnabled("build")) localStorage.removeItem(READY_KEY);
   }
 }
 
