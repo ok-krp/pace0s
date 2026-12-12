@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { notifyLocalWrite } from "@/lib/storage";
 import { Activity, Sparkles, Layers3 } from "lucide-react";
 
 const VISUAL_THEME_KEY = "pace.visual-theme";
@@ -11,7 +12,7 @@ function getVisualTheme(): VisualTheme {
   return value === "signal" || value === "glass" ? value : "default";
 }
 
-function applyVisualTheme(theme: VisualTheme) {
+function applyVisualTheme(theme: VisualTheme, notifySync = true) {
   const root = document.documentElement;
   if (theme === "default") delete root.dataset.visualTheme;
   else root.dataset.visualTheme = theme;
@@ -19,6 +20,7 @@ function applyVisualTheme(theme: VisualTheme) {
   const dark = theme === "glass" || localStorage.getItem(DARK_MODE_KEY) === "1";
   root.classList.toggle("dark", dark);
   localStorage.setItem(VISUAL_THEME_KEY, theme);
+  if (notifySync) notifyLocalWrite(VISUAL_THEME_KEY, theme);
   const themeColor = document.querySelector('meta[name="theme-color"]');
   themeColor?.setAttribute("content", theme === "glass" ? "#070b12" : theme === "signal" ? dark ? "#090b0e" : "#f6f7f9" : dark ? "#1f242c" : "#f8fafc");
   window.dispatchEvent(new CustomEvent("pace.visual-theme.change", { detail: { theme, signal: theme === "signal" } }));
@@ -29,6 +31,18 @@ export function VisualThemeToggle({ compact = false }: { compact?: boolean }) {
 
   useEffect(() => {
     setTheme(getVisualTheme());
+    const onRemotePreference = (event: Event) => {
+      const key = (event as CustomEvent<{ key?: string }>).detail?.key;
+      const canonicalKey = key?.startsWith("pace.domain.")
+        ? `pace.${key.slice("pace.domain.".length)}`
+        : key;
+      if (canonicalKey !== VISUAL_THEME_KEY && canonicalKey !== DARK_MODE_KEY) return;
+      const next = getVisualTheme();
+      applyVisualTheme(next, false);
+      setTheme(next);
+    };
+    window.addEventListener("pace.remote.write", onRemotePreference);
+    return () => window.removeEventListener("pace.remote.write", onRemotePreference);
   }, []);
 
   const toggle = () => {
