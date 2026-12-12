@@ -66,26 +66,35 @@ function GroupedNav({ currentPath, onNavigate }: { currentPath: string; onNaviga
   </nav>;
 }
 
-function BottomNav({ currentPath, onNavigate }: { currentPath: string; onNavigate?: () => void }) { return <div className="mt-auto flex-none pt-3 border-t border-[color-mix(in_oklab,white_calc(var(--glass-edge)*30%),transparent)] space-y-0.5"><NavLink to="/profile" active={currentPath === "/profile"} onClick={onNavigate} /><NavLink to="/settings" active={currentPath === "/settings"} onClick={onNavigate} /></div>; }
-function SidebarContent({ currentPath, onNavigate }: { currentPath: string; onNavigate?: () => void }) {
-  return <>
-    <button
-      type="button"
-      onClick={() => window.dispatchEvent(new Event("pace.command-palette.open"))}
-      className="flex-none w-full flex items-center gap-2 px-3 py-2 mb-2 rounded-xl glass-thin border border-white/20 bg-white/10 backdrop-blur-2xl text-sm text-foreground transition"
-    >
-      <Search className="size-3.5 shrink-0" />
-      <span className="flex-1 text-left">Rechercher…</span>
-      <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-muted font-mono">⌘K</kbd>
-    </button>
-    <div className="pace-sidebar-scroll flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
-      <GroupedNav currentPath={currentPath} onNavigate={onNavigate} />
+function BottomNav({ currentPath, onNavigate }: { currentPath: string; onNavigate?: () => void }) {
+  return (
+    <div className="pace-sidebar-bottom-nav mt-auto flex-none shrink-0 pt-3 border-t border-[color-mix(in_oklab,white_calc(var(--glass-edge)*30%),transparent)] space-y-0.5">
+      <NavLink to="/profile" active={currentPath === "/profile"} onClick={onNavigate} />
+      <NavLink to="/settings" active={currentPath === "/settings"} onClick={onNavigate} />
     </div>
-    <BottomNav currentPath={currentPath} onNavigate={onNavigate} />
-    <div className="flex-none px-3 pt-2 text-[11px] text-muted-foreground">v2 · cloud sync</div>
-  </>;
+  );
 }
 
+function SidebarContent({ currentPath, onNavigate, mobile = false }: { currentPath: string; onNavigate?: () => void; mobile?: boolean }) {
+  return (
+    <div className="pace-sidebar-content flex min-h-0 flex-1 flex-col">
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new Event("pace.command-palette.open"))}
+        className="flex-none w-full flex items-center gap-2 px-3 py-2 mb-2 rounded-xl glass-thin border border-white/20 bg-white/10 backdrop-blur-2xl text-sm text-foreground transition"
+      >
+        <Search className="size-3.5 shrink-0" />
+        <span className="flex-1 text-left">Rechercher…</span>
+        <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-muted font-mono">⌘K</kbd>
+      </button>
+      <div className="pace-sidebar-scroll flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
+        <GroupedNav currentPath={currentPath} onNavigate={onNavigate} />
+      </div>
+      <BottomNav currentPath={currentPath} onNavigate={onNavigate} />
+      {!mobile && <div className="flex-none px-3 pt-2 text-[11px] text-muted-foreground">v2 · cloud sync</div>}
+    </div>
+  );
+}
 export function AppSidebar() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   return <aside aria-label="Navigation latérale" className="pace-desktop-sidebar fixed left-3 top-3 bottom-3 z-[100] hidden xl:flex w-72 min-h-0 flex-none flex-col overflow-hidden px-3 py-5">
@@ -125,9 +134,9 @@ export function MobileTopBar() {
             role="dialog"
             aria-modal="true"
             aria-label="Navigation mobile"
-            className="pace-mobile-drawer fixed left-0 top-0 bottom-0 z-[9999] flex h-[100dvh] w-[280px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden p-4 xl:hidden"
+            className="pace-mobile-drawer fixed left-0 top-0 z-[9999] flex w-[280px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden p-4 xl:hidden"
           >
-            <div className="flex w-full min-h-0 flex-1 flex-col">
+            <div className="pace-mobile-drawer__inner flex h-full w-full min-h-0 flex-1 flex-col overflow-hidden">
               <div className="flex items-center justify-between flex-none pb-3">
                 <div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Navigation</div>
                 <button
@@ -139,7 +148,7 @@ export function MobileTopBar() {
                   <span aria-hidden="true" className="text-xl leading-none">×</span>
                 </button>
               </div>
-              <SidebarContent currentPath={path} onNavigate={() => setOpen(false)} />
+              <SidebarContent currentPath={path} onNavigate={() => setOpen(false)} mobile />
             </div>
           </aside>
         </>,
