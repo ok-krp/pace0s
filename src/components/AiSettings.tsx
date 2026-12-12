@@ -81,10 +81,10 @@ export function AiSettings() {
         const localTest = await testLocalAiConnection();
         if (!localTest.ok) throw new Error(localTest.message);
         await saveLocal({ data: { agentType, enabled: true } });
-        if (agentType === "coach") setLocalAiEnabled(true);
+        setLocalAiEnabled(true, agentType);
       } else {
         await saveProvider({ data: { agentType, source: config.source, provider: config.provider, model: config.model, baseUrl: config.source === "byok" && config.provider === "custom" ? config.baseUrl || null : null, apiKey: config.source === "byok" ? keys[agentType] || null : null } });
-        if (agentType === "coach") setLocalAiEnabled(false);
+        setLocalAiEnabled(false, agentType);
       }
       setKeys((current) => ({ ...current, [agentType]: "" }));
       await refresh();
