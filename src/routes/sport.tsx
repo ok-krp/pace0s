@@ -165,7 +165,6 @@ function SportPage() {
     let cancelled = false;
     let channel: ReturnType<typeof createPrivateRealtimeChannel> | null = null;
     let connecting = false;
-    let subscribed = false;
     let generation = 0;
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     let fallbackTimer: number | null = null;
@@ -262,13 +261,11 @@ function SportPage() {
           .subscribe((status, error) => {
             if (cancelled || attempt !== generation || channel !== nextChannel) return;
             if (status === "SUBSCRIBED") {
-              subscribed = true;
               void loadCloudSportHistory();
               ensureFallback();
               return;
             }
             if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-              subscribed = false;
               channel = null;
               void supabase.removeChannel(nextChannel);
               ensureFallback();
