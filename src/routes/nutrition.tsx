@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { z } from "zod";
 import { Apple, Plus, Trash2, ScanBarcode, Camera, Loader2, X, AlertTriangle, ShieldCheck } from "lucide-react";
 import { motion } from "framer-motion";
@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useUserGoals } from "@/hooks/use-user-goals";
 import { useNutritionCols, NUT_COLS, type NutCol } from "@/hooks/use-nutrition-cols";
-import { addNutritionItem, type NutritionItem } from "@/lib/nutrition-log";
+import { addNutritionItem, currentNutritionAccountId, deletePersistedNutritionItem, isNutritionDeviceSyncEnabled, refreshNutritionFromFoodLog, subscribeNutritionFoodLogChanges, type NutritionItem } from "@/lib/nutrition-log";
 import { WaterView } from "@/components/WaterView";
 import { RecipesView } from "@/components/RecipesView";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
@@ -26,118 +26,146 @@ import { NutritionDailyAiChat } from "@/components/NutritionDailyAiChat";
 import { toast } from "sonner";
 import { isLegalCategoryAllowed } from "@/lib/legal";
 import { supabase } from "@/integrations/supabase/client";
+import { MAX_NUTRITION_PHOTO_BYTES, preparePhotoForAi } from "@/lib/nutrition-photo";
 
 const searchSchema = z.object({ tab: z.enum(["nutrition", "recipes", "water"]).optional() });
 export const Route = createFileRoute("/nutrition")({ head: () => ({ meta: [{ title: "Nutrition — Pace" }, { name: "description", content: "Nutrition, recettes et hydratation." }] }), validateSearch: searchSchema, component: NutritionPage });
 type Item = NutritionItem;
 const COL_FIELD: Record<NutCol, keyof Item> = { kcal: "kcal", protein: "p", carbs: "c", fat: "f", sat_fat: "sat", sugar: "sugar", fiber: "fiber", salt: "salt", sodium: "sodium", iron: "iron", calcium: "calcium", vit_c: "vitC" };
 const MEALS = ["Petit déjeuner", "Déjeuner", "Goûter", "Dîner", "Collation"];
-const MAX_NUTRITION_PHOTO_BYTES = 25 * 1024 * 1024;
-
-async function preparePhotoForAi(file: File): Promise<File> {
-  const MAX_UPLOAD_BYTES = 6.5 * 1024 * 1024;
-  const url = URL.createObjectURL(file);
-  try {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const element = new Image();
-      element.onload = () => {
-        if (element.naturalWidth <= 0 || element.naturalHeight <= 0) {
-          reject(new Error("Photo illisible."));
-          return;
-        }
-        resolve(element);
-      };
-      element.onerror = () => reject(new Error("Photo illisible."));
-      element.src = url;
-    });
-
-    const encode = async (maxSide: number, quality: number) => {
-      const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Préparation de la photo impossible.");
-      context.fillStyle = "#fff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      return new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (blob) => blob ? resolve(blob) : reject(new Error("Compression de la photo impossible.")),
-          "image/jpeg",
-          quality,
-        );
-      });
-    };
-
-    let blob = await encode(1600, 0.82);
-    if (blob.size > MAX_UPLOAD_BYTES) blob = await encode(1280, 0.7);
-    if (blob.size > MAX_UPLOAD_BYTES) {
-      throw new Error("Cette photo reste trop volumineuse après compression. Choisis une image plus petite.");
-    }
-
-    return new File([blob], "pace-nutrition.jpg", {
-      type: "image/jpeg",
-      lastModified: file.lastModified,
-    });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-
 function NutritionPage() {
   const { tab } = Route.useSearch();
   const currentTab = tab === "recipes" ? "recipes" : "nutrition";
   const [scanOpen, setScanOpen] = useState(false);
   const [recallCount] = useLocalState<number>("pace.recalls.count", 0);
   const [pending, setPending] = useState<{ kind: "barcode"; product: OFFProduct; grams: number; meal: string } | { kind: "photo"; photo: string; result: FoodAnalysis; items: FoodItem[]; grams: number; meal: string } | null>(null);
+  const [savingPending, setSavingPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const analyzePhoto = useServerFn(analyzeFoodPhoto);
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (!active || !isNutritionDeviceSyncEnabled()) return;
+      void refreshNutritionFromFoodLog(todayKey(), { bridgeLocalFirst: false }).catch((error) => {
+        if (active) console.error("[nutrition] Realtime refresh failed", error instanceof Error ? error.message : error);
+      });
+    };
+    const unsubscribe = subscribeNutritionFoodLogChanges(refresh);
+    // A one-minute fallback covers disabled/unavailable Realtime publication
+    // without reintroducing the old high-frequency full-state polling.
+    const fallback = window.setInterval(refresh, 60_000);
+    if (isNutritionDeviceSyncEnabled()) refresh();
+    return () => {
+      active = false;
+      window.clearInterval(fallback);
+      unsubscribe();
+    };
+  }, []);
   const handleBarcode = async (code: string) => { setScanOpen(false); setBusy(true); try { const p = await fetchProductByBarcode(code); if (!p) { toast.error("Produit introuvable"); return; } setPending({ kind: "barcode", product: p, grams: 100, meal: "Déjeuner" }); } catch (e) { toast.error(e instanceof Error ? e.message : "Erreur scan"); } finally { setBusy(false); } };
   const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
-    if (!isLegalCategoryAllowed("ai")) { toast.error("Consentement Analyse IA requis."); return; }
-    if (!file.type.startsWith("image/") || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) { toast.error("Format image non autorisé"); return; }
+    if (!isLegalCategoryAllowed("ai_processing")) { toast.error("Consentement Analyse IA requis."); return; }
     if (file.size > MAX_NUTRITION_PHOTO_BYTES) { toast.error("Image trop lourde (max 25 Mo)"); return; }
 
     setBusy(true);
-    const previewUrl = URL.createObjectURL(file);
+    let previewUrl: string | null = null;
     let storagePath: string | null = null;
+    let keepPreview = false;
     try {
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError || !authData.user) throw new Error("Session utilisateur indisponible.");
+
       const analysisFile = await preparePhotoForAi(file);
-      const extension = analysisFile.type === "image/png" ? "png" : analysisFile.type === "image/webp" ? "webp" : "jpg";
-      storagePath = `${authData.user.id}/${crypto.randomUUID()}.${extension}`;
+      previewUrl = URL.createObjectURL(analysisFile);
+      const contentType = analysisFile.type;
+      const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+      storagePath = authData.user.id + "/" + crypto.randomUUID() + "." + extension;
       const { error: uploadError } = await supabase.storage.from("nutrition-ai").upload(storagePath, analysisFile, {
-        contentType: analysisFile.type,
+        contentType,
         upsert: false,
       });
-      if (uploadError) throw new Error(`Envoi de la photo impossible : ${uploadError.message}`);
+      if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
+
       const res = await analyzePhoto({ data: { storagePath } });
-      if (res.error || !res.result) { toast.error(res.error ?? "Analyse échouée"); return; }
-      const r = res.result as FoodAnalysis;
-      setPending({ kind: "photo", photo: previewUrl, result: r, items: r.items, grams: sumItems(r.items).grams, meal: "Déjeuner" });
-      storagePath = null;
+      // Keep the path until the browser has received the result so it can also
+      // remove the user-owned temporary upload without delaying the analysis response.
+      if (res.error || !res.result) throw new Error(res.error ?? "Analyse échouée");
+
+      const result = res.result as FoodAnalysis;
+      setPending({ kind: "photo", photo: previewUrl, result, items: result.items, grams: sumItems(result.items).grams, meal: "Déjeuner" });
+      keepPreview = true;
     } catch (err) {
-      URL.revokeObjectURL(previewUrl);
-      if (storagePath) await supabase.storage.from("nutrition-ai").remove([storagePath]).catch(() => undefined);
       toast.error(err instanceof Error ? err.message : "Erreur d’analyse photo");
     } finally {
+      if (storagePath) {
+        const cleanupPath = storagePath;
+        storagePath = null;
+        void supabase.storage.from("nutrition-ai").remove([cleanupPath]).then(({ error }) => {
+          if (error) console.warn("[nutrition-ai] browser photo cleanup failed", error.message);
+        }).catch((cleanupError) => {
+          console.warn("[nutrition-ai] browser photo cleanup failed", cleanupError instanceof Error ? cleanupError.message : "unknown");
+        });
+      }
+      if (previewUrl && !keepPreview) URL.revokeObjectURL(previewUrl);
       setBusy(false);
     }
   };
-  const confirmAdd = () => { if (!pending) return; if (pending.kind === "barcode") { const f = pending.grams / 100; addNutritionItem({ name: `${pending.product.name}${pending.product.brand ? ` · ${pending.product.brand}` : ""} (${pending.grams}g)`, meal: pending.meal, kcal: Math.round(pending.product.kcal * f), p: +(pending.product.protein_g * f).toFixed(1), c: +(pending.product.carbs_g * f).toFixed(1), f: +(pending.product.fat_g * f).toFixed(1), fiber: +(pending.product.fiber_g * f).toFixed(1), sugar: +(pending.product.sugar_g * f).toFixed(1), sodium: +(pending.product.sodium_mg * f).toFixed(1) }); } else { const t = sumItems(pending.items); addNutritionItem({ name: `${pending.result.dish_name} (${Math.round(t.grams)}g)`, meal: pending.meal, kcal: t.kcal, p: t.protein_g, c: t.carbs_g, f: t.fat_g, fiber: t.fiber_g, sugar: t.sugar_g, sodium: t.sodium_mg }); } setPending(null); };
+  const confirmAdd = async () => { if (!pending || savingPending) return; setSavingPending(true); try { if (pending.kind === "barcode") { const f = pending.grams / 100; await addNutritionItem({ name: `${pending.product.name}${pending.product.brand ? ` · ${pending.product.brand}` : ""} (${pending.grams}g)`, meal: pending.meal, kcal: Math.round(pending.product.kcal * f), p: +(pending.product.protein_g * f).toFixed(1), c: +(pending.product.carbs_g * f).toFixed(1), f: +(pending.product.fat_g * f).toFixed(1), fiber: +(pending.product.fiber_g * f).toFixed(1), sugar: +(pending.product.sugar_g * f).toFixed(1), sodium: +(pending.product.sodium_mg * f).toFixed(1) }, undefined, "barcode"); } else { const t = sumItems(pending.items); await addNutritionItem({ name: `${pending.result.dish_name} (${Math.round(t.grams)}g)`, meal: pending.meal, kcal: t.kcal, p: t.protein_g, c: t.carbs_g, f: t.fat_g, fiber: t.fiber_g, sugar: t.sugar_g, sodium: t.sodium_mg }, undefined, "photo_ai"); } setPending(null); if (isNutritionDeviceSyncEnabled()) toast.success("Repas enregistré ; synchronisation entre appareils en cours."); else toast.info("Repas enregistré sur cet appareil. Active « Fonctionnel — Synchronisation » dans les consentements pour le retrouver sur tes autres appareils."); } catch (error) { toast.error(error instanceof Error ? error.message : "Enregistrement du repas impossible."); } finally { setSavingPending(false); } };
   return <div>
     <PageHeader title="Nutrition" subtitle="Repas, recettes et hydratation." />
     <div className="flex justify-center mb-4"><Tabs value={currentTab} className="w-auto"><TabsList className="rounded-full h-10"><TabsTrigger value="nutrition" asChild className="rounded-full px-5"><Link to="/nutrition" search={{ tab: "nutrition" }}>Nutrition & Eau</Link></TabsTrigger><TabsTrigger value="recipes" asChild className="rounded-full px-5"><Link to="/nutrition" search={{ tab: "recipes" }}>Recettes</Link></TabsTrigger></TabsList><TabsContent value="nutrition" /><TabsContent value="recipes" /></Tabs></div>
     <Link to="/recalls" className="mb-4 flex items-center gap-3 rounded-2xl glass-card p-4 hover:opacity-95 transition"><span className="relative shrink-0 text-emerald-500">{recallCount > 0 ? <AlertTriangle className="size-5 text-rose-500" /> : <ShieldCheck className="size-5" />}{recallCount > 0 && <span className="absolute -top-2 -right-2 size-4 rounded-full grid place-items-center bg-rose-500 text-white ring-1 ring-white/40"><AlertTriangle className="size-2.5" /></span>}</span><div className="min-w-0 flex-1"><div className="font-medium">Rappels conso</div><div className="text-xs text-muted-foreground">{recallCount > 0 ? `${recallCount} produit${recallCount > 1 ? "s" : ""} scanné${recallCount > 1 ? "s" : ""} concerné${recallCount > 1 ? "s" : ""} par un rappel` : "Aucun rappel actif sur tes produits scannés"}</div></div><span className="text-[10px] uppercase tracking-wider text-muted-foreground/70 shrink-0">Ouvrir →</span></Link>
     {currentTab === "nutrition" ? <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch"><section className="min-w-0 flex flex-col"><div className="mb-3 flex items-center justify-between px-1"><div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Nutrition</div><span className="text-[10px] text-muted-foreground">Repas du jour</span></div><div className="flex-1"><NutritionLogView /></div></section><section className="min-w-0 flex flex-col"><div className="mb-3 flex items-center justify-between px-1"><div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Eau</div><span className="text-[10px] text-muted-foreground">Hydratation du jour</span></div><div className="flex-1"><WaterView /></div></section></div> : <RecipesView />}
-    {currentTab === "nutrition" && <div className="fixed z-40 right-4 flex flex-col gap-3 bottom-[max(6rem,calc(env(safe-area-inset-bottom)+5.5rem))] md:bottom-6"><NutritionDailyAiChat /><button onClick={() => photoInputRef.current?.click()} aria-label="Analyser un repas par photo" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-fuchsia-500/70 to-purple-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition">{busy ? <Loader2 className="size-6 animate-spin" /> : <Camera className="size-6" />}</button><button onClick={() => setScanOpen(true)} aria-label="Scanner un code-barres" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-emerald-500/70 to-teal-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition"><ScanBarcode className="size-6" /></button><input ref={photoInputRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} className="hidden" /></div>}
+    {currentTab === "nutrition" && <div className="fixed z-40 right-4 flex flex-col gap-3 bottom-[max(6rem,calc(env(safe-area-inset-bottom)+5.5rem))] md:bottom-6"><NutritionDailyAiChat /><button onClick={() => photoInputRef.current?.click()} aria-label="Analyser un repas par photo" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-fuchsia-500/70 to-purple-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition">{busy ? <Loader2 className="size-6 animate-spin" /> : <Camera className="size-6" />}</button><button onClick={() => setScanOpen(true)} aria-label="Scanner un code-barres" className="size-14 rounded-full grid place-items-center text-white bg-gradient-to-br from-emerald-500/70 to-teal-600/70 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition"><ScanBarcode className="size-6" /></button><input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handlePhoto} className="hidden" /></div>}
     {scanOpen && <div className="fixed inset-0 z-50 bg-black/80 grid place-items-center p-4"><div className="w-full max-w-md rounded-2xl bg-card overflow-hidden"><BarcodeScanner onDetected={handleBarcode} onClose={() => setScanOpen(false)} /></div></div>}
-    <Dialog open={!!pending} onOpenChange={(v) => !v && setPending(null)}>{pending && <DialogContent className="grid min-h-0 w-[calc(100vw-2rem)] max-w-md max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden"><DialogHeader className="min-w-0"><DialogTitle className="flex items-center gap-2">{pending.kind === "barcode" ? <ScanBarcode className="size-4" /> : <Camera className="size-4" />}{pending.kind === "barcode" ? pending.product.name : pending.result.dish_name}</DialogTitle></DialogHeader><div className="min-h-0 overflow-y-auto overscroll-contain pr-1 space-y-3">{pending.kind === "photo" && <img src={pending.photo} alt="Photo du repas à analyser" className="w-full aspect-video object-cover rounded-xl" />}{pending.kind === "barcode" && pending.product.image_url && <img src={pending.product.image_url} alt={pending.product.name} className="size-24 rounded-xl object-cover mx-auto" />}{pending.kind === "barcode" ? <><div className="text-xs text-muted-foreground text-center">{`Ref 100g : ${pending.product.kcal} kcal · P ${pending.product.protein_g} · G ${pending.product.carbs_g} · L ${pending.product.fat_g}`}</div><div><label className="text-[11px] text-muted-foreground">Quantité (g)</label><Input type="number" inputMode="numeric" min={1} value={pending.grams} onChange={(e) => setPending({ ...pending, grams: Math.max(0, +e.target.value || 0) })} /></div></> : <FoodAnalysisEditor items={pending.items} onChange={(items) => setPending({ ...pending, items, grams: sumItems(items).grams })} confidence={pending.result.confidence} confidenceNote={pending.result.confidence_note || pending.result.notes} />}<div><label className="text-[11px] text-muted-foreground">Repas</label><Select value={pending.meal} onValueChange={(v) => setPending({ ...pending, meal: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{MEALS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div></div><div className="flex shrink-0 justify-end gap-2 border-t border-border pt-3"><Button variant="ghost" onClick={() => setPending(null)}><X className="size-4 mr-1" />Annuler</Button><Button onClick={confirmAdd} disabled={pending.kind === "barcode" ? !pending.grams : pending.items.length === 0}><Plus className="size-4 mr-1" />Ajouter</Button></div></DialogContent>}</Dialog>
+    <Dialog open={!!pending} onOpenChange={(v) => !v && setPending(null)}>
+      {pending && (
+        <DialogContent className="grid h-[92dvh] max-h-[56rem] min-h-0 w-[min(96vw,48rem)] max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0">
+          <DialogHeader className="min-w-0 border-b border-border/60 px-5 py-4 pr-12">
+            <DialogTitle className="flex items-center gap-2">
+              {pending.kind === "barcode" ? <ScanBarcode className="size-4" /> : <Camera className="size-4" />}
+              {pending.kind === "barcode" ? pending.product.name : pending.result.dish_name}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+            <div className="space-y-3">
+              {pending.kind === "photo" && <img src={pending.photo} alt="Photo du repas à analyser" className="w-full aspect-video object-cover rounded-xl" />}
+              {pending.kind === "barcode" && pending.product.image_url && <img src={pending.product.image_url} alt={pending.product.name} className="size-24 rounded-xl object-cover mx-auto" />}
+              {pending.kind === "barcode" ? (
+                <>
+                  <div className="text-xs text-muted-foreground text-center">{`Ref 100g : ${pending.product.kcal} kcal · P ${pending.product.protein_g} · G ${pending.product.carbs_g} · L ${pending.product.fat_g}`}</div>
+                  <div>
+                    <label className="text-[11px] text-muted-foreground">Quantité (g)</label>
+                    <Input type="number" inputMode="numeric" min={1} value={pending.grams} onChange={(e) => setPending({ ...pending, grams: Math.max(0, +e.target.value || 0) })} />
+                  </div>
+                </>
+              ) : (
+                <FoodAnalysisEditor
+                  items={pending.items}
+                  onChange={(items) => setPending({ ...pending, items, grams: sumItems(items).grams })}
+                  confidence={pending.result.confidence}
+                  confidenceNote={pending.result.confidence_note || pending.result.notes}
+                />
+              )}
+              <div>
+                <label className="text-[11px] text-muted-foreground">Repas</label>
+                <Select value={pending.meal} onValueChange={(v) => setPending({ ...pending, meal: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{MEALS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+          <div className="flex shrink-0 justify-end gap-2 border-t border-border/60 bg-card/90 px-4 py-3 sm:px-5">
+            <Button variant="ghost" onClick={() => setPending(null)}><X className="size-4 mr-1" />Annuler</Button>
+            <Button onClick={confirmAdd} disabled={savingPending || (pending.kind === "barcode" ? !pending.grams : pending.items.length === 0)}>
+              <Plus className="size-4 mr-1" />{savingPending ? "Enregistrement…" : "Ajouter"}
+            </Button>
+          </div>
+        </DialogContent>
+      )}
+    </Dialog>
   </div>;
 }
 
@@ -145,8 +173,30 @@ function NutritionLogView() {
   const [items, setItems] = useDomainState<Record<string, Item[]>>("nutrition.items", {}); const [totals, setTotals] = useDomainState<Record<string, { kcal: number; p: number; c: number; f: number }>>("nutrition.totals", {}); const [cols] = useNutritionCols(); const goals = useUserGoals(); const goal = goals.kcal; const today = todayKey(); const list = items[today] ?? [];
   const [meal, setMeal] = useState("Petit déjeuner"); const [name, setName] = useState(""); const [fields, setFields] = useState<Record<NutCol, string>>(Object.fromEntries(NUT_COLS.map((c) => [c.key, ""])) as Record<NutCol, string>); const setField = (k: NutCol, v: string) => setFields((p) => ({ ...p, [k]: v }));
   const recompute = (arr: Item[]) => arr.reduce((a, x) => ({ kcal: a.kcal + x.kcal, p: a.p + x.p, c: a.c + x.c, f: a.f + x.f }), { kcal: 0, p: 0, c: 0, f: 0 });
-  const add = () => { if (!name || !fields.kcal) return; const it: Item = { id: crypto.randomUUID(), name, meal, qty: 1, kcal: +fields.kcal || 0, p: +fields.protein || 0, c: +fields.carbs || 0, f: +fields.fat || 0, sat: +fields.sat_fat || undefined, sugar: +fields.sugar || undefined, fiber: +fields.fiber || undefined, salt: +fields.salt || undefined, sodium: +fields.sodium || undefined, iron: +fields.iron || undefined, calcium: +fields.calcium || undefined, vitC: +fields.vit_c || undefined }; const next = { ...items, [today]: [...(items[today] ?? []), it] }; setItems(next); setTotals({ ...totals, [today]: recompute(next[today]) }); setName(""); setFields(Object.fromEntries(NUT_COLS.map((c) => [c.key, ""])) as Record<NutCol, string>); };
-  const remove = (id: string) => { const next = { ...items, [today]: (items[today] ?? []).filter((x) => x.id !== id) }; setItems(next); setTotals({ ...totals, [today]: recompute(next[today]) }); };
+  const [saving, setSaving] = useState(false); const add = async () => { if (!name.trim() || !fields.kcal || saving) return; setSaving(true); try { const saved = await addNutritionItem({ name: name.trim(), meal, kcal: +fields.kcal || 0, p: +fields.protein || 0, c: +fields.carbs || 0, f: +fields.fat || 0, sat: +fields.sat_fat || undefined, sugar: +fields.sugar || undefined, fiber: +fields.fiber || undefined, salt: +fields.salt || undefined, sodium: +fields.sodium || undefined, iron: +fields.iron || undefined, calcium: +fields.calcium || undefined, vitC: +fields.vit_c || undefined }, undefined, "manual"); if (saved) { setName(""); setFields(Object.fromEntries(NUT_COLS.map((c) => [c.key, ""])) as Record<NutCol, string>); if (isNutritionDeviceSyncEnabled()) toast.success("Aliment enregistré ; synchronisation entre appareils en cours."); else toast.info("Aliment enregistré sur cet appareil. Active « Fonctionnel — Synchronisation » dans les consentements pour le retrouver sur tes autres appareils."); } } catch (error) { toast.error(error instanceof Error ? error.message : "Enregistrement impossible ; la modification n’a pas été validée."); } finally { setSaving(false); } };
+  const remove = (id: string) => {
+    const expectedUserId = currentNutritionAccountId();
+    void (async () => {
+      try {
+        // The delete helper persists an account-scoped tombstone first. It
+        // remains usable offline and queues the exact UUID for later sync.
+        if (expectedUserId) {
+          await deletePersistedNutritionItem(id, expectedUserId);
+        }
+        if (currentNutritionAccountId() !== expectedUserId) return;
+        const next = {
+          ...items,
+          [today]: (items[today] ?? []).filter((item) => item.id !== id),
+        };
+        setItems(next);
+        setTotals({ ...totals, [today]: recompute(next[today]) });
+      } catch (error) {
+        if (currentNutritionAccountId() === expectedUserId) {
+          toast.error(error instanceof Error ? error.message : "Suppression du repas impossible ; il a été conservé.");
+        }
+      }
+    })();
+  };
   const t = totals[today] ?? { kcal: 0, p: 0, c: 0, f: 0 }; const meals = ["Petit déjeuner", "Déjeuner", "Goûter", "Dîner"]; const activeCols: NutCol[] = cols.includes("kcal") ? cols : ["kcal", ...cols]; const sumCol = (arr: Item[], k: NutCol) => arr.reduce((s, x) => s + (Number(x[COL_FIELD[k]] as number | undefined) || 0), 0);
-  return <div><div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4"><StatCard label="Calories" value={t.kcal} unit={`/ ${goal}`} icon={<Apple className="size-4" />} delta={((t.kcal - goal) / goal) * 100} /><StatCard label="Protéines" value={t.p.toFixed(0)} unit="g" /><StatCard label="Glucides" value={t.c.toFixed(0)} unit="g" /><StatCard label="Lipides" value={t.f.toFixed(0)} unit="g" /></div><motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl glass-card p-4 mb-4"><div className="grid md:grid-cols-3 gap-2 mb-2"><Input placeholder="Aliment" value={name} onChange={(e) => setName(e.target.value)} className="md:col-span-2" /><Select value={meal} onValueChange={setMeal}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{meals.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <Input key={k} placeholder={`${meta.label} (${meta.unit})`} type="number" value={fields[k]} onChange={(e) => setField(k, e.target.value)} />; })}</div><div className="flex justify-between items-center mt-3 flex-wrap gap-2"><div className="text-xs text-muted-foreground">Objectif : {goal} kcal · {activeCols.length} colonnes</div><Button onClick={add} className="rounded-xl"><Plus className="size-4 mr-1" />Ajouter</Button></div></motion.div><div className="space-y-3 pb-24 md:pb-4">{meals.map((m) => { const sub = list.filter((x) => x.meal === m); if (sub.length === 0) return null; return <div key={m} className="rounded-2xl glass-card overflow-hidden"><div className="px-4 py-3 border-b border-border flex justify-between items-center bg-muted/30 flex-wrap gap-2"><div className="font-medium">{m}</div><div className="text-xs text-muted-foreground flex flex-wrap gap-3">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <span key={k}>{Math.round(sumCol(sub, k))} {meta.unit}</span>; })}</div></div><ul className="divide-y divide-border">{sub.map((x) => <li key={x.id} className="px-4 py-3 flex justify-between items-center group gap-3"><div className="min-w-0"><div className="text-sm font-medium truncate">{x.name}</div><div className="text-xs text-muted-foreground truncate">{activeCols.filter((k) => k !== "kcal").map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; const v = Number(x[COL_FIELD[k]] as number | undefined) || 0; return `${meta.label.split(" ")[0]} ${v.toFixed(1)}${meta.unit}`; }).join(" · ")}</div></div><div className="flex items-center gap-3 shrink-0"><span className="text-sm font-medium">{x.kcal} kcal</span><button onClick={() => remove(x.id)} aria-label={`Supprimer ${x.name}`} className="text-muted-foreground hover:text-destructive opacity-60 group-hover:opacity-100 transition"><Trash2 className="size-4" /></button></div></li>)}</ul></div>; })}{list.length === 0 && <div className="text-center py-10 text-muted-foreground text-sm">Aucun aliment aujourd'hui. Ajoute un repas ou scanne un code-barres.</div>}</div></div>;
+  return <div><div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4"><StatCard label="Calories" value={t.kcal} unit={`/ ${goal}`} icon={<Apple className="size-4" />} delta={((t.kcal - goal) / goal) * 100} /><StatCard label="Protéines" value={t.p.toFixed(0)} unit="g" /><StatCard label="Glucides" value={t.c.toFixed(0)} unit="g" /><StatCard label="Lipides" value={t.f.toFixed(0)} unit="g" /></div><motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl glass-card p-4 mb-4"><div className="grid md:grid-cols-3 gap-2 mb-2"><Input placeholder="Aliment" value={name} onChange={(e) => setName(e.target.value)} className="md:col-span-2" /><Select value={meal} onValueChange={setMeal}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{meals.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <Input key={k} placeholder={`${meta.label} (${meta.unit})`} type="number" value={fields[k]} onChange={(e) => setField(k, e.target.value)} />; })}</div><div className="flex justify-between items-center mt-3 flex-wrap gap-2"><div className="text-xs text-muted-foreground">Objectif : {goal} kcal · {activeCols.length} colonnes</div><Button onClick={add} disabled={saving} className="rounded-xl"><Plus className="size-4 mr-1" />{saving ? "Enregistrement…" : "Ajouter"}</Button></div></motion.div><div className="space-y-3 pb-24 md:pb-4">{meals.map((m) => { const sub = list.filter((x) => x.meal === m); if (sub.length === 0) return null; return <div key={m} className="rounded-2xl glass-card overflow-hidden"><div className="px-4 py-3 border-b border-border flex justify-between items-center bg-muted/30 flex-wrap gap-2"><div className="font-medium">{m}</div><div className="text-xs text-muted-foreground flex flex-wrap gap-3">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <span key={k}>{Math.round(sumCol(sub, k))} {meta.unit}</span>; })}</div></div><ul className="divide-y divide-border">{sub.map((x) => <li key={x.id} className="px-4 py-3 flex justify-between items-center group gap-3"><div className="min-w-0"><div className="text-sm font-medium truncate">{x.name}</div><div className="text-xs text-muted-foreground truncate">{activeCols.filter((k) => k !== "kcal").map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; const v = Number(x[COL_FIELD[k]] as number | undefined) || 0; return `${meta.label.split(" ")[0]} ${v.toFixed(1)}${meta.unit}`; }).join(" · ")}</div></div><div className="flex items-center gap-3 shrink-0"><span className="text-sm font-medium">{x.kcal} kcal</span><button onClick={() => remove(x.id)} aria-label={`Supprimer ${x.name}`} className="text-muted-foreground hover:text-destructive opacity-60 group-hover:opacity-100 transition"><Trash2 className="size-4" /></button></div></li>)}</ul></div>; })}{list.length === 0 && <div className="text-center py-10 text-muted-foreground text-sm">Aucun aliment aujourd'hui. Ajoute un repas ou scanne un code-barres.</div>}</div></div>;
 }
