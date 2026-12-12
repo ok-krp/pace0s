@@ -37,7 +37,10 @@ export function VisualThemeToggle({ compact = false }: { compact?: boolean }) {
         ? `pace.${key.slice("pace.domain.".length)}`
         : key;
       if (canonicalKey !== VISUAL_THEME_KEY && canonicalKey !== DARK_MODE_KEY) return;
-      const next = getVisualTheme();
+      const storedTheme = localStorage.getItem(VISUAL_THEME_KEY);
+      const next: VisualTheme = storedTheme === "signal" || storedTheme === "glass"
+        ? storedTheme
+        : "default";
       applyVisualTheme(next, false);
       setTheme(next);
     };
