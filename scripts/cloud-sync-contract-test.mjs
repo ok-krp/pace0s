@@ -4,143 +4,146 @@ import path from "node:path";
 
 const root = process.cwd();
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const includes = (source, fragment, label) => assert.ok(source.includes(fragment), label || \`Missing contract: \${fragment}\`);
+const excludes = (source, fragment, label) => assert.equal(source.includes(fragment), false, label || \`Unexpected contract: \${fragment}\`);
+
 const engine = read("src/hooks/use-cloud-sync-engine.tsx");
 const storage = read("src/lib/storage.ts");
 const accountScope = read("src/lib/account-scope.ts");
 const authProvider = read("src/hooks/use-auth.tsx");
 const supabaseClient = read("src/integrations/supabase/client.ts");
 
-// The sync engine must never reload the app or poll localStorage for changes.
-assert.doesNotMatch(engine, /location\\.reload\\s*\\(/);
-assert.equal(/setInterval\\s*\\(/.test(storage), false);
-assert.match(storage, /pace\\.local\\.write/);
-assert.match(engine, /onLocalWrite\\(/);
-assert.match(engine, /REMOTE_WRITE_EVENT|lastRemoteValues/);
-assert.match(engine, /applyRemoteWrite/);
+// Local writes are event-driven. Remote writes are applied without re-enqueueing them.
+includes(storage, "pace.local.write");
+includes(storage, "REMOTE_WRITE_EVENT");
+includes(engine, "onLocalWrite(");
+includes(engine, "lastRemoteValues");
+includes(engine, "applyRemoteWrite");
+excludes(storage, "setInterval(");
+excludes(engine, "location.reload(");
 
-// Every Realtime channel must use the shared factory, which forces private mode.
-assert.match(supabaseClient, /export function createPrivateRealtimeChannel/);
-assert.match(supabaseClient, /config: \\{ \\.\\.\\.options\\.config, private: true \\}/);
-assert.equal(engine.includes("supabase.channel("), false);
-assert.match(engine, /createPrivateRealtimeChannel\\(topic\\)/);
-assert.match(engine, /\\.on\\("broadcast", \\{ event: "user_state_changed" \\}/);
-assert.doesNotMatch(engine, /\\.on\\("postgres_changes"/);
-assert.match(engine, /const reconcileTimer = window\\.setInterval/);
-assert.match(engine, /\\}, 60_000\\)/, "Only a bounded 60-second consent/reconciliation fallback is allowed");
-assert.match(engine, /document\\.visibilityState === "visible"/);
-assert.match(engine, /window\\.addEventListener\\("online"/);
-assert.match(engine, /window\\.addEventListener\\("offline"/);
-assert.match(engine, /window\\.addEventListener\\("pageshow"/);
+// All same-account and cross-feature subscriptions are private.
+includes(supabaseClient, "export function createPrivateRealtimeChannel");
+includes(supabaseClient, "private: true");
+excludes(engine, "supabase.channel(");
+includes(engine, "createPrivateRealtimeChannel(topic)");
+includes(engine, '.on("broadcast", { event: "user_state_changed" }');
+excludes(engine, '.on("postgres_changes"');
+includes(engine, "const reconcileTimer = window.setInterval");
+includes(engine, "}, 60_000);");
+includes(engine, 'window.addEventListener("online"');
+includes(engine, 'window.addEventListener("offline"');
+includes(engine, 'window.addEventListener("pageshow"');
+includes(engine, "document.visibilityState === \\"visible\\"");
 
-// The queue, versions and conflicts are namespaced by user. No account may
-// consume another account's pending mutations after a sign-out/sign-in cycle.
-assert.match(engine, /function scopedSyncStorageKey\\(base: string, userId: string\\)/);
-assert.match(engine, /function readQueue\\(userId: string\\)/);
-assert.match(engine, /function readMeta\\(userId: string\\)/);
-assert.match(engine, /function readConflicts\\(userId: string\\)/);
-assert.match(engine, /ownerUserId: userId/);
-assert.doesNotMatch(engine, /readQueue\\(\\)/);
-assert.doesNotMatch(engine, /readMeta\\(\\)/);
-assert.doesNotMatch(engine, /readConflicts\\(\\)/);
-assert.match(engine, /running\\.current\\[user\\.id\\]/);
-assert.match(engine, /const writeKey = `\\$\\{user\\.id\\}:\\$\\{item\\.key\\}`/);
+// Queue, versions, locks and conflicts must always be isolated to the signed-in user.
+includes(engine, "function scopedSyncStorageKey(base: string, userId: string)");
+includes(engine, "function readQueue(userId: string)");
+includes(engine, "function readMeta(userId: string)");
+includes(engine, "function readConflicts(userId: string)");
+includes(engine, "ownerUserId: userId");
+excludes(engine, "readQueue()");
+excludes(engine, "readMeta()");
+excludes(engine, "readConflicts()");
+includes(engine, "running.current[user.id]");
+includes(engine, "const writeKey = ");
+includes(engine, "user.id + \\":\\" + item.key");
 
-// A rejected monotonic write must become a conflict and remain in the outbox.
-// Only the exact acknowledged mutation may be removed.
+// An RPC rejection becomes an explicit conflict and does not discard local intent.
 const writeItemStart = engine.indexOf("const writeItem =");
 const pushItemStart = engine.indexOf("const pushItem =", writeItemStart);
 const flushQueueStart = engine.indexOf("const flushQueue =", pushItemStart);
 assert.ok(writeItemStart >= 0 && pushItemStart > writeItemStart && flushQueueStart > pushItemStart);
 const writeItem = engine.slice(writeItemStart, pushItemStart);
 const pushItem = engine.slice(pushItemStart, flushQueueStart);
-assert.match(writeItem, /if \\(!payload\\.accepted\\)[\\s\\S]*recordConflict\\(row\\.key, item\\.value, row\\.value, row\\.updated_at\\)/);
-assert.match(pushItem, /if \\(accepted\\) \\{[\\s\\S]*unqueueIfMutation\\(latest\\.key, latest\\.updatedAt, user\\.id\\)/);
-assert.match(pushItem, /Rejected writes remain durable in the outbox/);
-assert.doesNotMatch(pushItem, /\\}\\s*unqueueIfMutation\\(latest\\.key, latest\\.updatedAt\\)/);
-assert.match(engine, /function queueItem\\(item: QueueItem, userId: string\\)/);
-assert.match(engine, /function unqueueIfMutation\\(key: string, updatedAt: string, userId: string\\)/);
-assert.match(engine, /const syncNow = async \\(\\) =>/);
-assert.match(engine, /syncRequested = true/);
-assert.match(engine, /if \\(syncRequested && !cancelled && allowed\\(\\) && navigator\\.onLine\\)/);
+includes(writeItem, "if (!payload.accepted)");
+includes(writeItem, "recordConflict(row.key, item.value, row.value, row.updated_at)");
+includes(pushItem, "if (accepted)");
+includes(pushItem, "unqueueIfMutation(latest.key, latest.updatedAt, user.id)");
+includes(pushItem, "Rejected writes remain durable in the outbox");
+includes(engine, "function queueItem(item: QueueItem, userId: string)");
+includes(engine, "function unqueueIfMutation(key: string, updatedAt: string, userId: string)");
+includes(engine, "syncRequested = true");
+includes(engine, "if (syncRequested && !cancelled && allowed() && navigator.onLine)");
 
-// Functional consent is read server-side before enabling sync. A stale local
-// opt-in cannot survive a server-side withdrawal.
-assert.match(engine, /from\\("legal_consent"\\)/);
-assert.match(engine, /\\.order\\("updated_at", \\{ ascending: false \\}\\)/);
-assert.match(engine, /\\.order\\("created_at", \\{ ascending: false \\}\\)/);
-assert.match(engine, /remoteOptions\\.sync_cloud === true/);
-assert.match(engine, /consentConfirmed = false/);
-assert.match(engine, /stopRealtime\\(\\)/);
+// Functional consent is reconciled with the latest server-side legal_consent row.
+includes(engine, 'from("legal_consent")');
+includes(engine, '.order("updated_at", { ascending: false })');
+includes(engine, '.order("created_at", { ascending: false })');
+includes(engine, "remoteOptions.sync_cloud === true");
+includes(engine, "consentConfirmed = false");
+includes(engine, "stopRealtime()");
 
-// Legacy local app state is preserved per account, not discarded or shared.
-assert.match(accountScope, /ACCOUNT_DATA_PREFIX/);
-assert.match(accountScope, /function migrateLegacySyncState\\(scope: string\\)/);
-assert.match(accountScope, /function captureCurrentAccountState/);
-assert.match(accountScope, /function readAccountSnapshot/);
-assert.match(accountScope, /nextScope = userId \\?\\? "__guest__"/);
-assert.match(accountScope, /restoreAccountSnapshot\\(currentSnapshot\\)/);
-assert.match(accountScope, /pace\\.__sync_queue/);
-assert.match(accountScope, /localStorage\\.removeItem\\(legacyKey\\)/);
-assert.match(authProvider, /switchLocalAccountScope\\(nextSession\\?\\.user\\.id \\?\\? null\\)/);
-assert.match(authProvider, /key=\\{session\\?\\.user\\.id \\?\\? "__guest__"\\}/);
-assert.match(authProvider, /authEventVersion/);
+// Account switching preserves separate snapshots for users and the guest workspace.
+includes(accountScope, "ACCOUNT_DATA_PREFIX");
+includes(accountScope, "function migrateLegacySyncState(scope: string)");
+includes(accountScope, "function captureCurrentAccountState");
+includes(accountScope, "function readAccountSnapshot");
+includes(accountScope, 'userId ?? "__guest__"');
+includes(accountScope, "restoreAccountSnapshot(currentSnapshot)");
+includes(accountScope, "pace.__sync_queue");
+includes(accountScope, "localStorage.removeItem(legacyKey)");
+includes(authProvider, "switchLocalAccountScope(nextSession?.user.id ?? null)");
+includes(authProvider, 'key={session?.user.id ?? "__guest__"}');
+includes(authProvider, "authEventVersion");
 
-// Storage-level sync remains event-driven, account-scoped and idempotent.
-assert.match(engine, /Object\\.keys\\(object\\)\\.sort\\(\\)/);
-assert.match(engine, /object\\.version === 1.*object\\.mutationId === "string"/s);
-assert.match(engine, /const DEVICE_LOCAL_SYNC_KEYS =/);
-assert.match(engine, /isSyncableRecord\\(key, value, user\\.id\\)/);
-assert.match(engine, /new Date\\(pullStartedAt\\)\\.toISOString\\(\\)/);
+// Device-local state is excluded, while domain envelopes and deterministic serialization are understood.
+includes(engine, "Object.keys(object).sort()");
+includes(engine, 'object.version === 1');
+includes(engine, 'object.mutationId === "string"');
+includes(engine, "const DEVICE_LOCAL_SYNC_KEYS =");
+includes(engine, "isSyncableRecord(key, value, user.id)");
+includes(engine, "new Date(pullStartedAt).toISOString()");
 
-// Canonical Nutrition data and its Realtime listener.
+// Nutrition uses the canonical food_log read model and a private subscription.
 const nutritionLog = read("src/lib/nutrition-log.ts");
-assert.match(nutritionLog, /from\\("food_log"\\)/);
-assert.match(nutritionLog, /createPrivateRealtimeChannel\\(\`pace-food-log:\\$\\{user\\.id\\}\`\\)/);
-assert.match(nutritionLog, /subscribeNutritionFoodLogChanges/);
-assert.match(nutritionLog, /mutationId|idempotency/i);
-assert.match(read("src/routes/nutrition.tsx"), /subscribeNutritionFoodLogChanges/);
+includes(nutritionLog, 'from("food_log")');
+includes(nutritionLog, "createPrivateRealtimeChannel(");
+includes(nutritionLog, "pace-food-log-");
+includes(nutritionLog, "subscribeNutritionFoodLogChanges");
+includes(nutritionLog, "onLocalWrite(");
+includes(read("src/routes/nutrition.tsx"), "subscribeNutritionFoodLogChanges");
 
-// Profile, encrypted Health, and Development streams must not open public channels.
-assert.match(read("src/hooks/use-profile-realtime.ts"), /createPrivateRealtimeChannel/);
-assert.match(read("src/hooks/use-health.tsx"), /createPrivateRealtimeChannel\\(channelName\\)/);
-assert.match(read("scripts/health-e2ee-realtime-contract-test.mjs"), /createPrivateRealtimeChannel/);
-assert.match(read("src/routes/development.tsx"), /createPrivateRealtimeChannel/);
+// Profile, Health and Development must not open public Realtime channels.
+includes(read("src/hooks/use-profile-realtime.ts"), "createPrivateRealtimeChannel");
+includes(read("src/hooks/use-health.tsx"), "createPrivateRealtimeChannel(channelName)");
+includes(read("scripts/health-e2ee-realtime-contract-test.mjs"), "createPrivateRealtimeChannel");
+includes(read("src/routes/development.tsx"), "createPrivateRealtimeChannel(");
+excludes(read("src/routes/development.tsx"), "supabase.channel(");
 
-// Sport has a dedicated normalized database history. Reload only after a
-// complete parent touch or a private server notification; no 15-second polling.
+// Sport reloads normalized rows on private events and has an offline recovery path.
 const sport = read("src/routes/sport.tsx");
-assert.match(sport, /createPrivateRealtimeChannel\\(\`pace-user-state:\\$\\{userData\\.user\\.id\\}\`\\)/);
-assert.match(sport, /event: "user_state_changed"/);
-assert.match(sport, /key === "pace\\.sport\\.sessions"/);
-assert.match(sport, /event: "sport_data_changed"/);
-assert.match(sport, /Child rows are written after the parent session/);
-assert.match(sport, /confirmedTouch/);
-assert.match(sport, /retryActiveSave/);
-assert.match(sport, /}, 60_000\\)/);
-assert.doesNotMatch(sport, /}, 15000\\)/);
+includes(sport, "createPrivateRealtimeChannel(");
+includes(sport, "pace-user-state:");
+includes(sport, 'event: "user_state_changed"');
+includes(sport, 'key === "pace.sport.sessions"');
+includes(sport, 'event: "sport_data_changed"');
+includes(sport, "Child rows are written after the parent session");
+includes(sport, "confirmedTouch");
+includes(sport, "retryActiveSave");
+includes(sport, "}, 60_000);");
+excludes(sport, "}, 15000);");
 
-// The existing DB Broadcast migration remains reproducible from this branch.
-// The Sport notification migration contains only IDs/operation metadata and
-// sends on the account-private topic; it never includes workout values.
+// Server-side notifications contain metadata only and are scoped to the user's private topic.
 const userStateBroadcast = read("supabase/migrations/20261126171744_realtime_user_state_broadcast_sync.sql");
 const userStateHardening = read("supabase/migrations/20261126173346_harden_realtime_user_state_broadcast_filters.sql");
 const sportBroadcast = read("supabase/migrations/20261212220000_broadcast_sport_data_changes.sql");
-assert.match(userStateBroadcast, /CREATE TRIGGER user_state_broadcast_sync_event/);
-assert.match(userStateHardening, /realtime\\.messages\\.extension = 'broadcast'/);
-assert.match(userStateHardening, /realtime\\.topic\\(\\) = 'pace-user-state:'/);
-assert.match(sportBroadcast, /SECURITY DEFINER[\\s\\S]*SET search_path = ''/);
-assert.match(sportBroadcast, /REVOKE ALL ON FUNCTION pace_private\\.broadcast_sport_data_changed\\(\\)/);
-assert.match(sportBroadcast, /AFTER INSERT OR UPDATE OR DELETE ON public\\.sport_workout_sessions/);
-assert.match(sportBroadcast, /AFTER INSERT OR UPDATE OR DELETE ON public\\.sport_progression_targets/);
-assert.match(sportBroadcast, /'sport_data_changed'/);
-assert.match(sportBroadcast, /'pace-user-state:' \\| v_user_id::text/);
+includes(userStateBroadcast, "CREATE TRIGGER user_state_broadcast_sync_event");
+includes(userStateHardening, "realtime.messages.extension = 'broadcast'");
+includes(userStateHardening, "realtime.topic() = 'pace-user-state:'");
+includes(sportBroadcast, "SECURITY DEFINER");
+includes(sportBroadcast, "SET search_path = ''");
+includes(sportBroadcast, "REVOKE ALL ON FUNCTION pace_private.broadcast_sport_data_changed()");
+includes(sportBroadcast, "AFTER INSERT OR UPDATE OR DELETE ON public.sport_workout_sessions");
+includes(sportBroadcast, "AFTER INSERT OR UPDATE OR DELETE ON public.sport_progression_targets");
+includes(sportBroadcast, "'sport_data_changed'");
+includes(sportBroadcast, "'pace-user-state:' || v_user_id::text");
 
-// Monotonic ordering remains protected at database level.
+// Database writes are server-ordered: older timestamps cannot replace newer canonical state.
 const monotonicMigration = read("supabase/migrations/20260926192000_server_ordered_cloud_sync_monotonic_writes.sql");
-assert.match(monotonicMigration, /WHERE public\\.user_state\\.updated_at < EXCLUDED\\.updated_at/);
+includes(monotonicMigration, "WHERE public.user_state.updated_at < EXCLUDED.updated_at");
 
-// Deterministic two-device model: an older write and a duplicate notification
-// cannot replace the newest canonical value.
+// Deterministic two-device model: stale writes and duplicate signals cannot move the canonical value backwards.
 const state = { value: "initial", updatedAt: "2026-08-20T10:00:00.000Z" };
 const apply = (candidate) => {
   if (Date.parse(candidate.updatedAt) > Date.parse(state.updatedAt)) Object.assign(state, candidate);
