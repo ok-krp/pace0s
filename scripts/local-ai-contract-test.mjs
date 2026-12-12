@@ -58,6 +58,6 @@ assert.match(productSearch, /method: "POST"/);
 assert.match(productSearch, /q: term/);
 assert.match(productSearch, /page_size: requestedSize/);
 assert.match(productSearch, /is_count_exact/);
-assert.match(productSearch, /p\\.brands/);
+assert.ok(productSearch.includes("brand: Array.isArray(p.brands)"));
 
 console.log("local-ai-contract-test: PASS");
