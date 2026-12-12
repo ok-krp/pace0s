@@ -148,22 +148,24 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
     setFailure(null);
     if (!file) savePendingMessage(conversationId, messageText);
     try {
-      const localEligible = agentType === "coach" && !file && LOCAL_SAFE_QUERY.test(clean) && getLocalAiProfile() !== "cloud";
-      if (localEligible) {
-        const history: LocalAiMessage[] = messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-6).map((message) => ({ role: message.role, content: message.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n") })).filter((message) => message.content.trim().length > 0);
-        const localResponse = await generateLocalAi([{ role: "system", content: "Tu es Pace, un coach sportif et nutritionnel concis. Réponds en français. Tu ne modifies jamais les données et ne prétends jamais avoir effectué une action. Si une question demande une action, explique que l'action doit passer par PaceOS." }, ...history, { role: "user", content: messageText }]);
-        if (localResponse) {
-          const userId = (await supabase.auth.getUser()).data.user?.id;
-          if (userId && !ephemeral) {
-            const { error: localSaveError } = await supabase.from("ai_messages").insert([{ conversation_id: conversationId, user_id: userId, role: "user", plain_text: messageText, parts: [{ type: "text", text: messageText }] }, { conversation_id: conversationId, user_id: userId, role: "assistant", plain_text: localResponse, parts: [{ type: "text", text: localResponse }] }]);
-            if (localSaveError) throw localSaveError;
-            await supabase.from("ai_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId).eq("user_id", userId);
-          }
-          setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", parts: [{ type: "text", text: messageText }] }, { id: crypto.randomUUID(), role: "assistant", parts: [{ type: "text", text: localResponse }] }]);
-          clearPendingMessage(conversationId);
-          setPendingUserText(null);
-          return;
+      const localMode = agentType === "coach" && getLocalAiProfile() !== "cloud";
+      if (localMode) {
+        if (file) throw new Error("Le modèle local traite les photos de repas depuis Nutrition → IA Nutrition. Les pièces jointes du chat général ne sont pas envoyées au Cloud en mode local.");
+        if (!LOCAL_SAFE_QUERY.test(clean)) {
+          throw new Error("Cette demande nécessite une action ou une lecture des données Pace. Le mode local traite les questions générales sans modifier le compte ; aucune requête Cloud n’a été envoyée.");
         }
+        const history: LocalAiMessage[] = messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-6).map((message) => ({ role: message.role, content: message.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n") })).filter((message) => message.content.trim().length > 0);
+        const localResponse = await generateLocalAi([{ role: "system", content: "Tu es Pace, un coach sportif et nutritionnel concis. Réponds en français. Tu ne modifies jamais les données, ne prétends jamais avoir effectué une action et indique clairement les limites de tes informations. Tu fonctionnes localement sans accès aux données personnelles du compte." }, ...history, { role: "user", content: messageText }]);
+        const userId = (await supabase.auth.getUser()).data.user?.id;
+        if (userId && !ephemeral) {
+          const { error: localSaveError } = await supabase.from("ai_messages").insert([{ conversation_id: conversationId, user_id: userId, role: "user", plain_text: messageText, parts: [{ type: "text", text: messageText }] }, { conversation_id: conversationId, user_id: userId, role: "assistant", plain_text: localResponse, parts: [{ type: "text", text: localResponse }] }]);
+          if (localSaveError) throw localSaveError;
+          await supabase.from("ai_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId).eq("user_id", userId);
+        }
+        setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", parts: [{ type: "text", text: messageText }] }, { id: crypto.randomUUID(), role: "assistant", parts: [{ type: "text", text: localResponse }] }]);
+        clearPendingMessage(conversationId);
+        setPendingUserText(null);
+        return;
       }
       if (file) { const files = new DataTransfer(); files.items.add(file); await sendMessage({ text: messageText, files: files.files }); }
       else await sendMessage({ text: messageText });
