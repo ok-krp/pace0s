@@ -166,7 +166,7 @@ function SportPage() {
     let channel: ReturnType<typeof createPrivateRealtimeChannel> | null = null;
     let connecting = false;
     let generation = 0;
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let refreshTimer: number | null = null;
     let fallbackTimer: number | null = null;
 
     const clearRefresh = () => {
@@ -187,7 +187,6 @@ function SportPage() {
     const stopRealtime = () => {
       generation += 1;
       connecting = false;
-      subscribed = false;
       const previous = channel;
       channel = null;
       if (previous) void supabase.removeChannel(previous);
