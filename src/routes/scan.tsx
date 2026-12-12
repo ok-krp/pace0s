@@ -99,6 +99,9 @@ function ScanPage() {
   const [productQuery, setProductQuery] = useState("");
   const [searchResults, setSearchResults] = useState<OFFProduct[]>([]);
   const [searchCount, setSearchCount] = useState(0);
+  const [searchCountExact, setSearchCountExact] = useState(true);
+  const [searchPage, setSearchPage] = useState(1);
+  const [searchPageCount, setSearchPageCount] = useState(0);
   const [searchBusy, setSearchBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [nutCols] = useNutritionCols();
@@ -129,15 +132,18 @@ function ScanPage() {
     );
   }
 
-  const handleProductSearch = async () => {
+  const handleProductSearch = async (page = 1) => {
     const term = productQuery.trim();
     if (term.length < 2 || searchBusy) return;
     setSearchBusy(true);
     try {
-      const result = await searchProductsByName(term, 24);
+      const result = await searchProductsByName(term, 24, page);
       setSearchResults(result.products);
       setSearchCount(result.count);
-      if (!result.products.length) toast.info("Aucun produit trouvé. Essaie une autre formulation ou scanne le code-barres.");
+      setSearchCountExact(result.countExact);
+      setSearchPage(page);
+      setSearchPageCount(result.pageCount);
+      if (!result.products.length && page === 1) toast.info("Aucun produit trouvé. Essaie une autre formulation ou scanne le code-barres.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Recherche de produits impossible.");
     } finally {
@@ -309,7 +315,7 @@ function ScanPage() {
         <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} onClick={() => setScanning(true)} className="rounded-2xl glass-card p-5 text-left hover:shadow-[var(--shadow-card)] transition group">
           <div className="size-11 rounded-xl stat-grad grid place-items-center text-primary-foreground mb-3 shadow-[var(--shadow-glow)]"><ScanLine className="size-5" /></div>
           <h2 className="font-display text-lg font-semibold">Scanner code-barres</h2>
-          <div className="text-xs text-muted-foreground mt-1">Base OpenFoodFacts · 3M+ produits</div>
+          <div className="text-xs text-muted-foreground mt-1">Catalogue mondial Open Food Facts · recherche instantanée</div>
         </motion.button>
         <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} onClick={() => fileRef.current?.click()} className="rounded-2xl glass-card p-5 text-left hover:shadow-[var(--shadow-card)] transition">
           <div className="size-11 rounded-xl bg-gradient-to-br from-fuchsia-500 to-purple-600 grid place-items-center text-white mb-3 shadow-[var(--shadow-glow)]"><Camera className="size-5" /></div>
@@ -339,7 +345,7 @@ function ScanPage() {
           </Button>
         </div>
         {searchResults.length > 0 && <div className="space-y-2">
-          <div className="text-[11px] text-muted-foreground">{searchResults.length} résultats affichés · {searchCount.toLocaleString("fr-FR")} produits correspondent à cette recherche</div>
+          <div className="text-[11px] text-muted-foreground">{searchResults.length} résultats affichés · {searchCountExact ? "" : "au moins "}{searchCount.toLocaleString("fr-FR")} produits correspondent à cette recherche</div>
           <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
             {searchResults.map((item) => <button
               type="button"
@@ -356,6 +362,11 @@ function ScanPage() {
               <Plus className="size-4 text-primary shrink-0" />
             </button>)}
           </div>
+          {searchPageCount > 1 && <div className="flex items-center justify-between gap-2 pt-2">
+            <Button type="button" size="sm" variant="outline" disabled={searchBusy || searchPage <= 1} onClick={() => void handleProductSearch(searchPage - 1)}>Précédent</Button>
+            <span className="text-[11px] text-muted-foreground">Page {searchPage} / {searchPageCount}</span>
+            <Button type="button" size="sm" variant="outline" disabled={searchBusy || searchPage >= searchPageCount} onClick={() => void handleProductSearch(searchPage + 1)}>Suivant</Button>
+          </div>}
         </div>}
       </div>
       <div className="flex items-center gap-3 mb-4">
