@@ -18,4 +18,4 @@ assert.match(source, /await supabase\.removeChannel\(existing\)/);
 
 console.log("health E2EE realtime contract: PASS");
 
-assert.doesNotMatch(source, /supabase\\.channel\\(/, "Health E2EE must not create a public Realtime channel");
+assert.equal(source.includes("supabase.channel("), false, "Health E2EE must not create a public Realtime channel");
