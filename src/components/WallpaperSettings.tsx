@@ -30,7 +30,7 @@ export function WallpaperSettings({ disabled = false }: { disabled?: boolean }) 
     <div className="space-y-4 pt-3 border-t border-border">
       <div className="flex items-center gap-3">
         <div className="glass-icon size-10"><ImageIcon className="size-4" /></div>
-        <div className="flex-1 min-w-0"><div className="font-medium">Fond d'écran</div><div className="text-xs text-muted-foreground">Le fond choisi reste visible derrière les surfaces Liquid Glass. Pour le retrouver sur tes autres appareils, active « Synchronisation entre appareils » dans Confidentialité.</div></div>
+        <div className="flex-1 min-w-0"><div className="font-medium">Fond d'écran</div><div className="text-xs text-muted-foreground">Importe une image dans un format pris en charge par ton navigateur : elle est optimisée en haute qualité sous 15 Mo. Pour la retrouver sur tes autres appareils, active « Synchronisation entre appareils » dans Confidentialité.</div></div>
       </div>
       {disabled && <p className="text-xs text-muted-foreground">Les modifications sont temporairement désactivées pendant le suivi. Tes préférences personnelles sont conservées et seront restaurées à la fin du partage.</p>}
       <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
