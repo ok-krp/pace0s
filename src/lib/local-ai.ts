@@ -1,4 +1,5 @@
 import { extractJson, foodAnalysisSchema, PHOTO_INSTRUCTIONS, type FoodAnalysis } from "@/lib/nutrition-ai.shared";
+import { z } from "zod";
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_MODEL = "qwen3.5:9b";
@@ -206,6 +207,61 @@ function toBase64(bytes: Uint8Array): string {
     binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
   }
   return btoa(binary);
+}
+
+export type LocalNutritionDraft = FoodAnalysis & {
+  meal: "Petit déjeuner" | "Déjeuner" | "Goûter" | "Dîner" | "Collation";
+};
+
+const localNutritionDraftSchema = foodAnalysisSchema.extend({
+  meal: z.enum(["Petit déjeuner", "Déjeuner", "Goûter", "Dîner", "Collation"]).default("Déjeuner"),
+});
+
+export async function generateLocalNutritionDraft(
+  description: string,
+  previousContext = "",
+): Promise<LocalNutritionDraft> {
+  const clean = description.trim();
+  if (clean.length < 3 || clean.length > 4_000) {
+    throw new Error("Décris ton repas en quelques mots (4 000 caractères maximum).");
+  }
+  const prompt = [
+    "Tu es le moteur de saisie nutritionnelle local de PaceOS.",
+    "Transforme uniquement les aliments et quantités réellement décrits par l'utilisateur en brouillon de journal Nutrition.",
+    "Décompose les plats composés en ingrédients séparés quand cela est raisonnablement possible. Estime les grammes et les macros de la portion consommée, pas pour 100 g.",
+    "N'invente jamais une marque, un poids exact ou une valeur d'étiquette. Si un détail manque, utilise une estimation prudente et indique l'incertitude dans confidence_note et notes.",
+    "N'ajoute aucun aliment qui n'a pas été mentionné ou clairement impliqué. Si la description ne permet pas d'identifier un repas, retourne un tableau items vide.",
+    "Déduis le repas uniquement depuis les mots de l'utilisateur (matin, midi, goûter, soir). Si ce n'est pas précisé, utilise Déjeuner.",
+    "Vérifie kcal ≈ 4×protéines + 4×glucides + 9×lipides (±10 % lorsque possible).",
+    "Schéma JSON obligatoire : {dish_name:string,meal:Petit déjeuner|Déjeuner|Goûter|Dîner|Collation,items:[{name:string,brand:string|null,grams:number,kcal:number,protein_g:number,carbs_g:number,fat_g:number,fiber_g:number,sugar_g:number,sodium_mg:number}],health_score:green|orange|red,quality:bulking|cutting|balanced|treat,confidence:number,confidence_note:string,notes:string}.",
+    "Réponds uniquement en JSON valide, sans Markdown ni commentaire.",
+    previousContext ? `Contexte récent : ${previousContext.slice(0, 1200)}` : "",
+    `Description du repas : ${clean}`,
+  ].filter(Boolean).join("\\n\\n");
+  const { model } = getLocalAiSettings();
+  const response = await requestOllama<OllamaChatResponse>(
+    "/api/chat",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "user", content: prompt }],
+        stream: false,
+        format: "json",
+        keep_alive: "10m",
+        options: { temperature: 0.1, top_p: 0.85, num_ctx: 16_384, num_predict: 2_048 },
+      }),
+    },
+    TEXT_TIMEOUT_MS,
+  );
+  const answer = response.message?.content?.trim();
+  if (!answer) throw new Error(response.error ?? "Le modèle local n'a renvoyé aucun brouillon nutritionnel.");
+  const parsed = localNutritionDraftSchema.safeParse(extractJson(answer));
+  if (!parsed.success || parsed.data.items.length === 0) {
+    throw new Error("Le modèle local n'a pas identifié de repas exploitable. Ajoute les aliments et quantités, puis réessaie.");
+  }
+  return parsed.data;
 }
 
 export async function generateLocalFoodVision(
