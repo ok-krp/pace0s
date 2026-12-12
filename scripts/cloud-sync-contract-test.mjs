@@ -124,6 +124,7 @@ excludes(watchManager, "insertHealthSamples");
 // Direct appearance writes must notify the shared outbox, and remote changes
 // must reapply DOM theme state without re-enqueueing the same mutation.
 includes(storage, "export function notifyLocalWrite");
+includes(storage, 'if (key === "pace.sport.overload") syncLatestOverloadRowsToTraining(safeValue)');
 includes(read("src/routes/settings.tsx"), 'notifyLocalWrite("pace.dark", v ? 1 : 0)');
 const visualTheme = read("src/components/VisualThemeToggle.tsx");
 includes(visualTheme, "notifyLocalWrite(VISUAL_THEME_KEY, theme)");
