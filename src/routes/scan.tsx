@@ -19,6 +19,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { isLegalCategoryAllowed } from "@/lib/legal";
 import { MAX_NUTRITION_PHOTO_BYTES, preparePhotoForAi } from "@/lib/nutrition-photo";
+import { generateLocalFoodVision, isLocalAiEnabled } from "@/lib/local-ai";
 
 const SHORT: Record<NutCol, string> = {
   kcal: "kcal", protein: "P", carbs: "G", fat: "L", sat_fat: "Sat", sugar: "Suc",
@@ -181,16 +182,25 @@ function ScanPage() {
 
       const analysisFile = await preparePhotoForAi(file);
       previewUrl = URL.createObjectURL(analysisFile);
-      const contentType = analysisFile.type;
-      const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
-      storagePath = authData.user.id + "/" + crypto.randomUUID() + "." + extension;
-      const { error: uploadError } = await supabase.storage.from("nutrition-ai").upload(storagePath, analysisFile, {
-        contentType,
-        upsert: false,
-      });
-      if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
 
-      const res = await analyzePhoto({ data: { storagePath } });
+      let res: Awaited<ReturnType<typeof analyzePhoto>>;
+      if (isLocalAiEnabled()) {
+        // The image never leaves this device: Qwen vision runs through the
+        // local Ollama server, then only its structured nutrition result is
+        // sent to the authenticated Pace function for reference calibration.
+        const vision = await generateLocalFoodVision(analysisFile);
+        res = await analyzePhoto({ data: { vision } });
+      } else {
+        const contentType = analysisFile.type;
+        const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+        storagePath = authData.user.id + "/" + crypto.randomUUID() + "." + extension;
+        const { error: uploadError } = await supabase.storage.from("nutrition-ai").upload(storagePath, analysisFile, {
+          contentType,
+          upsert: false,
+        });
+        if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
+        res = await analyzePhoto({ data: { storagePath } });
+      }
       // Keep the path until the browser has received the result so it can also
       // remove the user-owned temporary upload without delaying the analysis response.
       if (res.error || !res.result) throw new Error(res.error ?? "Analyse échouée");
