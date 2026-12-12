@@ -3,7 +3,6 @@ import { z } from "zod";
 import { generateText, gateway } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { LEGAL_VERSIONS } from "./legal";
 import { AI_MODEL, PHOTO_INSTRUCTIONS, extractJson, foodAnalysisSchema } from "./nutrition-ai.shared";
 import { calculateReferenceBasedNutrition, findDishReference, scaleDishReference } from "./nutrition-engine";
@@ -119,8 +118,18 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
     } else {
       stage = "storage_download";
       const downloadStartedAt = Date.now();
-      const { data: file, error: downloadError } = await supabaseAdmin.storage.from(PHOTO_BUCKET).download(path!);
-      if (downloadError || !file) throw new Error("Image introuvable ou inaccessible.");
+      const { data: file, error: downloadError } = await context.supabase.storage.from(PHOTO_BUCKET).download(path!);
+      if (downloadError || !file) {
+        console.warn("[nutrition-ai] authenticated photo download failed", {
+          errorName: downloadError?.name ?? "MissingFile",
+          status: downloadError?.statusCode ?? downloadError?.status ?? null,
+        });
+        throw new Error(
+          downloadError?.message
+            ? "La photo temporaire n'est pas accessible : " + downloadError.message
+            : "La photo temporaire n'a pas été retrouvée. Renvoie-la puis réessaie.",
+        );
+      }
       const bytes = Buffer.from(await file.arrayBuffer());
       sourceBytes = bytes.length;
       console.info("[nutrition-ai] photo storage download completed", {
@@ -184,7 +193,20 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
     });
     return { error: e instanceof Error ? e.message : "Erreur IA", result: null };
   } finally {
-    if (path) await supabaseAdmin.storage.from(PHOTO_BUCKET).remove([path]).catch(() => undefined);
+    if (path) {
+      try {
+        await Promise.race([
+          context.supabase.storage.from(PHOTO_BUCKET).remove([path]).then(({ error }) => {
+            if (error) throw error;
+          }),
+          new Promise<void>((resolve) => setTimeout(resolve, 300)),
+        ]);
+      } catch (cleanupError) {
+        console.warn("[nutrition-ai] temporary photo cleanup deferred to client", {
+          errorName: cleanupError instanceof Error ? cleanupError.name : "Error",
+        });
+      }
+    }
     console.info("[nutrition-ai] photo request completed", {
       durationMs: Date.now() - requestStartedAt,
       finalStage: stage,
