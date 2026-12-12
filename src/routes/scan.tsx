@@ -1,14 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useRef, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Camera, ScanLine, Sparkles, Loader2, Check, Plus, AlertTriangle } from "lucide-react";
+import { Camera, ScanLine, Sparkles, Loader2, Check, Plus, AlertTriangle, Search } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { PageHeader } from "@/components/Stat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
-import { fetchProductByBarcode, computeHealthScore, computeScore100, type OFFProduct } from "@/lib/openfoodfacts";
+import { fetchProductByBarcode, searchProductsByName, computeHealthScore, computeScore100, type OFFProduct } from "@/lib/openfoodfacts";
 import { checkRecallByBarcode, type RecallInfo } from "@/lib/rappel-conso";
 import { analyzeFoodPhoto } from "@/lib/nutrition-ai.functions";
 import { sumItems, type FoodAnalysis, type FoodItem } from "@/lib/nutrition-ai.shared";
@@ -96,6 +96,10 @@ function ScanPage() {
   const [aiResult, setAiResult] = useState<AnalysisResult | null>(null);
   const [aiItems, setAiItems] = useState<FoodItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [productQuery, setProductQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<OFFProduct[]>([]);
+  const [searchCount, setSearchCount] = useState(0);
+  const [searchBusy, setSearchBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [nutCols] = useNutritionCols();
 
@@ -124,6 +128,34 @@ function ScanPage() {
       </div>
     );
   }
+
+  const handleProductSearch = async () => {
+    const term = productQuery.trim();
+    if (term.length < 2 || searchBusy) return;
+    setSearchBusy(true);
+    try {
+      const result = await searchProductsByName(term, 24);
+      setSearchResults(result.products);
+      setSearchCount(result.count);
+      if (!result.products.length) toast.info("Aucun produit trouvé. Essaie une autre formulation ou scanne le code-barres.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Recherche de produits impossible.");
+    } finally {
+      setSearchBusy(false);
+    }
+  };
+
+  const selectSearchResult = (selected: OFFProduct) => {
+    setProduct(selected);
+    setScoreInfo(computeHealthScore(selected));
+    setScore100(computeScore100(selected));
+    setProductGrams(100);
+    setAiResult(null);
+    setAiItems([]);
+    setPhoto(null);
+    setSearchResults([]);
+    checkRecallByBarcode(selected.barcode).then(setRecalls).catch(() => setRecalls([]));
+  };
 
   const handleBarcode = async (code: string) => {
     setScanning(false);
@@ -286,6 +318,45 @@ function ScanPage() {
           
         </motion.button>
         <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} className="hidden" />
+      </div>
+      <div className="rounded-2xl glass-card p-4 mb-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <Search className="size-4 text-primary" />
+          <div className="font-medium text-sm">Rechercher dans le catalogue alimentaire</div>
+          <span className="ml-auto text-[10px] text-muted-foreground">Open Food Facts</span>
+        </div>
+        <div className="flex gap-2">
+          <Input
+            value={productQuery}
+            onChange={(event) => setProductQuery(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void handleProductSearch(); } }}
+            placeholder="Ex. skyr nature, céréales, pâtes..."
+            aria-label="Rechercher un produit alimentaire"
+          />
+          <Button type="button" onClick={() => void handleProductSearch()} disabled={searchBusy || productQuery.trim().length < 2}>
+            {searchBusy ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+            <span className="ml-1 hidden sm:inline">Rechercher</span>
+          </Button>
+        </div>
+        {searchResults.length > 0 && <div className="space-y-2">
+          <div className="text-[11px] text-muted-foreground">{searchResults.length} résultats affichés · {searchCount.toLocaleString("fr-FR")} produits correspondent à cette recherche</div>
+          <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
+            {searchResults.map((item) => <button
+              type="button"
+              key={item.barcode}
+              onClick={() => selectSearchResult(item)}
+              className="w-full flex items-center gap-3 rounded-xl border border-border/70 p-2.5 text-left hover:bg-muted/40 transition"
+            >
+              {item.image_url ? <img src={item.image_url} alt="" className="size-12 rounded-lg object-cover bg-muted shrink-0" loading="lazy" /> : <div className="size-12 rounded-lg bg-muted shrink-0 grid place-items-center"><ScanLine className="size-4 opacity-40" /></div>}
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium truncate">{item.name}</span>
+                <span className="block text-[11px] text-muted-foreground truncate">{item.brand || "Marque non renseignée"} · {item.barcode}</span>
+                <span className="block text-[10px] text-muted-foreground">{Math.round(item.kcal)} kcal · P {item.protein_g.toFixed(1)} g · G {item.carbs_g.toFixed(1)} g · L {item.fat_g.toFixed(1)} g / 100 g</span>
+              </span>
+              <Plus className="size-4 text-primary shrink-0" />
+            </button>)}
+          </div>
+        </div>}
       </div>
       <div className="flex items-center gap-3 mb-4">
         <span className="text-sm text-muted-foreground">Ajouter au repas :</span>
