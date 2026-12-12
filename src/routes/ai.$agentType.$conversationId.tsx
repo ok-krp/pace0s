@@ -28,7 +28,7 @@ const SUGGESTIONS: Record<AgentType, string[]> = {
   build: ["Créer un bug : le scan se ferme trop tôt", "Proposer une amélioration pour le suivi du sommeil", "Structurer une fonctionnalité de planification des repas"],
 };
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const LOCAL_SAFE_QUERY = /^(?!.*\b(ajoute|ajouter|supprime|supprimer|modifie|modifier|mets|mettre|crée|créer|enregistre|programme|séance|exercice|nutrition|repas|poids|objectif|calories|macro|scan|photo|bug|développement|donnée|donnees|data)\b).{1,4000}$/is;
+const LOCAL_SAFE_QUERY = /^(?!.*\b(ajoute|ajouter|supprime|supprimer|modifie|modifier|mets|mettre|crée|créer|enregistre|programme|consulte|affiche|montre|lis|scanne|répare|corrige|déploie|exécute|lance|déplace)\b)(?!.*\b(?:mon journal|mes donnees|mes données|mon profil|mes objectifs|mon poids|mes séances|mes seances|mes repas|mon historique)\b).{1,4000}$/is;
 
 class AiChatErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
