@@ -36,7 +36,6 @@ assert.match(local, /getLocalAiProfile\(agent: LocalAiAgent = "coach"\)/);
 assert.ok(aiSettings.includes("setLocalAiEnabled(true, agentType)"));
 assert.ok(aiSettings.includes("setLocalAiEnabled(false, agentType)"));
 assert.ok(coachRoute.includes("Si le profil est Coach") && coachRoute.includes("BUILD IA"));
-assert.ok(aiSettings.includes("setLocalAiEnabled(true, agentType)") || aiSettings.includes("setLocalAiEnabled(true, agentType);"));
 assert.match(coachRoute, /Si le profil est Coach[\s\S]*BUILD IA/);
 assert.match(coachRoute, /Cette demande nécessite une action ou une lecture des données Pace/);
 assert.match(coachRoute, /if \(localMode\)/);
