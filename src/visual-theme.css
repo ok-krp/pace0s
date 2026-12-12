@@ -23,7 +23,8 @@
 [data-visual-theme="signal"] [data-nav-slot] *{pointer-events:none}
 [data-visual-theme="signal"] body{letter-spacing:.002em}
 [data-visual-theme="signal"] h1,[data-visual-theme="signal"] h2,[data-visual-theme="signal"] h3,[data-visual-theme="signal"] h4,[data-visual-theme="signal"] h5,[data-visual-theme="signal"] .font-display{letter-spacing:-.028em}
-[data-visual-theme="signal"] .pace-bg,[data-visual-theme="signal"] .pace-bg::before{background:#f6f7f9!important;background-image:none!important;filter:none!important}
+[data-visual-theme="signal"] .pace-bg{background:transparent!important;filter:none!important}
+[data-visual-theme="signal"] .pace-bg::before{background:var(--wallpaper)!important;background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important;filter:none!important}
 [data-visual-theme="signal"] .pace-bg::before{opacity:1!important}
 [data-visual-theme="signal"] .glass-card,[data-visual-theme="signal"] [class*="glass-card"],[data-visual-theme="signal"] .glass-thin,[data-visual-theme="signal"] .glass-icon,[data-visual-theme="signal"] [data-slot="card"],[data-visual-theme="signal"] [class*="bg-card"],[data-visual-theme="signal"] [class*="bg-popover"]{
  background:rgb(255 255 255/.88)!important;border:1px solid rgb(15 23 42/.10)!important;backdrop-filter:blur(18px) saturate(115%)!important;-webkit-backdrop-filter:blur(18px) saturate(115%)!important;border-radius:var(--radius)!important;box-shadow:var(--glass-elev-2)!important;
@@ -596,9 +597,9 @@
 }
 
 /* Signal dark palette must override the light Signal surface/text rules above. */
-.dark[data-visual-theme="signal"] body,
-.dark[data-visual-theme="signal"] .pace-bg,
-.dark[data-visual-theme="signal"] .pace-bg::before { background: #090b0e !important; color: #f5f7fa !important; }
+.dark[data-visual-theme="signal"] body { background: #090b0e !important; color: #f5f7fa !important; }
+.dark[data-visual-theme="signal"] .pace-bg { background: transparent !important; color: #f5f7fa !important; }
+.dark[data-visual-theme="signal"] .pace-bg::before { background: var(--wallpaper) !important; background-size: cover !important; background-position: center !important; background-repeat: no-repeat !important; }
 .dark[data-visual-theme="signal"] .glass-card,
 .dark[data-visual-theme="signal"] .glass-thin,
 .dark[data-visual-theme="signal"] .glass-icon,
