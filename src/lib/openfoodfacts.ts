@@ -23,17 +23,12 @@ export type OFFProduct = {
   allergens: string[];
 };
 
-export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct | null> {
-  const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${barcode}.json?fields=product_name,brands,image_url,nutriments,nutriscore_grade,nova_group,ingredients_text,additives_tags,allergens_tags`);
-  if (!res.ok) return null;
-  const data = await res.json();
-  if (!data.product) return null;
-  const p = data.product;
+function mapOffProduct(barcode: string, p: Record<string, any>): OFFProduct {
   const n = p.nutriments ?? {};
-  const num = (k: string) => Number(n[k]) || 0;
+  const num = (key: string) => Number(n[key]) || 0;
   return {
     barcode,
-    name: p.product_name || "Produit inconnu",
+    name: p.product_name || p.product_name_fr || "Produit inconnu",
     brand: p.brands || "",
     image_url: p.image_url ?? null,
     kcal: num("energy-kcal_100g"),
@@ -51,9 +46,60 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
     nutri_score: p.nutriscore_grade ? String(p.nutriscore_grade).toUpperCase() : null,
     nova_group: p.nova_group ?? null,
     ingredients: p.ingredients_text || "",
-    additives: (p.additives_tags ?? []).map((x: string) => x.replace("en:", "")),
-    allergens: (p.allergens_tags ?? []).map((x: string) => x.replace("en:", "")),
+    additives: Array.isArray(p.additives_tags) ? p.additives_tags.map((x: string) => x.replace("en:", "")) : [],
+    allergens: Array.isArray(p.allergens_tags) ? p.allergens_tags.map((x: string) => x.replace("en:", "")) : [],
   };
+}
+
+const OFF_FIELDS = "code,product_name,product_name_fr,brands,image_url,nutriments,nutriscore_grade,nova_group,ingredients_text,additives_tags,allergens_tags";
+
+export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct | null> {
+  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=${OFF_FIELDS}`);
+  if (!response.ok) return null;
+  const data = await response.json() as { status?: number; product?: Record<string, any> };
+  if (!data.product) return null;
+  return mapOffProduct(barcode, data.product);
+}
+
+export async function searchProductsByName(
+  query: string,
+  pageSize = 24,
+): Promise<{ products: OFFProduct[]; count: number }> {
+  const term = query.trim();
+  if (term.length < 2) throw new Error("Saisis au moins deux caractères pour rechercher un produit.");
+  const params = new URLSearchParams({
+    search_terms: term,
+    search_simple: "1",
+    action: "process",
+    json: "1",
+    page: "1",
+    page_size: String(Math.max(1, Math.min(48, Math.trunc(pageSize)))),
+    fields: OFF_FIELDS,
+    lc: "fr",
+  });
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15_000);
+  try {
+    const response = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?${params.toString()}`, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Open Food Facts est indisponible (HTTP ${response.status}).`);
+    const data = await response.json() as { count?: number; products?: Array<Record<string, any>> };
+    const products = (data.products ?? [])
+      .filter((product) => typeof product.code === "string" && product.code.length > 0)
+      .map((product) => mapOffProduct(String(product.code), product))
+      .filter((product) => product.name !== "Produit inconnu");
+    return { products, count: Math.max(0, Number(data.count) || 0) };
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("La recherche Open Food Facts a expiré. Réessaie.");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 export function computeHealthScore(p: OFFProduct): { score: "green" | "orange" | "red"; warnings: string[] } {
