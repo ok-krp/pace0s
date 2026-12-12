@@ -13,7 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { TrendingUp } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
+import { isLegalCategoryAllowed } from "@/lib/legal";
 import { generateSportProgression } from "@/lib/sport-progression.functions";
 
 export const Route = createFileRoute("/sport")({
@@ -161,10 +162,176 @@ function SportPage() {
   useEffect(() => { void loadCloudSportHistory(); }, [loadCloudSportHistory]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void loadCloudSportHistory();
-    }, 15000);
-    return () => window.clearInterval(timer);
+    let cancelled = false;
+    let channel: ReturnType<typeof createPrivateRealtimeChannel> | null = null;
+    let connecting = false;
+    let subscribed = false;
+    let generation = 0;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let fallbackTimer: number | null = null;
+
+    const clearRefresh = () => {
+      if (refreshTimer) window.clearTimeout(refreshTimer);
+      refreshTimer = null;
+    };
+    const ensureFallback = () => {
+      if (fallbackTimer !== null || cancelled || !isLegalCategoryAllowed("sync_cloud")) return;
+      // The private Broadcast is the primary signal. Keep a low-frequency
+      // reconciliation while this route is open so missed events and older
+      // clients still converge without the previous 15-second database poll.
+      fallbackTimer = window.setInterval(() => {
+        if (!cancelled && document.visibilityState === "visible") {
+          void loadCloudSportHistory();
+        }
+      }, 60_000);
+    };
+    const stopRealtime = () => {
+      generation += 1;
+      connecting = false;
+      subscribed = false;
+      const previous = channel;
+      channel = null;
+      if (previous) void supabase.removeChannel(previous);
+      if (fallbackTimer !== null) window.clearInterval(fallbackTimer);
+      fallbackTimer = null;
+    };
+    const scheduleRefresh = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      clearRefresh();
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null;
+        if (!cancelled) void loadCloudSportHistory();
+      }, 150);
+    };
+    const connect = async () => {
+      if (
+        cancelled ||
+        connecting ||
+        channel ||
+        !navigator.onLine ||
+        !isLegalCategoryAllowed("sync_cloud")
+      ) {
+        return;
+      }
+
+      connecting = true;
+      const attempt = ++generation;
+      try {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        const session = sessionData.session;
+        if (cancelled || attempt !== generation || sessionError || !session?.access_token) {
+          connecting = false;
+          ensureFallback();
+          return;
+        }
+
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (
+          cancelled ||
+          attempt !== generation ||
+          userError ||
+          !userData.user ||
+          userData.user.id !== session.user.id
+        ) {
+          connecting = false;
+          ensureFallback();
+          return;
+        }
+
+        await supabase.realtime.setAuth(session.access_token);
+        if (cancelled || attempt !== generation) {
+          connecting = false;
+          return;
+        }
+
+        const nextChannel = createPrivateRealtimeChannel(`pace-user-state:${userData.user.id}`);
+        channel = nextChannel;
+        connecting = false;
+        nextChannel
+          .on("broadcast", { event: "user_state_changed" }, (message) => {
+            if (cancelled) return;
+            const payload = message.payload as { key?: unknown } | undefined;
+            const key = typeof payload?.key === "string"
+              ? payload.key.startsWith("lt.") ? `pace.${payload.key.slice(3)}` : payload.key
+              : "";
+            if (key === "pace.sport.sessions") scheduleRefresh();
+          })
+          .on("broadcast", { event: "sport_data_changed" }, () => {
+            scheduleRefresh();
+          })
+          .subscribe((status, error) => {
+            if (cancelled || attempt !== generation || channel !== nextChannel) return;
+            if (status === "SUBSCRIBED") {
+              subscribed = true;
+              void loadCloudSportHistory();
+              ensureFallback();
+              return;
+            }
+            if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+              subscribed = false;
+              channel = null;
+              void supabase.removeChannel(nextChannel);
+              ensureFallback();
+              console.warn("[sport] Realtime indisponible; reprise par rafraîchissement", {
+                status,
+                message: error instanceof Error ? error.message : undefined,
+              });
+            }
+          });
+      } catch (error) {
+        connecting = false;
+        ensureFallback();
+        console.warn("[sport] connexion Realtime impossible", error);
+      }
+    };
+
+    const onOnline = () => {
+      scheduleRefresh();
+      void connect();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        scheduleRefresh();
+        void connect();
+      }
+    };
+    const onLegalChanged = () => {
+      if (isLegalCategoryAllowed("sync_cloud")) {
+        ensureFallback();
+        void connect();
+        scheduleRefresh();
+      } else {
+        stopRealtime();
+      }
+    };
+    const auth = supabase.auth.onAuthStateChange(() => {
+      stopRealtime();
+      queueMicrotask(() => {
+        if (!cancelled) {
+          ensureFallback();
+          void connect();
+        }
+      });
+    });
+
+    ensureFallback();
+    void connect();
+    window.addEventListener("online", onOnline);
+    window.addEventListener("focus", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    window.addEventListener("pace.legal.changed", onLegalChanged);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      clearRefresh();
+      stopRealtime();
+      auth.data.subscription.unsubscribe();
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+      window.removeEventListener("pace.legal.changed", onLegalChanged);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [loadCloudSportHistory]);
 
   useEffect(() => {
@@ -393,6 +560,21 @@ function SportPage() {
           if (removeExercisesError) throw removeExercisesError;
         }
       }
+
+      // Child rows are written after the parent session. Touch the parent only
+      // once the complete snapshot is durable so the account-scoped Broadcast
+      // cannot make another device read a half-written workout.
+      const { data: confirmedTouch, error: touchError } = await supabase
+        .from("sport_workout_sessions")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", normalizedSession.id)
+        .eq("user_id", userId)
+        .select("id")
+        .single();
+      if (touchError) throw touchError;
+      if (!confirmedTouch?.id || String(confirmedTouch.id) !== normalizedSession.id) {
+        throw new Error("La séance n'a pas été confirmée après l'enregistrement de ses exercices et séries.");
+      }
     } catch (error) {
       // Preserve a recoverable active record if finalization is only partially successful.
       if (!isTemporary) {
@@ -490,6 +672,35 @@ function SportPage() {
     return () => window.clearTimeout(timer);
   }, [active, exs, persistCloudSession]);
 
+
+  useEffect(() => {
+    if (!active || cloudSaveState !== "error") return;
+    const retryActiveSave = () => {
+      if (!navigator.onLine || !active) return;
+      setCloudSaveState("saving");
+      setCloudSaveError("");
+      void enqueueCloudSessionSave(active, exs, true).then(() => {
+        setCloudSaveState("saved");
+        setCloudSaveError("");
+        autosaveErrorRef.current = null;
+      }).catch((error) => {
+        const message = error instanceof Error ? error.message : "Erreur réseau inconnue.";
+        setCloudSaveState("error");
+        setCloudSaveError(message);
+      });
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") retryActiveSave();
+    };
+    window.addEventListener("online", retryActiveSave);
+    window.addEventListener("pageshow", retryActiveSave);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", retryActiveSave);
+      window.removeEventListener("pageshow", retryActiveSave);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [active, cloudSaveState, exs, enqueueCloudSessionSave]);
 
   const todayPrograms = progs.filter((p) => !p.isArchived && p.days.includes(todayDow));
   const startSession = (program?: Program) => {
