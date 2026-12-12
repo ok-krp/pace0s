@@ -15,7 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { createAiConversation, deleteAiConversation, getAiConversation, listAiConversations, updateAiConversation } from "@/lib/ai-history.functions";
 import type { AgentType, AiConversation } from "@/lib/ai-history.types";
 import { clearPendingMessage, describeChatError, logAiDebug, readPendingMessage, savePendingMessage } from "@/lib/ai-debug";
-import { generateLocalAi, getLocalAiProfile, localAiSupported, type LocalAiMessage } from "@/lib/local-ai";
+import { generateLocalAi, generateLocalBuildTask, getLocalAiProfile, localAiSupported, type LocalAiMessage, type LocalBuildTask } from "@/lib/local-ai";
 
 export const Route = createFileRoute("/ai/$agentType/$conversationId")({
   params: { parse: (params) => ({ agentType: params.agentType === "build" ? "build" as const : "coach" as const, conversationId: params.conversationId }) },
@@ -87,6 +87,8 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [pendingUserText, setPendingUserText] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [localBuildTask, setLocalBuildTask] = useState<LocalBuildTask | null>(null);
+  const [localProcessing, setLocalProcessing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const transport = useMemo(() => new DefaultChatTransport({
     api: "/api/ai-chat",
@@ -131,7 +133,7 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
     return true;
   }, []);
   const { messages, sendMessage, status, error, addToolApprovalResponse, setMessages } = useChat({ id: conversationId, messages: initialMessages, transport, experimental_throttle: 60, sendAutomaticallyWhen, onResponse: () => { logAiDebug({ phase: "réception", message: "HTTP response reçue" }); }, onFinish: ({ message }) => { setPendingUserText(null); void persistClientAssistantMessage(conversationId, message).catch((saveError) => console.error("[ai-chat] persistance client impossible", saveError)); clearPendingMessage(conversationId); setFailure(null); inputRef.current?.focus(); }, onError: (chatError) => { setPendingUserText(null); setFailure(describeChatError(chatError)); } });
-  const busy = status === "submitted" || status === "streaming";
+  const busy = status === "submitted" || status === "streaming" || localProcessing;
   useEffect(() => { inputRef.current?.focus(); }, [conversationId]);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, status, pendingUserText]);
   useEffect(() => { if (error) setFailure(describeChatError(error)); }, [error]);
@@ -151,20 +153,50 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
       const localMode = getLocalAiProfile(agentType) !== "cloud";
       if (localMode) {
         if (file) throw new Error("Le modèle local traite les photos de repas depuis Nutrition → IA Nutrition. Les pièces jointes du chat général ne sont pas envoyées au Cloud en mode local.");
-        if (!LOCAL_SAFE_QUERY.test(clean)) {
-          throw new Error("Cette demande nécessite une action ou une lecture des données Pace. Le mode local traite les questions générales sans modifier le compte ; aucune requête Cloud n’a été envoyée.");
+        const buildTaskIntent = agentType === "build" &&
+          /\\b(?:crée|créer|ouvre|ouvrir|ajoute|ajouter|enregistre|enregistrer|signale|signaler|déclare|déclarer|rédige|rédiger)\\b/i.test(clean) &&
+          /\\b(?:tâche|bug|amélioration|fonctionnalité|feature|ticket|issue)\\b/i.test(clean);
+        if (!buildTaskIntent && !LOCAL_SAFE_QUERY.test(clean)) {
+          throw new Error("Cette demande nécessite une action ou une lecture des données Pace. Le mode local peut analyser et conseiller, ou préparer une tâche BUILD à confirmer ; aucune requête Cloud n’a été envoyée.");
         }
-        const history: LocalAiMessage[] = messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-6).map((message) => ({ role: message.role, content: message.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n") })).filter((message) => message.content.trim().length > 0);
-        const localResponse = await generateLocalAi([{ role: "system", content: "Tu es un assistant PaceOS exécuté localement sur l’appareil. Réponds en français, avec des étapes concrètes et une analyse rigoureuse. Si le profil est Coach, aide sur le sport, la nutrition et les habitudes ; si le profil est BUILD IA, aide à analyser du code, cadrer des bugs, concevoir une architecture et proposer des correctifs. Tu n’as pas accès aux fichiers du dépôt, ne modifies jamais le code, ne crées pas de tâche et ne prétends jamais avoir exécuté une action. Les demandes d’exécution, de modification de compte ou de dépôt doivent être réalisées par les outils serveur, indisponibles en mode local. Tu n’as pas accès aux données personnelles du compte sauf celles explicitement fournies dans le message." }, ...history, { role: "user", content: messageText }]);
-        const userId = (await supabase.auth.getUser()).data.user?.id;
-        if (userId && !ephemeral) {
-          const { error: localSaveError } = await supabase.from("ai_messages").insert([{ conversation_id: conversationId, user_id: userId, role: "user", plain_text: messageText, parts: [{ type: "text", text: messageText }] }, { conversation_id: conversationId, user_id: userId, role: "assistant", plain_text: localResponse, parts: [{ type: "text", text: localResponse }] }]);
-          if (localSaveError) throw localSaveError;
-          await supabase.from("ai_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId).eq("user_id", userId);
+        setLocalProcessing(true);
+        try {
+          const history: LocalAiMessage[] = messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-6).map((message) => ({ role: message.role, content: message.parts.filter((part) => part.type === "text").map((part) => part.text).join("\\n") })).filter((message) => message.content.trim().length > 0);
+          const historyText = history.map((entry) => entry.role.toUpperCase() + ": " + entry.content).join("\\n");
+          let localResponse: string;
+          if (buildTaskIntent) {
+            const draft = await generateLocalBuildTask(messageText, historyText);
+            setLocalBuildTask(draft);
+            localResponse = "Brouillon de tâche préparé localement. Vérifie le titre, la description et la priorité, puis confirme sa création ci-dessous. Aucun fichier du dépôt n'a été modifié.";
+          } else {
+            localResponse = await generateLocalAi([
+              {
+                role: "system",
+                content: "Tu es un assistant PaceOS exécuté localement sur l’appareil. Réponds en français, avec des étapes concrètes et une analyse rigoureuse. Si le profil est Coach, aide sur le sport, la nutrition et les habitudes ; si le profil est BUILD IA, aide à analyser du code, cadrer des bugs, concevoir une architecture et proposer des correctifs. Tu n’as pas accès aux fichiers du dépôt et ne prétends jamais avoir inspecté ou modifié le code. En BUILD IA, une tâche ne doit être préparée que sur demande explicite ; les tâches sont toujours proposées sous forme de brouillon à confirmer.",
+              },
+              ...history,
+              { role: "user", content: messageText },
+            ]);
+          }
+          const userId = (await supabase.auth.getUser()).data.user?.id;
+          if (userId && !ephemeral) {
+            const { error: localSaveError } = await supabase.from("ai_messages").insert([
+              { conversation_id: conversationId, user_id: userId, role: "user", plain_text: messageText, parts: [{ type: "text", text: messageText }] },
+              { conversation_id: conversationId, user_id: userId, role: "assistant", plain_text: localResponse, parts: [{ type: "text", text: localResponse }] },
+            ]);
+            if (localSaveError) throw localSaveError;
+            await supabase.from("ai_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId).eq("user_id", userId);
+          }
+          setMessages((current) => [
+            ...current,
+            { id: crypto.randomUUID(), role: "user", parts: [{ type: "text", text: messageText }] },
+            { id: crypto.randomUUID(), role: "assistant", parts: [{ type: "text", text: localResponse }] },
+          ]);
+          clearPendingMessage(conversationId);
+          setPendingUserText(null);
+        } finally {
+          setLocalProcessing(false);
         }
-        setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", parts: [{ type: "text", text: messageText }] }, { id: crypto.randomUUID(), role: "assistant", parts: [{ type: "text", text: localResponse }] }]);
-        clearPendingMessage(conversationId);
-        setPendingUserText(null);
         return;
       }
       if (file) { const files = new DataTransfer(); files.items.add(file); await sendMessage({ text: messageText, files: files.files }); }
@@ -176,7 +208,39 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
       setFailure(describeChatError(sendError));
     } finally { inputRef.current?.focus(); }
   };
-  const retryPending = useMemo(() => () => { const pending = readPendingMessage(conversationId); if (pending && !busy) void send(pending); }, [busy, conversationId, send]);
+  const confirmLocalBuildTask = async () => {
+    if (!localBuildTask || localProcessing || agentType !== "build") return;
+    setLocalProcessing(true);
+    try {
+      const user = (await supabase.auth.getUser()).data.user;
+      if (!user) throw new Error("Session utilisateur indisponible.");
+      const { data: created, error: createError } = await supabase
+        .from("development_tasks")
+        .insert({
+          ...localBuildTask,
+          user_id: user.id,
+          conversation_id: conversationId,
+        })
+        .select("id,title")
+        .single();
+      if (createError) throw createError;
+      setLocalBuildTask(null);
+      const confirmation: UIMessage = {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        parts: [{ type: "text", text: `Tâche #${String(created.id).slice(0, 8)} créée dans Développement : ${created.title}. Aucun fichier du dépôt n'a été modifié.` }],
+      };
+      if (!ephemeral) await persistClientAssistantMessage(conversationId, confirmation);
+      setMessages((current) => [...current, confirmation]);
+      toast.success("Tâche créée dans Développement.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Impossible de créer la tâche.");
+    } finally {
+      setLocalProcessing(false);
+    }
+  };
+
+    const retryPending = useMemo(() => () => { const pending = readPendingMessage(conversationId); if (pending && !busy) void send(pending); }, [busy, conversationId, send]);
   useEffect(() => { const onOnline = () => retryPending(); window.addEventListener("online", onOnline); return () => window.removeEventListener("online", onOnline); }, [retryPending]);
   const switchAgent = async (next: AgentType) => { if (next === agentType) return; const { data } = await supabase.from("ai_conversations").select("id").eq("agent_type", next).eq("is_archived", false).order("updated_at", { ascending: false }).limit(1).maybeSingle(); let id = data?.id; if (!id) { const user = (await supabase.auth.getUser()).data.user; if (!user) return; const { data: created, error: createError } = await supabase.from("ai_conversations").insert({ agent_type: next, user_id: user.id }).select("id").single(); if (createError) { toast.error(createError.message); return; } id = created.id; } await navigate({ to: "/ai/$agentType/$conversationId", params: { agentType: next, conversationId: id } }); };
   const toggleEphemeral = (value: boolean) => { onEphemeralChange(value); setMessages([]); };
@@ -194,6 +258,20 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
       <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-5 space-y-5">
         {messages.length === 0 && !pendingUserText && <EmptyState agentType={agentType} onPick={(text) => void send(text)} />}
         {messages.map((message) => <MessageBubble key={message.id} message={message} onApproval={(id, approved) => addToolApprovalResponse({ id, approved })} />)}
+        {localBuildTask && agentType === "build" && <div className="glass-card rounded-2xl p-4 border border-primary/30 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Brouillon BUILD local · à confirmer</div>
+              <div className="mt-1 font-semibold text-sm">{localBuildTask.title}</div>
+            </div>
+            <span className="shrink-0 rounded-full border px-2 py-1 text-[10px] capitalize">{localBuildTask.priority}</span>
+          </div>
+          <div className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">{localBuildTask.description}</div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => void confirmLocalBuildTask()} disabled={localProcessing}>Créer la tâche</Button>
+            <Button size="sm" variant="ghost" onClick={() => setLocalBuildTask(null)} disabled={localProcessing}>Annuler</Button>
+          </div>
+        </div>}
         {pendingUserText && !messages.some((message) => message.role === "user" && message.parts.some((part) => part.type === "text" && part.text === pendingUserText)) && <div className="flex gap-3 justify-end"><div className="max-w-[88%] sm:max-w-[78%] rounded-2xl bg-primary text-primary-foreground px-4 py-2.5"><div className="text-sm leading-relaxed">{pendingUserText}</div></div></div>}
         {status === "submitted" && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Réflexion en cours…</div>}
         {failure && <div className="glass-card rounded-2xl p-3 text-sm border border-destructive/40"><div className="flex items-start gap-2"><AlertTriangle className="size-4 text-destructive mt-0.5 shrink-0" /><div className="min-w-0 flex-1"><div className="font-medium text-destructive">Envoi impossible</div><div className="text-muted-foreground mt-1 break-words">{failure}</div><div className="flex gap-2 mt-3"><Button size="sm" variant="outline" onClick={retryPending} disabled={busy}><RefreshCw className="size-3.5 mr-1" />Réessayer</Button><Button size="sm" variant="ghost" onClick={() => setFailure(null)}>Ignorer</Button></div></div></div></div>}
