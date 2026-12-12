@@ -241,6 +241,10 @@ export function applyRemoteWrite(key: string, value: unknown, updatedAt?: string
   const canonicalDomain = canonicalDomainFromRemoteKey(key);
   const storageKey = canonicalDomain ? `pace.domain.${canonicalDomain}` : key;
   try { localStorage.setItem(storageKey, JSON.stringify(safeValue)); } catch {}
+  // Workout overload history is the canonical synced source; re-derive the
+  // local exercise/program defaults on every device when a remote snapshot
+  // arrives, without emitting a new local mutation.
+  if (key === "pace.sport.overload") syncLatestOverloadRowsToTraining(safeValue);
   if (updatedAt) {
     if (canonicalDomain) applyRemoteDomainRecord(canonicalDomain, safeValue, updatedAt);
     else if (key.startsWith(NEW_PREFIX)) {
