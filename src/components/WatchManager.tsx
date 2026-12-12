@@ -4,7 +4,10 @@ import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { insertHealthSamples } from "@/lib/health.functions";
+import { insertEncryptedHealthSamples } from "@/lib/health.functions";
+import { encryptHealthSampleForUpload } from "@/lib/health.dedupe";
+import { useAuth } from "@/hooks/use-auth";
+import { supabase } from "@/integrations/supabase/client";
 import { useHealthToday } from "@/hooks/use-health";
 import { getBluetooth, parseBattery, parseCyclingPower, parseHeartRate, parsePulseOximeter, parseTemperature, type BluetoothDeviceLike, type BluetoothGattCharacteristicLike, type BluetoothGattServerLike } from "@/lib/ble";
 import { connectNativeWatch, disconnectNativeWatch, initNativeWatchBridge, isNativeWatchAvailable, requestNativeBluetoothPermissions, startNativeWatchScan, stopNativeWatchScan, type NativeWatchDevice } from "@/lib/native-watch-bridge";
@@ -19,14 +22,105 @@ const WATCH_SERVICES = [
   { uuid: 0x1818, name: "Puissance", char: 0x2a63, parse: parseCyclingPower, type: "power_w" as const },
 ];
 type Metric = { type: string; value: number; ts: string; label: string; unit: string };
+type EncryptedWatchRecord = Awaited<ReturnType<typeof encryptHealthSampleForUpload>>;
+type SendEncryptedWatchRecords = (records: EncryptedWatchRecord[]) => Promise<void>;
+
+const WATCH_HEALTH_OUTBOX_PREFIX = "pace.__watch_health_outbox_v1:";
+const watchHealthFlushes = new Map<string, Promise<void>>();
+let lastWatchHealthErrorAt = 0;
+
+function watchHealthOutboxKey(userId: string) {
+  return `${WATCH_HEALTH_OUTBOX_PREFIX}${encodeURIComponent(userId)}`;
+}
+
+function readWatchHealthOutbox(userId: string): EncryptedWatchRecord[] {
+  const raw = localStorage.getItem(watchHealthOutboxKey(userId));
+  if (raw === null) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error("La file de synchronisation Santé de la montre est illisible.");
+  return parsed.filter((record): record is EncryptedWatchRecord =>
+    !!record && typeof record === "object" &&
+    typeof (record as EncryptedWatchRecord).ciphertext === "string" &&
+    typeof (record as EncryptedWatchRecord).nonce === "string" &&
+    typeof (record as EncryptedWatchRecord).dedupe_hash === "string" &&
+    (record as EncryptedWatchRecord).algorithm === "AES-256-GCM" &&
+    Number.isInteger((record as EncryptedWatchRecord).key_version)
+  );
+}
+
+function writeWatchHealthOutbox(userId: string, records: EncryptedWatchRecord[]) {
+  const key = watchHealthOutboxKey(userId);
+  if (records.length) localStorage.setItem(key, JSON.stringify(records));
+  else localStorage.removeItem(key);
+}
+
+async function flushWatchHealthOutbox(
+  userId: string,
+  send: SendEncryptedWatchRecords,
+): Promise<void> {
+  const existing = watchHealthFlushes.get(userId);
+  if (existing) return existing;
+
+  const task = (async () => {
+    if (!navigator.onLine) return;
+    const initialAuth = await supabase.auth.getUser();
+    if (initialAuth.error || initialAuth.data.user?.id !== userId) return;
+
+    const pending = readWatchHealthOutbox(userId);
+    for (let offset = 0; offset < pending.length; offset += 250) {
+      if (!navigator.onLine) return;
+      const auth = await supabase.auth.getUser();
+      if (auth.error || auth.data.user?.id !== userId) return;
+      const batch = pending.slice(offset, offset + 250);
+      await send(batch);
+
+      // Remove only the encrypted records acknowledged by the server. New
+      // measurements appended while a batch was in flight remain queued.
+      const sent = new Set(batch.map((record) => record.dedupe_hash));
+      const latest = readWatchHealthOutbox(userId);
+      writeWatchHealthOutbox(userId, latest.filter((record) => !sent.has(record.dedupe_hash)));
+    }
+    window.dispatchEvent(new CustomEvent("pace.health.changed", { detail: { source: "ble_watch" } }));
+  })();
+
+  watchHealthFlushes.set(userId, task);
+  try {
+    await task;
+  } finally {
+    if (watchHealthFlushes.get(userId) === task) watchHealthFlushes.delete(userId);
+  }
+}
+
+async function enqueueWatchHealthSample(
+  userId: string,
+  sample: { ts: string; type: string; value: number; source: string },
+  send: SendEncryptedWatchRecords,
+): Promise<void> {
+  const source = sample.source.slice(0, 128);
+  const externalId = `${source}:${sample.type}:${sample.ts}`.slice(0, 256);
+  const encrypted = await encryptHealthSampleForUpload({
+    ...sample,
+    source,
+    external_id: externalId,
+  });
+  const queued = readWatchHealthOutbox(userId);
+  if (!queued.some((record) => record.dedupe_hash === encrypted.dedupe_hash)) {
+    writeWatchHealthOutbox(userId, [...queued, encrypted]);
+  }
+  await flushWatchHealthOutbox(userId, send);
+}
 type Conn = { device: BluetoothDeviceLike; server: BluetoothGattServerLike; chars: Array<{ char: BluetoothGattCharacteristicLike; service: typeof WATCH_SERVICES[number] }> };
 const labels: Record<string, { label: string; unit: string; icon: typeof HeartPulse }> = {
   heart_rate: { label: "Fréquence cardiaque", unit: "BPM", icon: HeartPulse }, oxygen_saturation: { label: "SpO₂", unit: "%", icon: Wind }, temperature_c: { label: "Température", unit: "°C", icon: Thermometer }, cadence_rpm: { label: "Cadence", unit: "tr/min", icon: Ruler }, power_w: { label: "Puissance", unit: "W", icon: Zap }, battery: { label: "Batterie", unit: "%", icon: BatteryFull }, weight: { label: "Poids", unit: "kg", icon: Dumbbell },
 };
 
 export function WatchManager() {
-  const insert = useServerFn(insertHealthSamples);
+  const insert = useServerFn(insertEncryptedHealthSamples);
+  const { user } = useAuth();
   const { data: health, refresh: refreshHealth } = useHealthToday();
+  const sendEncryptedRecords = useCallback<SendEncryptedWatchRecords>(async (records) => {
+    await insert({ data: { records } });
+  }, [insert]);
   const [device, setDevice] = useState<{ name: string; id: string } | null>(null);
   const [connected, setConnected] = useState(false);
   const [pairing, setPairing] = useState(false);
@@ -39,11 +133,37 @@ export function WatchManager() {
   const nativeModeRef = useRef(false);
 
   const saveMetric = useCallback(async (type: string, value: number, source: string, ts: string) => {
-    const meta = labels[type] ?? { label: type, unit: "", icon: HeartPulse }; const metric = { type, value, ts, label: meta.label, unit: meta.unit };
-    setMetrics((prev) => { const next = { ...prev, [type]: metric }; try { localStorage.setItem("pace.watch.last_metrics", JSON.stringify(next)); } catch {} return next; });
+    const meta = labels[type] ?? { label: type, unit: "", icon: HeartPulse };
+    const metric = { type, value, ts, label: meta.label, unit: meta.unit };
+    setMetrics((prev) => {
+      const next = { ...prev, [type]: metric };
+      try { localStorage.setItem("pace.watch.last_metrics", JSON.stringify(next)); } catch {}
+      return next;
+    });
     if (type === "battery" || type === "weight") return;
-    try { await insert({ data: { samples: [{ ts, type: type as "heart_rate" | "oxygen_saturation" | "temperature_c" | "cadence_rpm" | "power_w", value, source }] } }); setLastSync(ts); window.dispatchEvent(new Event("pace.health.changed")); } catch {}
-  }, [insert]);
+    if (!user?.id) {
+      toast.error("Connecte-toi à Pace pour enregistrer les mesures de la montre.");
+      return;
+    }
+    try {
+      await enqueueWatchHealthSample(user.id, {
+        ts,
+        type,
+        value,
+        source: `ble:${source}`,
+      }, sendEncryptedRecords);
+      setLastSync(ts);
+    } catch (error) {
+      console.warn("[watch] encrypted health upload deferred", error);
+      const now = Date.now();
+      if (now - lastWatchHealthErrorAt > 30_000) {
+        lastWatchHealthErrorAt = now;
+        toast.error(error instanceof Error
+          ? `Mesure de montre conservée dans la file chiffrée locale : ${error.message}`
+          : "Mesure conservée localement ; synchronisation Santé impossible.");
+      }
+    }
+  }, [sendEncryptedRecords, user?.id]);
 
   const readAll = useCallback(async () => { const conn = connRef.current; if (!conn || !conn.server.connected) return; for (const item of conn.chars) { try { if (!item.char.readValue) continue; const v = await item.char.readValue(); const parsed = item.service.parse(v); if (typeof parsed === "number") await saveMetric(item.service.type ?? "battery", parsed, `ble:${conn.device.name ?? "watch"}`, new Date().toISOString()); } catch {} } }, [saveMetric]);
   const disconnect = useCallback(() => { if (nativeModeRef.current) { disconnectNativeWatch(); setConnected(false); return; } if (timerRef.current != null) window.clearInterval(timerRef.current); timerRef.current = null; try { connRef.current?.server.disconnect(); } catch {} connRef.current = null; setConnected(false); }, []);
@@ -64,6 +184,28 @@ export function WatchManager() {
       device.addEventListener?.("gattserverdisconnected", () => { setConnected(false); if (timerRef.current != null) window.clearInterval(timerRef.current); timerRef.current = null; });
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); } finally { setPairing(false); }
   }, [readAll, saveMetric]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const flush = () => {
+      void flushWatchHealthOutbox(user.id, sendEncryptedRecords).then(() => {
+        if (readWatchHealthOutbox(user.id).length === 0) setLastSync((value) => value ?? new Date().toISOString());
+      }).catch((error) => {
+        console.warn("[watch] pending encrypted measurements could not be flushed", error);
+      });
+    };
+    flush();
+    window.addEventListener("online", flush);
+    window.addEventListener("pageshow", flush);
+    window.addEventListener("pace.legal.changed", flush);
+    const auth = supabase.auth.onAuthStateChange(() => queueMicrotask(flush));
+    return () => {
+      window.removeEventListener("online", flush);
+      window.removeEventListener("pageshow", flush);
+      window.removeEventListener("pace.legal.changed", flush);
+      auth.data.subscription.unsubscribe();
+    };
+  }, [sendEncryptedRecords, user?.id]);
 
   useEffect(() => {
     try { const saved = JSON.parse(localStorage.getItem("pace.watch.last_metrics") ?? "{}"); if (saved && typeof saved === "object") setMetrics(saved); } catch {}
