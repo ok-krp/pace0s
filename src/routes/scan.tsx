@@ -275,7 +275,7 @@ function ScanPage() {
           <div className="text-xs text-muted-foreground mt-1">Analyse vision · macros estimées</div>
           
         </motion.button>
-        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handlePhoto} className="hidden" />
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} className="hidden" />
       </div>
       <div className="flex items-center gap-3 mb-4">
         <span className="text-sm text-muted-foreground">Ajouter au repas :</span>
