@@ -88,7 +88,7 @@ export function AiLocalModeSettings() {
         <div>
           <div className="font-medium">IA locale — Ollama</div>
           <div className="text-xs text-muted-foreground">
-            Le modèle tourne sur ce PC. Les requêtes Coach prises en charge et l’analyse photo Nutrition sont envoyées directement à Ollama, sans Vercel AI Gateway et sans clé API cloud.
+            Le modèle tourne sur ce PC. Les requêtes Coach/BUILD prises en charge et l’analyse photo Nutrition sont envoyées directement à Ollama, sans Vercel AI Gateway et sans clé API cloud.
           </div>
         </div>
       </div>
@@ -126,7 +126,7 @@ export function AiLocalModeSettings() {
         <Switch checked={coachLocal} onCheckedChange={(checked) => void toggleCoach(checked)} disabled={busy || !localAiSupported()} />
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Les réponses générales et l’analyse photo sont locales. Les actions qui modifient plusieurs modules avec validation serveur restent séparées : le modèle ne prétend jamais les avoir exécutées sans confirmation de Pace.
+        Le texte envoyé au modèle et les photos de repas sont traités par Ollama sur ce PC. Pour permettre la synchronisation, l’historique des conversations, les analyses structurées et les repas que tu confirmes restent enregistrés dans Pace/Supabase selon les autorisations du compte. Les actions serveur (création de tâches, modification de plusieurs modules) ne sont pas exécutées en mode local et ne basculent jamais silencieusement vers le Cloud.
       </p>
     </div>
   );
