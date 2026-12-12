@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { generateText } from "ai";
+import { generateText, gateway } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -16,9 +16,16 @@ const PHOTO_AI_MODEL = "google/gemini-3.5-flash-lite";
 const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite"] as const;
 
 function getGeminiModel(model = AI_MODEL) {
-  const key = process.env.GEMINI_API_KEY;
+  const normalizedModel = model.startsWith("google/") ? model.slice(7) : model;
+
+  // Vercel deployments authenticate to AI Gateway with the deployment OIDC
+  // token. This avoids distributing Google API keys to Preview deployments.
+  if (process.env.VERCEL) return gateway("google/" + normalizedModel);
+
+  // Local development may still use a developer-managed Gemini API key.
+  const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new Error("L’IA Pace n’est pas configurée sur le serveur.");
-  return createGoogleGenerativeAI({ apiKey: key })(model.replace(/^google\//, ""));
+  return createGoogleGenerativeAI({ apiKey: key })(normalizedModel);
 }
 
 function getVisionErrorDetails(error: unknown) {
