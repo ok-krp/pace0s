@@ -51,6 +51,7 @@ export function AiSettings() {
       build: { ...config.build, source: local.build ? "local" : config.build.source },
     });
     setLocalAiEnabled(local.coach);
+    setLocalAiEnabled(local.build, "build");
   };
 
   useEffect(() => { void refresh().catch(() => toast.error("Impossible de charger les préférences IA")); }, [loadPreferences, loadProviders, loadLocal]);
