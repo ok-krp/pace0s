@@ -12,6 +12,8 @@ const provider = read("src/lib/ai-provider.server.ts");
 const progression = read("src/lib/sport-progression.server.ts");
 const productSearch = read("src/lib/openfoodfacts.ts");
 
+
+
 // Local AI must use the authenticated loopback Ollama endpoint and never
 // expose an API key to the browser or default to a cloud fallback.
 assert.match(local, /http:\/\/127\.0\.0\.1:11434/);
@@ -28,7 +30,13 @@ assert.match(settings, /testLocalAiConnection/);
 assert.match(aiSettings, /testLocalAiConnection/);
 
 // A local selection cannot silently route a nonlocal action to Vercel AI Gateway.
-assert.match(coachRoute, /const localMode = agentType === "coach"/);
+assert.match(local, /pace.ai.local.build.enabled/);
+assert.match(local, /type LocalAiAgent = "coach" \| "build"/);
+assert.match(local, /getLocalAiProfile\(agent: LocalAiAgent = "coach"\)/);
+assert.match(aiSettings, /setLocalAiEnabled\(true, agentType\)/);
+assert.match(aiSettings, /setLocalAiEnabled\(false, agentType\)/);
+assert.match(coachRoute, /const localMode = getLocalAiProfile\(agentType\)/);
+assert.match(coachRoute, /Si le profil est Coach[\s\S]*BUILD IA/);
 assert.match(coachRoute, /Cette demande nécessite une action ou une lecture des données Pace/);
 assert.match(coachRoute, /if \(localMode\)/);
 assert.match(provider, /Cette action serveur est désactivée en mode local/);
