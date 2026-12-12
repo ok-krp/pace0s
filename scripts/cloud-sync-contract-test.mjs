@@ -118,7 +118,7 @@ includes(watchManager, "flushWatchHealthOutbox");
 includes(watchManager, "window.addEventListener(\"online\", flush)");
 includes(watchManager, "window.addEventListener(\"pace.legal.changed\", flush)");
 excludes(watchManager, "insertHealthSamples");
-excludes(watchManager, "pace.health.changed\")); // successful uploads notify the health view
+includes(watchManager, 'CustomEvent("pace.health.changed"');
 includes(read("src/routes/development.tsx"), "createPrivateRealtimeChannel(");
 excludes(read("src/routes/development.tsx"), "supabase.channel(");
 
