@@ -592,3 +592,13 @@ export async function addNutritionItem(
     throw error;
   }
 }
+
+/**
+ * Compatibility entrypoint used by the account-scoped user_state outbox.
+ * Canonical food_log persistence remains serialized and account-bound.
+ */
+export async function syncNutritionStateToFoodLog(value: unknown): Promise<void> {
+  const expectedUserId = activeNutritionAccountId();
+  if (!expectedUserId) return;
+  await bridgeLocalNutritionToFoodLog(value, expectedUserId);
+}
