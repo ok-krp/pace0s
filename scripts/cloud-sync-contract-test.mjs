@@ -129,6 +129,8 @@ const visualTheme = read("src/components/VisualThemeToggle.tsx");
 includes(visualTheme, "notifyLocalWrite(VISUAL_THEME_KEY, theme)");
 includes(visualTheme, 'window.addEventListener("pace.remote.write", onRemotePreference)');
 includes(visualTheme, "applyVisualTheme(next, false)");
+includes(visualTheme, "localStorage.getItem(VISUAL_THEME_KEY)");
+includes(visualTheme, "const next: VisualTheme = storedTheme");
 const rootRoute = read("src/routes/__root.tsx");
 includes(rootRoute, 'window.addEventListener("pace.remote.write", onRemotePreference)');
 includes(rootRoute, 'canonicalKey !== "pace.dark"');
