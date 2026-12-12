@@ -38,14 +38,19 @@ function readWatchHealthOutbox(userId: string): EncryptedWatchRecord[] {
   if (raw === null) return [];
   const parsed: unknown = JSON.parse(raw);
   if (!Array.isArray(parsed)) throw new Error("La file de synchronisation Santé de la montre est illisible.");
-  return parsed.filter((record): record is EncryptedWatchRecord =>
+  const valid = parsed.filter((record): record is EncryptedWatchRecord =>
     !!record && typeof record === "object" &&
     typeof (record as EncryptedWatchRecord).ciphertext === "string" &&
     typeof (record as EncryptedWatchRecord).nonce === "string" &&
     typeof (record as EncryptedWatchRecord).dedupe_hash === "string" &&
+    /^[0-9a-f]{64}$/.test((record as EncryptedWatchRecord).dedupe_hash) &&
     (record as EncryptedWatchRecord).algorithm === "AES-256-GCM" &&
     Number.isInteger((record as EncryptedWatchRecord).key_version)
   );
+  if (valid.length !== parsed.length) {
+    throw new Error("La file chiffrée Santé contient une entrée invalide ; elle est conservée pour diagnostic.");
+  }
+  return valid;
 }
 
 function writeWatchHealthOutbox(userId: string, records: EncryptedWatchRecord[]) {
