@@ -1,53 +1,85 @@
-import { pipeline } from "@huggingface/transformers";
+import { extractJson, foodAnalysisSchema, PHOTO_INSTRUCTIONS, type FoodAnalysis } from "@/lib/nutrition-ai.shared";
 
-const MODEL_ID = "onnx-community/Qwen3-0.6B-ONNX";
-const MODEL_REVISION = "main";
-const READY_KEY = "pace.local-ai.ready.v2";
+const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
+const DEFAULT_MODEL = "qwen3.5:9b";
+const READY_KEY = "pace.local-ai.ready.v3";
 const LOCAL_ENABLED_KEY = "pace.ai.local.enabled";
-const LOCAL_DEADLINE_MS = 8_500;
-const MAX_NEW_TOKENS = 128;
-
-type LocalGeneratedText = string | Array<{ role?: string; content?: string }>;
-type LocalTextGenerator = {
-  (messages: LocalAiMessage[], options: { max_new_tokens: number; do_sample: boolean }): Promise<Array<{ generated_text?: LocalGeneratedText }>>;
-};
+const OLLAMA_URL_KEY = "pace.ai.local.ollama_url";
+const OLLAMA_MODEL_KEY = "pace.ai.local.ollama_model";
+const TEXT_TIMEOUT_MS = 180_000;
+const VISION_TIMEOUT_MS = 240_000;
 
 export type LocalAiMessage = {
   role: "system" | "user" | "assistant";
   content: string;
 };
+export type LocalAiProfile = "standard" | "cloud";
+export type LocalAiSettings = { baseUrl: string; model: string };
+type OllamaTag = { name?: string; model?: string; size?: number };
+type OllamaChatResponse = { message?: { content?: string }; error?: string; done?: boolean };
+type OllamaMessage = { role: string; content: string; images?: string[] };
 
-export type LocalAiProfile = "fast" | "standard" | "cloud";
-
-let generator: LocalTextGenerator | null = null;
-let loading: Promise<LocalTextGenerator> | null = null;
-
-function browserDeviceMemory() {
-  const value = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  return typeof value === "number" ? value : 4;
+function safeLocalUrl(value: string): string {
+  const url = new URL(value.trim());
+  const hostname = url.hostname.toLowerCase();
+  const loopback = hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
+  if (!loopback || !["http:", "https:"].includes(url.protocol)) {
+    throw new Error("Pour protéger les données, le serveur local doit être sur localhost ou 127.0.0.1.");
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error("L’adresse Ollama locale ne doit pas contenir d’identifiants, de paramètres ou de fragment.");
+  }
+  return url.toString().replace(/\/$/, "");
 }
 
-function hardwareProfile(): Exclude<LocalAiProfile, "cloud"> | "cloud" {
-  if (typeof window === "undefined" || !("gpu" in navigator)) return "cloud";
-  const cores = navigator.hardwareConcurrency || 2;
-  const memory = browserDeviceMemory();
-  // WebGPU alone is not enough: model download/initialization is expensive on mobile hardware.
-  if (cores >= 8 && memory >= 8) return "fast";
-  if (cores >= 6 && memory >= 6) return "standard";
-  return "cloud";
+export function getLocalAiSettings(): LocalAiSettings {
+  if (typeof window === "undefined") return { baseUrl: DEFAULT_OLLAMA_URL, model: DEFAULT_MODEL };
+  let baseUrl = DEFAULT_OLLAMA_URL;
+  let model = DEFAULT_MODEL;
+  try {
+    const savedUrl = localStorage.getItem(OLLAMA_URL_KEY);
+    if (savedUrl) baseUrl = safeLocalUrl(savedUrl);
+  } catch {}
+  try {
+    const savedModel = localStorage.getItem(OLLAMA_MODEL_KEY)?.trim();
+    if (savedModel && /^[A-Za-z0-9._:/-]{1,128}$/.test(savedModel)) model = savedModel;
+  } catch {}
+  return { baseUrl, model };
+}
+
+export function setLocalAiSettings(input: Partial<LocalAiSettings>) {
+  if (typeof window === "undefined") return;
+  if (input.baseUrl !== undefined) {
+    const value = safeLocalUrl(input.baseUrl);
+    localStorage.setItem(OLLAMA_URL_KEY, value);
+  }
+  if (input.model !== undefined) {
+    const value = input.model.trim();
+    if (!/^[A-Za-z0-9._:/-]{1,128}$/.test(value)) throw new Error("Identifiant de modèle Ollama invalide.");
+    localStorage.setItem(OLLAMA_MODEL_KEY, value);
+  }
+  localStorage.removeItem(READY_KEY);
+}
+
+export function isLocalAiEnabled() {
+  if (typeof window === "undefined") return false;
+  try { return localStorage.getItem(LOCAL_ENABLED_KEY) === "1"; } catch { return false; }
 }
 
 export function getLocalAiProfile(): LocalAiProfile {
-  if (typeof window === "undefined") return "cloud";
-  if (localStorage.getItem(LOCAL_ENABLED_KEY) !== "1") return "cloud";
-  return hardwareProfile();
+  return isLocalAiEnabled() ? "standard" : "cloud";
 }
 
 export function localAiSupported() {
-  return hardwareProfile() !== "cloud";
+  return typeof window !== "undefined" && typeof window.fetch === "function";
+}
+
+export function localAiReady() {
+  return isLocalAiEnabled() && typeof window !== "undefined" && localStorage.getItem(READY_KEY) === "1";
 }
 
 export function setLocalAiEnabled(enabled: boolean) {
+  if (typeof window === "undefined") return;
   if (enabled) localStorage.setItem(LOCAL_ENABLED_KEY, "1");
   else {
     localStorage.removeItem(LOCAL_ENABLED_KEY);
@@ -55,71 +87,164 @@ export function setLocalAiEnabled(enabled: boolean) {
   }
 }
 
-export function localAiReady() {
-  return getLocalAiProfile() !== "cloud" && localStorage.getItem(READY_KEY) === "1";
-}
-
-async function getGenerator() {
-  if (generator) return generator;
-  if (!localAiSupported()) return null;
-  if (!loading) {
-    loading = pipeline("text-generation", MODEL_ID, {
-      device: "webgpu",
-      dtype: "q4f16",
-      revision: MODEL_REVISION,
-    }) as unknown as Promise<LocalTextGenerator>;
-  }
+async function requestOllama<T>(path: string, init: RequestInit, timeoutMs: number): Promise<T> {
+  const { baseUrl } = getLocalAiSettings();
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    generator = await loading;
-    localStorage.setItem(READY_KEY, "1");
-    return generator;
-  } finally {
-    loading = null;
-  }
-}
-
-export function warmLocalAi() {
-  if (getLocalAiProfile() === "cloud") return Promise.resolve(false);
-  return getGenerator().then((value) => value !== null).catch(() => {
-    localStorage.removeItem(READY_KEY);
-    return false;
-  });
-}
-
-function withDeadline<T>(promise: Promise<T>, timeoutMs: number) {
-  return Promise.race([
-    promise,
-    new Promise<T | null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
-  ]);
-}
-
-export async function generateLocalAi(messages: LocalAiMessage[]) {
-  if (getLocalAiProfile() === "cloud") return null;
-  const startedAt = performance.now();
-  try {
-    const remaining = () => Math.max(0, LOCAL_DEADLINE_MS - (performance.now() - startedAt));
-    const pipe = await withDeadline(getGenerator(), remaining());
-    if (!pipe) return null;
-
-    const generationBudget = remaining();
-    if (generationBudget <= 0) return null;
-    const output = await withDeadline(
-      pipe(messages, {
-        max_new_tokens: MAX_NEW_TOKENS,
-        do_sample: false,
-      }),
-      generationBudget,
-    );
-    if (!output) return null;
-
-    const generated = output[0]?.generated_text;
-    if (Array.isArray(generated)) {
-      const last = generated.at(-1);
-      return typeof last?.content === "string" ? last.content.trim() : null;
+    const response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    let payload: unknown;
+    try { payload = text ? JSON.parse(text) : {}; } catch { payload = {}; }
+    if (!response.ok) {
+      const message = payload && typeof payload === "object" && "error" in payload &&
+        typeof (payload as { error?: unknown }).error === "string"
+        ? (payload as { error: string }).error
+        : `Ollama a répondu HTTP ${response.status}.`;
+      throw new Error(message);
     }
-    return typeof generated === "string" ? generated.trim() : null;
-  } catch {
-    localStorage.removeItem(READY_KEY);
-    return null;
+    return payload as T;
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("Le modèle local met trop de temps à répondre. Vérifie Ollama et réessaie.");
+    }
+    if (error instanceof TypeError) {
+      throw new Error("Ollama est inaccessible depuis ce navigateur. Lance Ollama, puis autorise l’origine Pace dans OLLAMA_ORIGINS.");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
   }
+}
+
+export async function testLocalAiConnection(): Promise<{
+  ok: boolean;
+  model: string;
+  baseUrl: string;
+  message: string;
+}> {
+  const settings = getLocalAiSettings();
+  try {
+    const data = await requestOllama<{ models?: OllamaTag[]; error?: string }>(
+      "/api/tags",
+      { method: "GET" },
+      8_000,
+    );
+    const installed = (data.models ?? []).map((item) => item.name ?? item.model ?? "").filter(Boolean);
+    const exact = installed.some((name) => name === settings.model);
+    const compatible = installed.some((name) => name.split(":")[0] === settings.model.split(":")[0]);
+    if (!exact && !compatible) {
+      return {
+        ok: false,
+        model: settings.model,
+        baseUrl: settings.baseUrl,
+        message: `Le modèle ${settings.model} n’est pas installé. Exécute : ollama pull ${settings.model}`,
+      };
+    }
+    const result = await requestOllama<OllamaChatResponse>(
+      "/api/chat",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: settings.model,
+          messages: [{ role: "user", content: "Réponds uniquement par OK." }],
+          stream: false,
+          options: { temperature: 0, num_predict: 8 },
+          keep_alive: "10m",
+        }),
+      },
+      90_000,
+    );
+    if (!result.message?.content?.trim()) throw new Error(result.error ?? "Le modèle Ollama n’a renvoyé aucune réponse.");
+    localStorage.setItem(READY_KEY, "1");
+    return { ok: true, model: settings.model, baseUrl: settings.baseUrl, message: `Ollama prêt — ${settings.model}` };
+  } catch (error) {
+    localStorage.removeItem(READY_KEY);
+    return {
+      ok: false,
+      model: settings.model,
+      baseUrl: settings.baseUrl,
+      message: error instanceof Error ? error.message : "Connexion Ollama impossible.",
+    };
+  }
+}
+
+export async function generateLocalAi(messages: LocalAiMessage[]): Promise<string> {
+  if (!isLocalAiEnabled()) throw new Error("Le mode IA locale n’est pas activé.");
+  const { model } = getLocalAiSettings();
+  const result = await requestOllama<OllamaChatResponse>(
+    "/api/chat",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages,
+        stream: false,
+        keep_alive: "10m",
+        options: { temperature: 0.25, top_p: 0.85, num_ctx: 16_384, num_predict: 1_024 },
+      }),
+    },
+    TEXT_TIMEOUT_MS,
+  );
+  const answer = result.message?.content?.trim();
+  if (!answer) throw new Error(result.error ?? "Le modèle local n’a renvoyé aucune réponse.");
+  return answer;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+export async function generateLocalFoodVision(
+  image: Blob,
+  goal?: string,
+  hint?: string,
+): Promise<FoodAnalysis> {
+  if (!isLocalAiEnabled()) throw new Error("Active d’abord le modèle local dans Paramètres → Intelligence artificielle.");
+  if (!image.type.startsWith("image/") || image.size === 0 || image.size > 7 * 1024 * 1024) {
+    throw new Error("La photo optimisée doit être une image de moins de 7 Mo.");
+  }
+  const { model } = getLocalAiSettings();
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  const prompt = [
+    PHOTO_INSTRUCTIONS,
+    "Tu analyses une photo de repas pour PaceOS. Identifie les aliments réellement visibles et estime séparément leur portion.",
+    goal ? `Objectif nutritionnel : ${goal}.` : "",
+    hint ? `Indice utilisateur : ${hint}.` : "",
+    "Retourne uniquement le JSON défini dans le schéma. Ne fournis ni Markdown, ni texte avant ou après.",
+  ].filter(Boolean).join("\n\n");
+  const result = await requestOllama<OllamaChatResponse>(
+    "/api/chat",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "user", content: prompt, images: [toBase64(bytes)] }],
+        stream: false,
+        format: "json",
+        keep_alive: "10m",
+        options: { temperature: 0.1, top_p: 0.8, num_ctx: 16_384, num_predict: 2_048 },
+      }),
+    },
+    VISION_TIMEOUT_MS,
+  );
+  const answer = result.message?.content?.trim();
+  if (!answer) throw new Error(result.error ?? "Le modèle local n’a renvoyé aucune analyse visuelle.");
+  const parsed = foodAnalysisSchema.safeParse(extractJson(answer));
+  if (!parsed.success) throw new Error("Le modèle local a renvoyé une analyse nutritionnelle invalide. Réessaie avec une photo plus nette.");
+  return parsed.data;
 }
