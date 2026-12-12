@@ -67,6 +67,17 @@ type StoredProgram = { id: string; items: StoredProgramItem[]; [key: string]: un
 type DomainRecord = { version: 1; updatedAt: string; mutationId: string; value: unknown };
 type LocalWriteDetail = { key: string; value: unknown; updatedAt: string; mutationId: string };
 
+export function notifyLocalWrite(key: string, value: unknown) {
+  if (typeof window === "undefined" || !key.startsWith(NEW_PREFIX) || key.startsWith("pace.__")) return;
+  const updatedAt = new Date().toISOString();
+  const mutationId = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${updatedAt}-${Math.random()}`;
+  window.dispatchEvent(new CustomEvent<LocalWriteDetail>(LOCAL_WRITE_EVENT, {
+    detail: { key, value, updatedAt, mutationId },
+  }));
+}
+
 function syncLatestOverloadRowsToTraining(value: unknown) {
   if (typeof window === "undefined" || !value || typeof value !== "object" || Array.isArray(value)) return;
   try {
