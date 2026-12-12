@@ -29,7 +29,7 @@ function mapOffProduct(barcode: string, p: Record<string, any>): OFFProduct {
   return {
     barcode,
     name: p.product_name || p.product_name_fr || "Produit inconnu",
-    brand: p.brands || "",
+    brand: Array.isArray(p.brands) ? p.brands.map((value: string) => value.replace(/^[a-z]{2,3}:/i, "")).join(", ") : String(p.brands ?? ""),
     image_url: p.image_url ?? null,
     kcal: num("energy-kcal_100g"),
     protein_g: num("proteins_100g"),
@@ -64,34 +64,77 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
 export async function searchProductsByName(
   query: string,
   pageSize = 24,
-): Promise<{ products: OFFProduct[]; count: number }> {
+  page = 1,
+): Promise<{ products: OFFProduct[]; count: number; countExact: boolean; pageCount: number }> {
   const term = query.trim();
   if (term.length < 2) throw new Error("Saisis au moins deux caractères pour rechercher un produit.");
-  const params = new URLSearchParams({
-    search_terms: term,
-    search_simple: "1",
-    action: "process",
-    json: "1",
-    page: "1",
-    page_size: String(Math.max(1, Math.min(48, Math.trunc(pageSize)))),
-    fields: OFF_FIELDS,
-    lc: "fr",
-  });
+
+  const requestedSize = Math.max(1, Math.min(48, Math.trunc(pageSize)));
+  const requestedPage = Math.max(1, Math.trunc(page));
+  const fields = [
+    "code",
+    "product_name",
+    "product_name_fr",
+    "brands",
+    "image_url",
+    "nutriments",
+    "nutriscore_grade",
+    "nova_group",
+    "ingredients_text",
+    "additives_tags",
+    "allergens_tags",
+  ];
+
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 15_000);
   try {
-    const response = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?${params.toString()}`, {
+    const response = await fetch("https://search.openfoodfacts.org/search", {
+      method: "POST",
       signal: controller.signal,
-      headers: { Accept: "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        q: term,
+        page: requestedPage,
+        page_size: requestedSize,
+        langs: ["fr", "en"],
+        fields,
+        boost_phrase: true,
+      }),
       cache: "no-store",
     });
-    if (!response.ok) throw new Error(`Open Food Facts est indisponible (HTTP ${response.status}).`);
-    const data = await response.json() as { count?: number; products?: Array<Record<string, any>> };
-    const products = (data.products ?? [])
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => "")).slice(0, 180);
+      throw new Error(
+        response.status === 503
+          ? "Le catalogue Open Food Facts est momentanément surchargé. Réessaie dans quelques instants."
+          : "Recherche Open Food Facts indisponible (HTTP " + response.status + "). " + detail,
+      );
+    }
+    const data = await response.json() as {
+      hits?: Array<Record<string, unknown>>;
+      count?: number;
+      is_count_exact?: boolean;
+      page_count?: number;
+      errors?: Array<{ description?: string }>;
+    };
+    if (data.errors?.length) {
+      throw new Error(data.errors.map((entry) => entry.description).filter(Boolean).join(" · ") || "Recherche Open Food Facts invalide.");
+    }
+
+    const products = (data.hits ?? [])
       .filter((product) => typeof product.code === "string" && product.code.length > 0)
-      .map((product) => mapOffProduct(String(product.code), product))
+      .map((product) => mapOffProduct(String(product.code), product as Record<string, any>))
       .filter((product) => product.name !== "Produit inconnu");
-    return { products, count: Math.max(0, Number(data.count) || 0) };
+
+    return {
+      products,
+      count: Math.max(0, Number(data.count) || 0),
+      countExact: data.is_count_exact === true,
+      pageCount: Math.max(0, Number(data.page_count) || 0),
+    };
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw new Error("La recherche Open Food Facts a expiré. Réessaie.");
