@@ -107,6 +107,18 @@ includes(read("src/routes/nutrition.tsx"), "subscribeNutritionFoodLogChanges");
 includes(read("src/hooks/use-profile-realtime.ts"), "createPrivateRealtimeChannel");
 includes(read("src/hooks/use-health.tsx"), "createPrivateRealtimeChannel(channelName)");
 includes(read("scripts/health-e2ee-realtime-contract-test.mjs"), "createPrivateRealtimeChannel");
+
+// BLE watch measurements must use the same client-side E2EE contract as
+// Health Connect/Apple Health, never the deliberately disabled plaintext API.
+const watchManager = read("src/components/WatchManager.tsx");
+includes(watchManager, "insertEncryptedHealthSamples");
+includes(watchManager, "encryptHealthSampleForUpload");
+includes(watchManager, "pace.__watch_health_outbox_v1:");
+includes(watchManager, "flushWatchHealthOutbox");
+includes(watchManager, "window.addEventListener(\"online\", flush)");
+includes(watchManager, "window.addEventListener(\"pace.legal.changed\", flush)");
+excludes(watchManager, "insertHealthSamples");
+excludes(watchManager, "pace.health.changed\")); // successful uploads notify the health view
 includes(read("src/routes/development.tsx"), "createPrivateRealtimeChannel(");
 excludes(read("src/routes/development.tsx"), "supabase.channel(");
 
