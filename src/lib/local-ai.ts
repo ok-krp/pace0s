@@ -270,6 +270,64 @@ export async function generateLocalNutritionDraft(
   return parsed.data;
 }
 
+export type LocalBuildTask = {
+  kind: "bug" | "improvement" | "feature" | "task";
+  title: string;
+  description: string;
+  priority: "low" | "medium" | "high" | "critical";
+};
+
+const localBuildTaskSchema = z.object({
+  kind: z.enum(["bug", "improvement", "feature", "task"]),
+  title: z.string().trim().min(5).max(140),
+  description: z.string().trim().min(20).max(4000),
+  priority: z.enum(["low", "medium", "high", "critical"]),
+});
+
+export async function generateLocalBuildTask(
+  request: string,
+  previousContext = "",
+): Promise<LocalBuildTask> {
+  const clean = request.trim();
+  if (clean.length < 5 || clean.length > 4_000) {
+    throw new Error("La demande de tâche doit contenir entre 5 et 4 000 caractères.");
+  }
+  const prompt = [
+    "Tu es BUILD IA, assistant de triage et de rédaction de tâches pour PaceOS.",
+    "Transforme la demande utilisateur en une tâche claire, testable et exploitable.",
+    "Ne prétends jamais avoir inspecté le dépôt, modifié du code, exécuté un test ou déployé un correctif.",
+    "Décris le problème, le résultat attendu, les critères d'acceptation et les vérifications dans la description.",
+    "Choisis bug si un comportement est cassé, improvement pour une amélioration, feature pour une nouvelle fonction, task pour le reste.",
+    "Attribue une priorité réaliste. N'invente pas de faits techniques qui ne sont pas dans la demande.",
+    "Réponds uniquement en JSON valide au schéma {kind, title, description, priority}.",
+    previousContext ? "Contexte précédent : " + previousContext.slice(0, 1200) : "",
+    "Demande : " + clean,
+  ].filter(Boolean).join("\n\n");
+
+  const { model } = getLocalAiSettings();
+  const response = await requestOllama<OllamaChatResponse>(
+    "/api/chat",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "user", content: prompt }],
+        stream: false,
+        format: "json",
+        keep_alive: "10m",
+        options: { temperature: 0.1, top_p: 0.85, num_ctx: 16_384, num_predict: 1_536 },
+      }),
+    },
+    TEXT_TIMEOUT_MS,
+  );
+  const answer = response.message?.content?.trim();
+  if (!answer) throw new Error(response.error ?? "Le modèle local n'a pas généré de tâche.");
+  const parsed = localBuildTaskSchema.safeParse(extractJson(answer));
+  if (!parsed.success) throw new Error("Le modèle local a renvoyé un brouillon de tâche invalide. Réessaie.");
+  return parsed.data;
+}
+
 export async function generateLocalFoodVision(
   image: Blob,
   goal?: string,
