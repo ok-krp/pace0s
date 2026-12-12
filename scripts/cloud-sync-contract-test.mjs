@@ -119,6 +119,17 @@ includes(watchManager, "window.addEventListener(\"online\", flush)");
 includes(watchManager, "window.addEventListener(\"pace.legal.changed\", flush)");
 excludes(watchManager, "insertHealthSamples");
 includes(watchManager, 'CustomEvent("pace.health.changed"');
+excludes(watchManager, "insertHealthSamples");
+
+// Direct appearance writes must notify the shared outbox, and remote changes
+// must reapply DOM theme state without re-enqueueing the same mutation.
+includes(storage, "export function notifyLocalWrite");
+includes(read("src/routes/settings.tsx"), 'notifyLocalWrite("pace.dark", v ? 1 : 0)');
+const visualTheme = read("src/components/VisualThemeToggle.tsx");
+includes(visualTheme, "notifyLocalWrite(VISUAL_THEME_KEY, theme)");
+includes(visualTheme, 'window.addEventListener("pace.remote.write", onRemotePreference)');
+includes(visualTheme, "applyVisualTheme(next, false)");
+
 includes(read("src/routes/development.tsx"), "createPrivateRealtimeChannel(");
 excludes(read("src/routes/development.tsx"), "supabase.channel(");
 
