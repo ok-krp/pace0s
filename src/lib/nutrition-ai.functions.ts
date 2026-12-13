@@ -153,7 +153,7 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
 
     stage = "dish_reference";
     const dishStartedAt = Date.now();
-    const dish = await findDishReference(parsed.dish_name);
+    const dish = await findDishReference(parsed.dish_name, context.supabase);
     console.info("[nutrition-ai] photo dish reference completed", {
       durationMs: Date.now() - dishStartedAt,
       matched: Boolean(dish),
@@ -169,7 +169,7 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
 
     stage = "nutrition_references";
     const referenceStartedAt = Date.now();
-    const nutrition = await calculateReferenceBasedNutrition(parsed.items.map(x => ({ name: x.name, grams: x.grams })));
+    const nutrition = await calculateReferenceBasedNutrition(parsed.items.map(x => ({ name: x.name, grams: x.grams })), context.supabase);
     console.info("[nutrition-ai] photo nutrition references completed", {
       durationMs: Date.now() - referenceStartedAt,
       itemCount: parsed.items.length,
