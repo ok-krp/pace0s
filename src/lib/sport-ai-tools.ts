@@ -174,7 +174,13 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       const { error } = await client.from("sport_programs").insert({ id, user_id: userId, name: input.name.trim(), emoji: input.emoji ?? "🏋️", days: input.days });
       if (error) { await logAction("create_program", "Échec création programme", input, "failed"); return { ok: false, message: "Création du programme impossible." }; }
       if (input.items.length) {
-        const { error: itemError } = await client.from("sport_program_items").insert(input.items.map((item: any, index: number) => ({ program_id: id, exercise_id: item.exerciseId, position: item.position ?? index, sets: item.sets, reps: item.reps, weight: item.weight ?? null, rest_sec: item.restSec ?? null })));
+        const positions = input.items.map((item: any, index: number) => item.position ?? index);
+        if (new Set(positions).size !== positions.length) {
+          await client.from("sport_programs").delete().eq("id", id).eq("user_id", userId);
+          await logAction("create_program", "Positions d’exercices dupliquées", input, "failed");
+          return { ok: false, message: "Le programme contient des positions d’exercices dupliquées. Réessaie avec un ordre unique." };
+        }
+        const { error: itemError } = await client.from("sport_program_items").insert(input.items.map((item: any, index: number) => ({ program_id: id, exercise_id: item.exerciseId, position: positions[index], sets: item.sets, reps: item.reps, weight: item.weight ?? null, rest_sec: item.restSec ?? null })));
         if (itemError) { await client.from("sport_programs").delete().eq("id", id).eq("user_id", userId); await logAction("create_program", "Échec ajout exercices au programme", input, "failed"); return { ok: false, message: "Programme créé mais ses exercices n’ont pas pu être enregistrés; opération annulée." }; }
       }
       await syncProgramSnapshot(id);
@@ -212,8 +218,35 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       if (!program || !exercise) return { ok: false, message: "Programme ou exercice introuvable." };
       const { data: existing } = await client.from("sport_program_items").select("id").eq("program_id", input.programId).eq("exercise_id", input.exerciseId).maybeSingle();
       if (existing) { await syncProgramSnapshot(input.programId); return { ok: true, id: existing.id, message: "Exercice déjà présent dans le programme." }; }
-      const { data: item, error } = await client.from("sport_program_items").insert({ program_id: input.programId, exercise_id: input.exerciseId, position: input.position ?? 0, sets: input.sets ?? 3, reps: input.reps ?? 8, weight: input.weight ?? null, rest_sec: input.restSec ?? null }).select("id").single();
-      if (error || !item) { await logAction("add_exercise_to_program", "Échec ajout exercice", input, "failed"); return { ok: false, message: "Ajout de l’exercice au programme impossible." }; }
+      let item: { id: string } | null = null;
+      let insertError: { code?: string } | null = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        let position = input.position;
+        if (position === undefined) {
+          const { data: lastItem, error: positionError } = await client.from("sport_program_items")
+            .select("position").eq("program_id", input.programId)
+            .order("position", { ascending: false }).limit(1).maybeSingle();
+          if (positionError) return { ok: false, message: "Impossible de déterminer l’ordre des exercices du programme." };
+          position = Number(lastItem?.position ?? -1) + 1;
+        }
+        const result = await client.from("sport_program_items").insert({
+          program_id: input.programId, exercise_id: input.exerciseId, position,
+          sets: input.sets ?? 3, reps: input.reps ?? 8,
+          weight: input.weight ?? null, rest_sec: input.restSec ?? null,
+        }).select("id").single();
+        if (!result.error && result.data) { item = result.data; insertError = null; break; }
+        insertError = result.error;
+        if (input.position !== undefined || result.error?.code !== "23505") break;
+        const { data: concurrentItem } = await client.from("sport_program_items")
+          .select("id").eq("program_id", input.programId).eq("exercise_id", input.exerciseId).maybeSingle();
+        if (concurrentItem) { item = concurrentItem; insertError = null; break; }
+      }
+      if (!item) {
+        await logAction("add_exercise_to_program", "Échec ajout exercice", { ...input, error: insertError?.code }, "failed");
+        return { ok: false, message: insertError?.code === "23505"
+          ? "Une autre modification a occupé cette position. Réessaie l’ajout de l’exercice."
+          : "Ajout de l’exercice au programme impossible." };
+      }
       await syncProgramSnapshot(input.programId);
       await logAction("add_exercise_to_program", "Exercice ajouté au programme", { ...input, id: item.id }, "executed"); return { ok: true, id: item.id, message: "Exercice ajouté au programme." };
     }) });
@@ -240,8 +273,33 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       if (!session || !exercise) return { ok: false, message: "Séance ou exercice introuvable." };
       const { data: existing } = await client.from("sport_workout_exercises").select("id").eq("session_id", input.sessionId).eq("exercise_id", input.exerciseId).maybeSingle();
       if (existing) return { ok: true, id: existing.id, message: "Exercice déjà présent dans la séance." };
-      const { data, error } = await client.from("sport_workout_exercises").insert({ session_id: input.sessionId, exercise_id: input.exerciseId, position: input.position ?? 0, note: input.note ?? null }).select("id").single();
-      if (error || !data) { await logAction("add_workout_exercise", "Échec ajout exercice séance", input, "failed"); return { ok: false, message: "Ajout de l’exercice à la séance impossible." }; }
+      let data: { id: string } | null = null;
+      let insertError: { code?: string } | null = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        let position = input.position;
+        if (position === undefined) {
+          const { data: lastExercise, error: positionError } = await client.from("sport_workout_exercises")
+            .select("position").eq("session_id", input.sessionId)
+            .order("position", { ascending: false }).limit(1).maybeSingle();
+          if (positionError) return { ok: false, message: "Impossible de déterminer l’ordre des exercices de la séance." };
+          position = Number(lastExercise?.position ?? -1) + 1;
+        }
+        const result = await client.from("sport_workout_exercises").insert({
+          session_id: input.sessionId, exercise_id: input.exerciseId, position, note: input.note ?? null,
+        }).select("id").single();
+        if (!result.error && result.data) { data = result.data; insertError = null; break; }
+        insertError = result.error;
+        if (input.position !== undefined || result.error?.code !== "23505") break;
+        const { data: concurrentExercise } = await client.from("sport_workout_exercises")
+          .select("id").eq("session_id", input.sessionId).eq("exercise_id", input.exerciseId).maybeSingle();
+        if (concurrentExercise) { data = concurrentExercise; insertError = null; break; }
+      }
+      if (!data) {
+        await logAction("add_workout_exercise", "Échec ajout exercice séance", { ...input, error: insertError?.code }, "failed");
+        return { ok: false, message: insertError?.code === "23505"
+          ? "Une autre modification a occupé cette position. Réessaie l’ajout de l’exercice."
+          : "Ajout de l’exercice à la séance impossible." };
+      }
       await touchWorkoutSession(input.sessionId);
       await logAction("add_workout_exercise", "Exercice ajouté à la séance", { ...input, id: data.id }, "executed"); return { ok: true, id: data.id, message: "Exercice ajouté à la séance." };
     }) });
