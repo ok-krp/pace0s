@@ -137,7 +137,7 @@ function SportPage() {
     }
 
     const { data: existingProgram, error: lookupError } = await supabase.from("sport_programs")
-      .select("id")
+      .select("id,name,emoji,days")
       .eq("user_id", userId)
       .eq("id", program.id)
       .maybeSingle();
