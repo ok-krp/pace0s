@@ -16,6 +16,7 @@ const domainStore = read("src/lib/domain-store.ts");
 const appSidebar = read("src/components/AppSidebar.tsx");
 const appStyles = read("src/styles.css");
 const nutritionAi = read("src/lib/nutrition-ai.functions.ts");
+const aiProviderServer = read("src/lib/ai-provider.server.ts");
 const nutritionAdviceStart = nutritionAi.indexOf("export const nutritionAdvice");
 const nutritionAdvice = nutritionAi.slice(nutritionAdviceStart);
 
@@ -349,5 +350,7 @@ assert.ok(nutritionAdviceStart >= 0, "Nutrition advice server function must exis
 includes(nutritionAdvice, "hasCurrentAiProcessingConsent(context.supabase, context.userId)");
 excludes(nutritionAdvice, "LEGAL_VERSIONS", "Nutrition advice must not reference an unimported or stale consent version constant");
 excludes(nutritionAdvice, '.from("legal_consent")', "Nutrition advice must use the shared current-consent resolver");
+includes(aiProviderServer, 'const byokStorageAvailable = Boolean(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)');
+includes(aiProviderServer, '&& byokStorageAvailable)', "BYOK metadata reads must not break AI settings when Preview has no privileged Supabase key");
 
 console.log("cloud-sync-contract-test: PASS");
