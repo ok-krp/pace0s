@@ -239,6 +239,22 @@ includes(sport, "final.cloudSynced = cloudSaved");
 includes(sport, "Séance terminée et conservée sur cet appareil.");
 includes(sport, "Active d’abord « Synchronisation entre appareils » pour importer ces séances");
 includes(sport, "if (!cloudSaved) throw new Error");
+includes(sport, "async function requireCurrentSportCloudConsent(userId: string)");
+includes(sport, '.from("legal_consent")');
+includes(sport, '.order("updated_at", { ascending: false })');
+includes(sport, "options.sync_cloud !== true");
+includes(sport, "await requireCurrentSportCloudConsent(userId)");
+includes(sport, "await requireCurrentSportCloudConsent(auth.user.id)");
+includes(sport, "if (!isLegalCategoryAllowed(\"sync_cloud\")) {");
+includes(sport, "return false;");
+includes(sport, "const matchesBase = matchesSnapshot(comparisonSnapshot)");
+includes(sport, "const matchesTarget = matchesSnapshot(normalized)");
+includes(sport, "if (matchesBase && !matchesTarget)");
+includes(sport, "matchesPendingPrune");
+includes(sport, "Séance modifiée sur un autre appareil");
+includes(sport, "Cette séance a été modifiée sur un autre appareil");
+includes(sport, "Cet exercice a été modifié sur un autre appareil");
+
 
 includes(sport, "const localSnapshot = progs.find((item) => item.id === program.id)");
 includes(sport, "remoteItemsComparable");
