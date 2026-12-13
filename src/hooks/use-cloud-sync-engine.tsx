@@ -65,7 +65,8 @@ const DEVICE_LOCAL_PULL_KEYS = [
 const DEVICE_LOCAL_PULL_FILTER = `(${DEVICE_LOCAL_PULL_KEYS.map((key) => `"${key}"`).join(",")})`;
 const EXCLUDED = new Set<string>(DEVICE_LOCAL_SYNC_KEYS);
 const QUEUE_KEY = "pace.__sync_queue";
-const META_KEY = "pace.__sync_meta";
+const META_KEY = "pace.__sync_meta_v2";
+const LEGACY_META_KEY = "pace.__sync_meta";
 const DEVICE_KEY = "pace.__sync_device_id";
 const DEVICE_ID = getDeviceId();
 const CONFLICTS_KEY = "pace.__sync_conflicts";
@@ -201,9 +202,10 @@ function readQueue(userId: string): QueueItem[] {
     const raw = readScopedSyncValue<LegacyQueue>(QUEUE_KEY, userId, []);
     if (!Array.isArray(raw)) return [];
     const meta = readMeta(userId);
+    const legacyMeta = readLegacyMeta(userId);
     return raw.flatMap((item) => {
       if (typeof item === "string") {
-        const timestamp = meta[item];
+        const timestamp = meta[item] ?? legacyMeta[item];
         if (!timestamp) return [];
         let value: unknown;
         try { value = JSON.parse(localStorage.getItem(item) ?? "null"); } catch { value = null; }
@@ -245,6 +247,9 @@ function unqueueIfMutation(key: string, updatedAt: string, userId: string) {
 }
 function readMeta(userId: string): SyncMeta {
   return readScopedSyncValue<SyncMeta>(META_KEY, userId, {});
+}
+function readLegacyMeta(userId: string): SyncMeta {
+  return readScopedSyncValue<SyncMeta>(LEGACY_META_KEY, userId, {});
 }
 function writeMeta(meta: SyncMeta, userId: string) {
   writeScopedSyncValue(META_KEY, userId, meta);
@@ -425,8 +430,9 @@ export function useCloudSyncEngineInternal() {
         p_user_id: user.id,
         p_key: item.key,
         p_value: item.value as Json,
-        // Kept for RPC compatibility. Ordering is server-authoritative.
-        p_updated_at: item.updatedAt,
+        // Compare-and-swap against the exact server version this device last
+        // observed. Null means insert-only; it must never overwrite an unseen row.
+        p_updated_at: readMeta(user.id)[item.key] ?? null,
         p_updated_by: DEVICE_ID,
       });
       if (result?.error) {
@@ -457,11 +463,12 @@ export function useCloudSyncEngineInternal() {
         if (error) throw error;
         const row = data?.[0] as SyncRow | undefined;
         if (!row) throw new Error("cloud sync row disappeared");
-        // A stale local timestamp is not permission to discard local intent.
-        // Keep the queued mutation and expose an explicit conflict for resolution;
-        // do not hydrate the remote snapshot over the user's pending local value.
-        recordConflict(row.key, item.value, row.value, row.updated_at);
+        // A retry may arrive after the server committed but before the client
+        // received the response. Treat an identical remote value as success.
         markVersion(row.key, row.updated_at, user.id);
+        if (serialize(row.value) === serialize(item.value)) return true;
+        // Preserve a genuinely different local mutation and expose a conflict.
+        recordConflict(row.key, item.value, row.value, row.updated_at);
         return false;
       }
       markVersion(item.key, payload.updated_at, user.id);
@@ -515,12 +522,11 @@ export function useCloudSyncEngineInternal() {
       if (cancelled || !allowed() || !navigator.onLine || running.current[user.id]) return;
       try {
         // A full user_state snapshot can contain large Nutrition/Health JSON.
-        // Bootstrap once per account, then fetch only recent changes. Keep a
-        // two-minute overlap to tolerate small clock skew and writes racing a
-        // previous pull; The 60-second filtered pull is the remote-state reconciliation path.
-        const pullCursorKey = `pace.__cloud_sync_last_pull:${user.id}`;
+        // Bootstrap once per account, then fetch only recent changes. The cursor
+        // is the maximum server updated_at returned; a two-minute overlap catches
+        // writes racing the previous pull without relying on the device clock.
+        const pullCursorKey = `pace.__cloud_sync_last_pull_v2:${user.id}`;
         const previousPullAt = localStorage.getItem(pullCursorKey);
-        const pullStartedAt = Date.now();
         let request = supabase.from("user_state")
           .select("key,value,updated_at,updated_by")
           .eq("user_id", user.id)
@@ -553,6 +559,10 @@ export function useCloudSyncEngineInternal() {
         }
         const queue = new Set(readQueue(user.id).map((item) => item.key));
         const meta = readMeta(user.id);
+        const rememberServerVersion = (key: string, version: string | null) => {
+          if (version) meta[key] = version;
+          else delete meta[key];
+        };
         const grouped = new Map<string, { canonical?: SyncRow; legacy?: SyncRow }>();
         for (const raw of data) {
           const row = raw as unknown as SyncRow;
@@ -575,7 +585,8 @@ export function useCloudSyncEngineInternal() {
           const remoteValue = sourceRow.value;
           const sourceTime = Date.parse(sourceRow.updated_at);
           if (!Number.isFinite(sourceTime)) continue;
-          const updatedAt = new Date(sourceTime).toISOString();
+          const updatedAt = sourceRow.updated_at;
+          const expectedServerVersion = canonical?.updated_at ?? null;
           const localDomain = readDomainRecord(key);
           let localStoredValue: unknown;
           try {
@@ -589,7 +600,7 @@ export function useCloudSyncEngineInternal() {
           const localWallpaperOverride = isInlineWallpaperValue(key, localStoredValue) ||
             Boolean(localDomain && isInlineWallpaperValue(key, localDomain.value));
           if (localWallpaperOverride) {
-            meta[key] = updatedAt;
+            rememberServerVersion(key, expectedServerVersion);
             newest = newest && Date.parse(newest) > sourceTime ? newest : updatedAt;
             continue;
           }
@@ -605,10 +616,11 @@ export function useCloudSyncEngineInternal() {
                 setConflicts(remainingConflicts);
               }
               unqueueIfMutation(key, queued.updatedAt, user.id);
-              meta[key] = updatedAt;
+              rememberServerVersion(key, expectedServerVersion);
               newest = newest && Date.parse(newest) > sourceTime ? newest : updatedAt;
               continue;
             }
+            rememberServerVersion(key, expectedServerVersion);
             recordConflict(key, queued.value, remoteValue, updatedAt);
             continue;
           }
@@ -623,29 +635,55 @@ export function useCloudSyncEngineInternal() {
               updatedAt: localDomain.updatedAt,
               mutationId: localDomain.mutationId,
             }, user.id);
-            meta[key] = localDomain.updatedAt;
+            rememberServerVersion(key, expectedServerVersion);
             newest = newest && Date.parse(newest) > localDomainTime ? newest : localDomain.updatedAt;
             continue;
           }
           if (sourceTime <= localTime && !localIsEmpty) continue;
           applyRemoteAndRemember(key, remoteValue, updatedAt);
-          meta[key] = updatedAt;
+          rememberServerVersion(key, expectedServerVersion);
           newest = newest && Date.parse(newest) > sourceTime ? newest : updatedAt;
           if (legacy && canonical && sourceRow === legacy) {
-            // Promote the newer legacy snapshot verbatim; do not union two
-            // generations of full-state rows.
-            const recoveryTime = new Date().toISOString();
+            // Promote only if the canonical row is still the exact version
+            // observed above. A concurrent device write must win the CAS.
             try {
-              await supabase.rpc("upsert_user_state_if_newer", {
+              const { data: recoveryData, error: recoveryError } = await supabase.rpc("upsert_user_state_if_newer", {
                 p_user_id: user.id,
                 p_key: key,
                 p_value: remoteValue as never,
-                p_updated_at: recoveryTime,
-                p_updated_by: "state_recovery_v5",
+                p_updated_at: canonical.updated_at,
+                p_updated_by: "state_recovery_v6",
               });
-              meta[key] = recoveryTime;
-              newest = recoveryTime;
-            } catch {}
+              if (recoveryError) throw recoveryError;
+              const recovery = recoveryData && typeof recoveryData === "object"
+                ? recoveryData as ServerWriteResult
+                : null;
+              if (recovery?.accepted && typeof recovery.updated_at === "string") {
+                rememberServerVersion(key, recovery.updated_at);
+                newest = recovery.updated_at;
+              } else {
+                const { data: latestRow, error: latestError } = await supabase
+                  .from("user_state")
+                  .select("key,value,updated_at,updated_by")
+                  .eq("user_id", user.id)
+                  .eq("key", key)
+                  .maybeSingle();
+                if (latestError) throw latestError;
+                const latest = latestRow as SyncRow | null;
+                if (latest) {
+                  rememberServerVersion(key, latest.updated_at);
+                  if (serialize(latest.value) !== serialize(remoteValue)) {
+                    recordConflict(key, remoteValue, latest.value, latest.updated_at);
+                  }
+                  newest = latest.updated_at;
+                }
+              }
+            } catch (error) {
+              console.warn("[Pace sync] legacy state promotion deferred", {
+                key,
+                message: error instanceof Error ? error.message : "unknown error",
+              });
+            }
           }
         }
         // Incremental pulls contain only rows newer than the cursor. Local-state
@@ -670,7 +708,6 @@ export function useCloudSyncEngineInternal() {
                 updatedAt: localDomain.updatedAt,
                 mutationId: localDomain.mutationId,
               }, user.id);
-              meta[key] = localDomain.updatedAt;
               newest = newest && Date.parse(newest) > Date.parse(localDomain.updatedAt) ? newest : localDomain.updatedAt;
             }
           } catch {}
@@ -689,7 +726,6 @@ export function useCloudSyncEngineInternal() {
               const updatedAt = new Date().toISOString();
               const mutationId = `local-bootstrap-${updatedAt}-${key}`;
               queueItem({ key, value, updatedAt, mutationId }, user.id);
-              meta[key] = updatedAt;
               newest = newest && Date.parse(newest) > Date.parse(updatedAt) ? newest : updatedAt;
             }
           } catch {}
@@ -759,7 +795,16 @@ export function useCloudSyncEngineInternal() {
         }
 
         writeMeta(meta, user.id);
-        localStorage.setItem(pullCursorKey, new Date(pullStartedAt).toISOString());
+        const newestServerTimestamp = (data as unknown as SyncRow[]).reduce<string | null>((latest, row) => {
+          const candidate = row.updated_at;
+          if (!candidate || !Number.isFinite(Date.parse(candidate))) return latest;
+          return !latest || Date.parse(candidate) > Date.parse(latest) ? candidate : latest;
+        }, null);
+        if (newestServerTimestamp) {
+          localStorage.setItem(pullCursorKey, newestServerTimestamp);
+        } else if (!Number.isFinite(previousPullTime)) {
+          localStorage.setItem(pullCursorKey, "1970-01-01T00:00:00.000Z");
+        }
         if (newest) localStorage.setItem("pace.__last_sync_at", newest);
         if (newest) setStatus("ok");
       } catch (error) {

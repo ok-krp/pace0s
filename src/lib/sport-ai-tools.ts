@@ -48,7 +48,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
   ) => {
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const { data: row, error: readError } = await client.from("user_state")
-        .select("value")
+        .select("value,updated_at")
         .eq("user_id", userId)
         .eq("key", key)
         .maybeSingle();
@@ -61,7 +61,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
         p_user_id: userId,
         p_key: key,
         p_value: next as never,
-        p_updated_at: new Date().toISOString(),
+        p_updated_at: row?.updated_at ?? null,
         p_updated_by: "coach_ai",
       });
       if (error) throw error;

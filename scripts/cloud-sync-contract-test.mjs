@@ -134,7 +134,14 @@ includes(engine, 'object.version === 1');
 includes(engine, 'object.mutationId === "string"');
 includes(engine, "const DEVICE_LOCAL_SYNC_KEYS =");
 includes(engine, "isSyncableRecord(key, value, user.id)");
-includes(engine, "new Date(pullStartedAt).toISOString()");
+includes(engine, 'const META_KEY = "pace.__sync_meta_v2";');
+includes(engine, 'const LEGACY_META_KEY = "pace.__sync_meta";');
+includes(engine, "const legacyMeta = readLegacyMeta(userId);");
+includes(engine, "p_updated_at: readMeta(user.id)[item.key] ?? null");
+includes(engine, "const updatedAt = sourceRow.updated_at;");
+includes(engine, "const expectedServerVersion = canonical?.updated_at ?? null;");
+includes(engine, "const newestServerTimestamp = (data as unknown as SyncRow[]).reduce");
+if (engine.includes("meta[key] = localDomain.updatedAt")) throw new Error("Local mutation timestamps must not be used as remote CAS versions");
 
 // Nutrition uses the canonical food_log read model and the account-authorized private topic.
 const nutritionLog = read("src/lib/nutrition-log.ts");
@@ -316,6 +323,8 @@ excludes(sport, "hydrateSportState");
 const sportAiTools = read("src/lib/sport-ai-tools.ts");
 includes(sportAiTools, "mutateSportStateArray");
 includes(sportAiTools, 'rpc("upsert_user_state_if_newer"');
+includes(sportAiTools, '.select("value,updated_at")');
+includes(sportAiTools, "p_updated_at: row?.updated_at ?? null");
 includes(sportAiTools, 'p_updated_by: "coach_ai"');
 includes(sportAiTools, "syncExerciseSnapshot");
 includes(sportAiTools, "syncProgramSnapshot");
@@ -433,3 +442,9 @@ includes(sportStateHardening, "auth.uid() <> v_user");
 includes(sportStateHardening, "where public.sport_workout_sessions.user_id = v_user");
 includes(sportStateHardening, "WHERE id = sess_id and user_id = v_user");
 includes(sportStateHardening, "FROM PUBLIC, anon, authenticated");
+
+const userStateCas = read("supabase/migrations/20261213220000_user_state_compare_and_swap.sql");
+includes(userStateCas, "SET search_path = ''");
+includes(userStateCas, "updated_at = p_updated_at");
+includes(userStateCas, "ON CONFLICT (user_id, key) DO NOTHING");
+includes(userStateCas, "jsonb_build_object('accepted', accepted, 'updated_at', committed_at)");
