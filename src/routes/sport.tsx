@@ -171,6 +171,79 @@ function SportPage() {
     return true;
   }, [exs]);
 
+  const saveExerciseFromUi = useCallback(async (exercise: Exercise) => {
+    const cleanName = exercise.name.trim();
+    if (!cleanName || !exercise.muscle.trim()) throw new Error("Le nom et le groupe musculaire sont obligatoires.");
+    const normalized: Exercise = { ...exercise, name: cleanName, muscle: exercise.muscle.trim() };
+    if (isLegalCategoryAllowed("sync_cloud")) {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!auth.user) throw new Error("Session utilisateur indisponible.");
+      const { data: existing, error: lookupError } = await supabase.from("sport_exercises")
+        .select("id")
+        .eq("user_id", auth.user.id)
+        .eq("id", exercise.id)
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+      if (existing) {
+        const { data, error } = await supabase.rpc("sport_update_exercise", {
+          p_id: exercise.id,
+          p_name: normalized.name,
+          p_muscle: normalized.muscle,
+          p_equipment: normalized.equipment ?? null,
+          p_notes: normalized.notes ?? null,
+          p_default_sets: normalized.defaultSets ?? null,
+          p_default_reps: normalized.defaultReps ?? null,
+          p_default_weight: normalized.defaultWeight ?? null,
+          p_rest_sec: normalized.restSec ?? null,
+        });
+        if (error) throw error;
+        if (data !== true) throw new Error("Supabase n’a pas confirmé la mise à jour de l’exercice.");
+      } else {
+        const { error } = await supabase.from("sport_exercises").upsert({
+          id: normalized.id,
+          user_id: auth.user.id,
+          name: normalized.name,
+          muscle: normalized.muscle,
+          equipment: normalized.equipment ?? null,
+          notes: normalized.notes ?? null,
+          default_sets: normalized.defaultSets ?? null,
+          default_reps: normalized.defaultReps ?? null,
+          default_weight: normalized.defaultWeight ?? null,
+          rest_sec: normalized.restSec ?? null,
+        }, { onConflict: "id" });
+        if (error) throw error;
+      }
+    }
+    setExs((previous) => {
+      const index = previous.findIndex((item) => item.id === normalized.id);
+      if (index >= 0) {
+        const next = [...previous];
+        next[index] = normalized;
+        return next;
+      }
+      return [...previous, normalized];
+    });
+    toast.success(isLegalCategoryAllowed("sync_cloud") ? "Exercice enregistré et synchronisable." : "Exercice enregistré sur cet appareil.");
+  }, [setExs]);
+
+  const deleteExerciseFromUi = useCallback(async (exercise: Exercise) => {
+    const references = progs.filter((program) => program.items.some((item) => item.exerciseId === exercise.id));
+    if (references.length) throw new Error("Cet exercice est utilisé dans " + references.map((program) => program.name).join(", ") + ". Retire-le d’abord de ces séances.");
+    if (isLegalCategoryAllowed("sync_cloud")) {
+      const { data, error } = await supabase.rpc("sport_delete_exercise", { p_id: exercise.id });
+      if (error) throw error;
+      if (data !== true) {
+        const { data: remaining, error: lookupError } = await supabase.from("sport_exercises")
+          .select("id").eq("id", exercise.id).maybeSingle();
+        if (lookupError) throw lookupError;
+        if (remaining) throw new Error("Supabase n’a pas confirmé la suppression de l’exercice.");
+      }
+    }
+    setExs((previous) => previous.filter((item) => item.id !== exercise.id));
+    toast.success(isLegalCategoryAllowed("sync_cloud") ? "Exercice supprimé et synchronisé." : "Exercice supprimé sur cet appareil.");
+  }, [progs, setExs]);
+
   const saveProgramFromUi = useCallback(async (program: Program) => {
     const cloudSaved = await persistProgramToCloud(program);
     setProgs((previous) => {
@@ -896,7 +969,7 @@ function SportPage() {
     )}{!cloudHistoryReady && <div className="text-[11px] text-amber-600 dark:text-amber-300 mb-2">Synchronisation de l’historique Sport…</div>}
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3"><StatCard label="Séances des 7 derniers jours" value={sessionsThisWeek.length} unit={sessionsThisWeek.length > 1 ? "séances" : "séance"} icon={<Dumbbell className="size-4" />} /><StatCard label="Jours actifs (sur 7)" value={`${daysActive} / 7`} icon={<CalIcon className="size-4" />} /></div>
     {active ? <ActiveSession active={active} setActive={setActive} exs={exs} sessions={sessions} targets={targets} cloudSaveState={cloudSaveState} cloudSaveError={cloudSaveError} onFinish={finishSession} onCancel={cancelSession} /> : <div className="rounded-2xl glass-card p-4 sm:p-5 mb-3"><div className="flex items-center justify-between mb-3 gap-2 flex-wrap"><h2 className="font-display text-base sm:text-lg font-semibold flex items-center gap-2"><CalIcon className="size-4 text-muted-foreground" /> Aujourd'hui ({DAYS_LABELS[todayDow]})</h2><Button size="sm" variant="secondary" onClick={() => startSession()} className="rounded-lg"><Play className="size-3 mr-1" />Séance libre</Button></div>{todayPrograms.length === 0 ? <div className="text-sm text-muted-foreground">Aucun programme prévu aujourd'hui. Crée-en un dans l'onglet Programmes.</div> : <div className="grid sm:grid-cols-2 gap-2">{todayPrograms.map((p) => <div key={p.id} className="rounded-xl glass-thin p-3 flex items-center gap-3"><div className="text-2xl">{p.emoji}</div><div className="flex-1 min-w-0"><div className="font-medium truncate">{p.name}</div><div className="text-xs text-muted-foreground">{p.items.length} exercice{p.items.length === 1 ? "" : "s"}</div></div><Button size="sm" onClick={() => startSession(p)} className="rounded-lg"><Play className="size-3 mr-1" />Démarrer</Button></div>)}</div>}</div>}
-    <Tabs value={tab} onValueChange={setTab} className="w-full"><div className="overflow-x-auto -mx-1 px-1 mb-2 scrollbar-hide"><TabsList className="inline-flex w-max min-w-full"><TabsTrigger value="sessions" className="text-xs sm:text-sm">Séances</TabsTrigger>{activePrograms.map((program) => <TabsTrigger key={program.id} value={`session:${program.id}`} className="text-xs sm:text-sm max-w-[170px]"><span className="mr-1">{program.emoji}</span><span className="truncate">{program.name}</span></TabsTrigger>)}<TabsTrigger value="archived" className="text-xs sm:text-sm"><Archive className="size-3 mr-1" />Archivées</TabsTrigger><TabsTrigger value="exercises" className="text-xs sm:text-sm">Exercices</TabsTrigger><TabsTrigger value="overload" className="text-xs sm:text-sm"><TrendingUp className="size-3 mr-1" />Surcharge</TabsTrigger><TabsTrigger value="history" className="text-xs sm:text-sm"><History className="size-3 mr-1" />Historique</TabsTrigger></TabsList></div><TabsContent value="sessions"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived={false} onSaveProgram={saveProgramFromUi} onDeleteProgram={deleteProgramFromUi} onOpenProgram={(id) => setTab(`session:${id}`)} /></TabsContent>{activePrograms.map((program) => <TabsContent key={program.id} value={`session:${program.id}`}><ProgramDetailTab program={program} exs={exs} onOpenExercise={openOverload} onStart={() => startSession(program)} onUpdate={saveProgramFromUi} onArchive={() => { setProgs((current) => current.map((item) => item.id === program.id ? { ...item, isArchived: true } : item)); setTab("sessions"); }} onDelete={() => { void deleteProgramFromUi(program.id).then(() => setTab("sessions")).catch((error) => toast.error("Suppression de la séance impossible.", { description: error instanceof Error ? error.message : "Réessaie." })); }} /></TabsContent>)}<TabsContent value="archived"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived onSaveProgram={saveProgramFromUi} onDeleteProgram={deleteProgramFromUi} /></TabsContent><TabsContent value="exercises"><ExercisesTab exs={exs} setExs={setExs} /></TabsContent><TabsContent value="overload"><OverloadTab exs={exs} setExs={setExs} progs={progs} setProgs={setProgs} sessions={sessions} targets={targets} focusExerciseId={focusEx} /></TabsContent><TabsContent value="history"><HistoryTab sessions={sessions} exs={exs} onDelete={async (id) => { const { data, error } = await supabase.rpc("sport_delete_workout", { p_id: id }); if (error || data !== true) { toast.error("Suppression de la séance impossible."); return; } setSessions((p) => p.filter((s) => s.id !== id)); cloudSessionIdsRef.current.delete(id); setCloudSessionIds((current) => { const next = new Set(current); next.delete(id); return next; }); toast.success("Séance supprimée de l’historique."); }} /></TabsContent></Tabs>
+    <Tabs value={tab} onValueChange={setTab} className="w-full"><div className="overflow-x-auto -mx-1 px-1 mb-2 scrollbar-hide"><TabsList className="inline-flex w-max min-w-full"><TabsTrigger value="sessions" className="text-xs sm:text-sm">Séances</TabsTrigger>{activePrograms.map((program) => <TabsTrigger key={program.id} value={`session:${program.id}`} className="text-xs sm:text-sm max-w-[170px]"><span className="mr-1">{program.emoji}</span><span className="truncate">{program.name}</span></TabsTrigger>)}<TabsTrigger value="archived" className="text-xs sm:text-sm"><Archive className="size-3 mr-1" />Archivées</TabsTrigger><TabsTrigger value="exercises" className="text-xs sm:text-sm">Exercices</TabsTrigger><TabsTrigger value="overload" className="text-xs sm:text-sm"><TrendingUp className="size-3 mr-1" />Surcharge</TabsTrigger><TabsTrigger value="history" className="text-xs sm:text-sm"><History className="size-3 mr-1" />Historique</TabsTrigger></TabsList></div><TabsContent value="sessions"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived={false} onSaveProgram={saveProgramFromUi} onDeleteProgram={deleteProgramFromUi} onOpenProgram={(id) => setTab(`session:${id}`)} /></TabsContent>{activePrograms.map((program) => <TabsContent key={program.id} value={`session:${program.id}`}><ProgramDetailTab program={program} exs={exs} onOpenExercise={openOverload} onStart={() => startSession(program)} onUpdate={saveProgramFromUi} onArchive={() => { setProgs((current) => current.map((item) => item.id === program.id ? { ...item, isArchived: true } : item)); setTab("sessions"); }} onDelete={() => { void deleteProgramFromUi(program.id).then(() => setTab("sessions")).catch((error) => toast.error("Suppression de la séance impossible.", { description: error instanceof Error ? error.message : "Réessaie." })); }} /></TabsContent>)}<TabsContent value="archived"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived onSaveProgram={saveProgramFromUi} onDeleteProgram={deleteProgramFromUi} /></TabsContent><TabsContent value="exercises"><ExercisesTab exs={exs} setExs={setExs} onSaveExercise={saveExerciseFromUi} onDeleteExercise={deleteExerciseFromUi} /></TabsContent><TabsContent value="overload"><OverloadTab exs={exs} setExs={setExs} progs={progs} setProgs={setProgs} sessions={sessions} targets={targets} focusExerciseId={focusEx} /></TabsContent><TabsContent value="history"><HistoryTab sessions={sessions} exs={exs} onDelete={async (id) => { const { data, error } = await supabase.rpc("sport_delete_workout", { p_id: id }); if (error || data !== true) { toast.error("Suppression de la séance impossible."); return; } setSessions((p) => p.filter((s) => s.id !== id)); cloudSessionIdsRef.current.delete(id); setCloudSessionIds((current) => { const next = new Set(current); next.delete(id); return next; }); toast.success("Séance supprimée de l’historique."); }} /></TabsContent></Tabs>
   </div>;
 }
 
@@ -922,13 +995,13 @@ function ActiveSession({ active, setActive, exs, sessions, targets, cloudSaveSta
   return <div className="rounded-2xl glass-card p-5 mb-4"><div className="flex items-center justify-between mb-3 flex-wrap gap-2"><div><div className="text-xs text-primary font-medium uppercase tracking-wider">Séance en cours</div><h2 className="font-display text-xl font-semibold">{active.name}</h2></div><div className="flex gap-2"><Button variant="ghost" size="sm" onClick={onCancel}>Annuler</Button><Button onClick={onFinish} className="rounded-xl"><Square className="size-3 mr-1" />Terminer</Button></div></div><div aria-live="polite" className={`mb-3 text-xs ${cloudSaveState === "error" ? "text-destructive" : cloudSaveState === "saved" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}>{cloudSaveState === "saving" ? "Enregistrement de la séance dans Supabase…" : cloudSaveState === "saved" ? "Séance synchronisée avec Supabase" : cloudSaveState === "error" ? `Échec de synchronisation : ${cloudSaveError}` : "Synchronisation en attente…"}</div><div className="space-y-3">{active.exercises.map((e, exIdx) => { const meta = exs.find((x) => x.id === e.exerciseId); return <div key={exIdx} className="rounded-xl glass-thin p-3"><div className="flex items-center justify-between mb-2"><div className="font-medium">{meta?.name ?? "Exercice"} <span className="text-xs text-muted-foreground">{meta?.muscle}</span>{targets[e.exerciseId] && <span className="ml-2 text-[11px] text-primary">(cible : {targets[e.exerciseId].targetSets} × {targets[e.exerciseId].targetReps}{targets[e.exerciseId].targetWeight > 0 ? ` @ ${targets[e.exerciseId].targetWeight} kg` : ""})</span>}</div><button onClick={() => removeExercise(exIdx)} aria-label="Retirer cet exercice" className="text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /></button></div><div className="space-y-1.5">{e.sets.map((s, j) => <div key={j} className="flex items-center gap-2"><span className="text-xs text-muted-foreground w-6">{j + 1}.</span><Input type="number" value={s.weight || ""} onChange={(ev) => updateSet(exIdx, j, { weight: +ev.target.value || 0 })} placeholder="kg" className="h-8 w-20 text-sm" /><span className="text-xs text-muted-foreground">×</span><Input type="number" value={s.reps || ""} onChange={(ev) => updateSet(exIdx, j, { reps: Math.max(1, +ev.target.value || 1) })} placeholder="reps" className="h-8 w-20 text-sm" /><button onClick={() => updateSet(exIdx, j, { done: !s.done })} className={`size-7 rounded-md grid place-items-center ${s.done ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}><Check className="size-3.5" /></button></div>)}<Button variant="ghost" size="sm" onClick={() => addSet(exIdx)} className="h-7 text-xs"><Plus className="size-3 mr-1" />Série</Button></div></div>; })}<SportExercisePicker exercises={exs} onChange={addExercise} /></div></div>;
 }
 
-const ExercisesTab = memo(function ExercisesTab({ exs, setExs }: { exs: Exercise[]; setExs: (v: Exercise[] | ((p: Exercise[]) => Exercise[])) => void }) {
+const ExercisesTab = memo(function ExercisesTab({ exs, setExs, onSaveExercise, onDeleteExercise }: { exs: Exercise[]; setExs: (v: Exercise[] | ((p: Exercise[]) => Exercise[])) => void; onSaveExercise?: (exercise: Exercise) => Promise<void>; onDeleteExercise?: (exercise: Exercise) => Promise<void> }) {
   const [editing, setEditing] = useState<Exercise | null>(null); const [open, setOpen] = useState(false);
-  const save = (e: Exercise) => { setExs((p) => { const i = p.findIndex((x) => x.id === e.id); if (i >= 0) { const n = [...p]; n[i] = e; return n; } return [...p, e]; }); setEditing(null); setOpen(false); };
-  return <div className="space-y-3"><Button onClick={() => { setEditing({ id: crypto.randomUUID(), name: "", muscle: MUSCLES[0] }); setOpen(true); }} className="rounded-xl"><Plus className="size-4 mr-1" />Nouvel exercice</Button><Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setEditing(null); }}>{editing && <ExerciseForm key={editing.id} ex={editing} onSave={save} onCancel={() => { setEditing(null); setOpen(false); }} />}</Dialog>{exs.length === 0 ? <div className="text-sm text-muted-foreground text-center py-8">Aucun exercice. Crée-en un pour commencer.</div> : <div className="grid sm:grid-cols-2 gap-2">{exs.map((e) => <div key={e.id} className="rounded-xl glass-thin p-3 flex items-start justify-between gap-2"><div className="min-w-0"><div className="font-medium">{e.name}</div><div className="text-xs text-muted-foreground">{e.muscle}{e.equipment ? ` · ${e.equipment}` : ""}</div>{e.notes && <div className="text-xs text-muted-foreground mt-1 line-clamp-2">{e.notes}</div>}</div><div className="flex gap-1 shrink-0"><button onClick={() => { setEditing(e); setOpen(true); }} className="text-muted-foreground hover:text-foreground"><Pencil className="size-3.5" /></button><button onClick={() => setExs((p) => p.filter((x) => x.id !== e.id))} aria-label={`Supprimer l’exercice ${e.name}`} className="text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /></button></div></div>)}</div>}</div>;
+  const save = async (e: Exercise) => { if (onSaveExercise) await onSaveExercise(e); else setExs((p) => { const i = p.findIndex((x) => x.id === e.id); if (i >= 0) { const n = [...p]; n[i] = e; return n; } return [...p, e]; }); setEditing(null); setOpen(false); };
+  return <div className="space-y-3"><Button onClick={() => { setEditing({ id: crypto.randomUUID(), name: "", muscle: MUSCLES[0] }); setOpen(true); }} className="rounded-xl"><Plus className="size-4 mr-1" />Nouvel exercice</Button><Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setEditing(null); }}>{editing && <ExerciseForm key={editing.id} ex={editing} onSave={save} onCancel={() => { setEditing(null); setOpen(false); }} />}</Dialog>{exs.length === 0 ? <div className="text-sm text-muted-foreground text-center py-8">Aucun exercice. Crée-en un pour commencer.</div> : <div className="grid sm:grid-cols-2 gap-2">{exs.map((e) => <div key={e.id} className="rounded-xl glass-thin p-3 flex items-start justify-between gap-2"><div className="min-w-0"><div className="font-medium">{e.name}</div><div className="text-xs text-muted-foreground">{e.muscle}{e.equipment ? ` · ${e.equipment}` : ""}</div>{e.notes && <div className="text-xs text-muted-foreground mt-1 line-clamp-2">{e.notes}</div>}</div><div className="flex gap-1 shrink-0"><button onClick={() => { setEditing(e); setOpen(true); }} className="text-muted-foreground hover:text-foreground"><Pencil className="size-3.5" /></button><button onClick={() => void (onDeleteExercise ? onDeleteExercise(e) : Promise.resolve(setExs((p) => p.filter((x) => x.id !== e.id)))).catch((error) => toast.error("Suppression de l’exercice impossible.", { description: error instanceof Error ? error.message : "Réessaie." }))} aria-label={`Supprimer l’exercice ${e.name}`} className="text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /></button></div></div>)}</div>}</div>;
 });
 
-function ExerciseForm({ ex, onSave, onCancel }: { ex: Exercise | null; onSave: (e: Exercise) => void; onCancel: () => void }) { const [e, setE] = useState<Exercise | null>(ex); if (!e) return null; const up = <K extends keyof Exercise>(k: K, v: Exercise[K]) => setE({ ...e, [k]: v }); return <DialogContent><DialogHeader><DialogTitle>{ex?.name ? "Modifier" : "Nouvel exercice"}</DialogTitle></DialogHeader><div className="space-y-3"><Input placeholder="Nom (ex: Développé couché)" value={e.name} onChange={(ev) => up("name", ev.target.value)} /><Select value={e.muscle} onValueChange={(v) => up("muscle", v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{MUSCLES.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select><Input placeholder="Matériel (haltères, barre…)" value={e.equipment ?? ""} onChange={(ev) => up("equipment", ev.target.value)} /><Textarea placeholder="Notes perso (technique, ressenti…)" value={e.notes ?? ""} onChange={(ev) => up("notes", ev.target.value)} rows={3} /><div className="flex justify-end gap-2"><Button variant="ghost" onClick={onCancel}>Annuler</Button><Button onClick={() => e.name && onSave(e)}>Enregistrer</Button></div></div></DialogContent>; }
+function ExerciseForm({ ex, onSave, onCancel }: { ex: Exercise | null; onSave: (e: Exercise) => void | Promise<void>; onCancel: () => void }) { const [e, setE] = useState<Exercise | null>(ex); const [saving, setSaving] = useState(false); if (!e) return null; const save = async () => { if (!e.name.trim() || saving) return; setSaving(true); try { await onSave(e); } catch (error) { toast.error("Enregistrement de l’exercice impossible.", { description: error instanceof Error ? error.message : "Réessaie." }); } finally { setSaving(false); } }; const up = <K extends keyof Exercise>(k: K, v: Exercise[K]) => setE({ ...e, [k]: v }); return <DialogContent><DialogHeader><DialogTitle>{ex?.name ? "Modifier" : "Nouvel exercice"}</DialogTitle></DialogHeader><div className="space-y-3"><Input placeholder="Nom (ex: Développé couché)" value={e.name} onChange={(ev) => up("name", ev.target.value)} /><Select value={e.muscle} onValueChange={(v) => up("muscle", v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{MUSCLES.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select><Input placeholder="Matériel (haltères, barre…)" value={e.equipment ?? ""} onChange={(ev) => up("equipment", ev.target.value)} /><Textarea placeholder="Notes perso (technique, ressenti…)" value={e.notes ?? ""} onChange={(ev) => up("notes", ev.target.value)} rows={3} /><div className="flex justify-end gap-2"><Button variant="ghost" onClick={onCancel}>Annuler</Button><Button onClick={() => void save()} disabled={saving || !e.name.trim()}>{saving ? "Enregistrement…" : "Enregistrer"}</Button></div></div></DialogContent>; }
 
 const ProgramsTab = memo(function ProgramsTab({ progs, setProgs, exs, onOpenExercise, showArchived, onOpenProgram, onSaveProgram, onDeleteProgram }: { progs: Program[]; setProgs: (v: Program[] | ((p: Program[]) => Program[])) => void; exs: Exercise[]; onOpenExercise: (exerciseId: string) => void; showArchived: boolean; onOpenProgram?: (id: string) => void; onSaveProgram?: (program: Program) => Promise<void>; onDeleteProgram?: (id: string) => Promise<void> }) {
   const [editing, setEditing] = useState<Program | null>(null); const [open, setOpen] = useState(false); const [openedId, setOpenedId] = useState<string | null>(null);
@@ -992,7 +1065,7 @@ function ProgramDetailTab({ program, exs, onOpenExercise, onStart, onUpdate, onA
       </button>)}
     </section>)}
     <Dialog open={editing} onOpenChange={setEditing}>
-      {editing && <ProgramForm prog={program} exs={exs} onSave={(updated) => { onUpdate(updated); setEditing(false); }} onCancel={() => setEditing(false)} />}
+      {editing && <ProgramForm prog={program} exs={exs} onSave={async (updated) => { await onUpdate(updated); setEditing(false); }} onCancel={() => setEditing(false)} />}
     </Dialog>
   </div>;
 }
