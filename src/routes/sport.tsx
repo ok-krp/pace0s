@@ -790,7 +790,7 @@ function SportPage() {
     isTemporary = false,
   ) => {
     if (!isLegalCategoryAllowed("sync_cloud")) {
-      throw new Error("Consentement « Synchronisation entre appareils » requis pour enregistrer une séance dans le cloud.");
+      return false;
     }
     const { data: userData, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
@@ -1013,6 +1013,7 @@ function SportPage() {
       }
       throw error;
     }
+    return true;
   }, [persistProgramToCloud, progs]);
 
   // Older completed workouts may still exist only in this device's local state.
@@ -1142,8 +1143,9 @@ function SportPage() {
     setActive(s);
     setCloudSaveState("saving");
     setCloudSaveError("");
-    void enqueueCloudSessionSave(s, exs, true).then(() => {
-      setCloudSaveState("saved");
+    void enqueueCloudSessionSave(s, exs, true).then((cloudSaved) => {
+      setCloudSaveState(cloudSaved ? "saved" : "idle");
+      setCloudSaveError("");
     }).catch((error) => {
       const message = error instanceof Error ? error.message : "Erreur réseau inconnue.";
       setCloudSaveState("error");
@@ -1160,24 +1162,25 @@ function SportPage() {
     setCloudSaveState("saving");
     setCloudSaveError("");
     cloudSaveRevisionRef.current += 1;
+    let cloudSaved = false;
     try {
-      await enqueueCloudSessionSave({ ...final, isTemporary: false }, exs, false);
-      setCloudSaveState("saved");
+      cloudSaved = await enqueueCloudSessionSave({ ...final, isTemporary: false }, exs, false);
+      setCloudSaveState(cloudSaved ? "saved" : "idle");
       setCloudSaveError("");
-      toast.success("Séance enregistrée et confirmée dans Supabase.");
+      toast.success(cloudSaved ? "Séance enregistrée et confirmée dans Supabase." : "Séance terminée et conservée sur cet appareil. La synchronisation cloud est désactivée.");
     } catch (error) {
-      setProgressionLoading(false);
       const message = error instanceof Error ? error.message : "Erreur réseau inconnue.";
       setCloudSaveState("error");
       setCloudSaveError(message);
-      toast.error("La séance n'a pas été enregistrée dans Supabase", { description: message });
-      return;
+      toast.error("Séance terminée et conservée localement ; synchronisation en attente.", { description: message });
     }
     final.isTemporary = false;
-    final.cloudSynced = true;
+    final.cloudSynced = cloudSaved;
     setSessions((p) => [final, ...p.filter((item) => item.id !== final.id)]);
-    cloudSessionIdsRef.current = new Set([...cloudSessionIdsRef.current, final.id]);
-    setCloudSessionIds((current) => new Set([...current, final.id]));
+    if (cloudSaved) {
+      cloudSessionIdsRef.current = new Set([...cloudSessionIdsRef.current, final.id]);
+      setCloudSessionIds((current) => new Set([...current, final.id]));
+    }
     setActive(null);
     const completedExerciseIds = final.exercises.filter((exercise) => exercise.sets.some((set) => set.done)).map((exercise) => exercise.exerciseId);
     if (completedExerciseIds.length) {
@@ -1198,9 +1201,12 @@ function SportPage() {
     cloudSaveRevisionRef.current += 1;
     try {
       await cloudSaveQueueRef.current.catch(() => undefined);
-      const { error } = await supabase.rpc("sport_delete_workout", { p_id: active.id });
-      if (error) throw error;
+      if (isLegalCategoryAllowed("sync_cloud")) {
+        const { error } = await supabase.rpc("sport_delete_workout", { p_id: active.id });
+        if (error) throw error;
+      }
       setActive(null);
+      setCloudSaveState("idle");
     } catch (error) {
       toast.error("Impossible d'abandonner la séance dans Supabase", {
         description: error instanceof Error ? error.message : "Réessaie sans quitter la séance.",
