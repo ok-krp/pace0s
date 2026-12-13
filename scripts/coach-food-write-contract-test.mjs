@@ -18,6 +18,8 @@ assert.match(chat, /ai_conversation_id: conversationId/);
 assert.match(chat, /ignoreDuplicates: true/);
 assert.doesNotMatch(chat, /rpc\("insert_coach_ai_food_idempotent"/);
 assert.match(chat, /normalizeChatLocalDate\(body\.localDate\)/);
+assert.ok(chat.includes("!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)"), "server date validator must accept YYYY-MM-DD values");
+assert.doesNotMatch(chat, /\\\\\\\\d\{4\}-\\\\\\\\d\{2\}-\\\\\\\\d\{2\}/, "server date validator must not be double escaped");
 assert.match(dailyChat, /nutritionLogMode: true, localDate: day/);
 assert.match(generalChat, /localDate: localDate/);
 assert.match(consent, /export async function hasCurrentCloudSyncConsent/);
