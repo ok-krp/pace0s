@@ -3,54 +3,27 @@ name: Cloud Sync Audit
 on:
   pull_request:
     paths:
-      - "src/hooks/use-cloud-sync-engine.tsx"
-      - "src/hooks/use-health.tsx"
-      - "src/hooks/use-profile-realtime.ts"
-      - "src/lib/nutrition-log.ts"
-      - "src/lib/domain-store.ts"
-      - "src/routes/nutrition.tsx"
-      - "src/lib/local-ai.ts"
-      - "src/lib/image-optimization.ts"
-      - "src/lib/nutrition-photo.ts"
-      - "scripts/image-optimization-contract-test.mjs"
-      - "src/lib/ai-provider.server.ts"
-      - "scripts/local-ai-contract-test.mjs"
-      - "src/lib/image-optimization.ts"
-      - "src/lib/nutrition-photo.ts"
-      - "scripts/image-optimization-contract-test.mjs"
-      - "scripts/test-ai-byok-policy.mjs"
-      - "src/routes/sport.tsx"
-      - "src/lib/sport-ai-tools.ts"
-      - "src/routes/development.tsx"
-      - "scripts/health-e2ee-realtime-contract-test.mjs"
-      - "src/hooks/use-cloud-sync.tsx"
-      - "src/lib/storage.ts"
-      - "src/routes/development.tsx"
+      - "src/**"
+      - "scripts/**"
       - "supabase/migrations/**"
-      - "scripts/cloud-sync-contract-test.mjs"
       - "package.json"
+      - "bun.lock"
       - ".github/workflows/cloud-sync-audit.yml"
   push:
     branches: [main]
     paths:
-      - "src/hooks/use-cloud-sync-engine.tsx"
-      - "src/lib/domain-store.ts"
-      - "src/routes/nutrition.tsx"
-      - "src/lib/local-ai.ts"
-      - "scripts/local-ai-contract-test.mjs"
-      - "src/hooks/use-cloud-sync.tsx"
-      - "src/lib/storage.ts"
-      - "src/routes/development.tsx"
+      - "src/**"
+      - "scripts/**"
       - "supabase/migrations/**"
-      - "scripts/cloud-sync-contract-test.mjs"
       - "package.json"
+      - "bun.lock"
       - ".github/workflows/cloud-sync-audit.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# PR checks are triggered from repository-authored commits; no workflow writes back to the branch.
+# The audit is read-only: it does not write to the branch or database.
 
 jobs:
   audit:
@@ -63,7 +36,6 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run test:sync
       # TanStack Router generates src/routeTree.gen.ts during the Vite build.
-      # Run the build before typecheck so newly added file routes are included.
       - run: npm run build
       - run: npm run typecheck
       - run: npm run lint
