@@ -94,12 +94,11 @@ includes(engine, "const DEVICE_LOCAL_SYNC_KEYS =");
 includes(engine, "isSyncableRecord(key, value, user.id)");
 includes(engine, "new Date(pullStartedAt).toISOString()");
 
-// Nutrition uses the canonical food_log read model and a private subscription.
+// Nutrition uses the canonical food_log read model and the account-authorized private topic.
 const nutritionLog = read("src/lib/nutrition-log.ts");
 includes(nutritionLog, 'from("food_log")');
 includes(nutritionLog, "createPrivateRealtimeChannel(");
 includes(nutritionLog, "pace-user-state:${user.id}");
-includes(nutritionLog, "pace-food-log-");
 includes(nutritionLog, "subscribeNutritionFoodLogChanges");
 includes(nutritionLog, "onLocalWrite(");
 includes(read("src/routes/nutrition.tsx"), "subscribeNutritionFoodLogChanges");
@@ -107,10 +106,13 @@ includes(read("src/routes/nutrition.tsx"), "subscribeNutritionFoodLogChanges");
 // Profile, Health and Development must not open public Realtime channels.
 includes(read("src/hooks/use-profile-realtime.ts"), "createPrivateRealtimeChannel");
 includes(read("src/hooks/use-profile-realtime.ts"), "pace-user-state:${user.id}");
+includes(read("src/hooks/use-profile-realtime.ts"), 'isLegalCategoryAllowed("sync_cloud")');
 includes(read("src/hooks/use-health.tsx"), "createPrivateRealtimeChannel(channelName)");
 includes(read("src/hooks/use-health.tsx"), "pace-user-state:${user.id}");
 includes(read("src/hooks/use-health.tsx"), 'isLegalCategoryAllowed("sync_cloud")');
 const developmentRoute = read("src/routes/development.tsx");
+excludes(developmentRoute, "createPrivateRealtimeChannel(");
+excludes(developmentRoute, "development-tasks-");
 assert.match(
   developmentRoute,
   /setInterval\(\(\) => \{[\s\S]*load\(false\)[\s\S]*\}, 60_000\)/,
@@ -147,8 +149,6 @@ includes(rootRoute, 'window.addEventListener("pace.remote.write", onRemotePrefer
 includes(rootRoute, 'canonicalKey !== "pace.dark"');
 includes(rootRoute, 'document.documentElement.classList.toggle("dark", storedGlass || storedDark)');
 
-includes(read("src/routes/development.tsx"), "createPrivateRealtimeChannel(");
-includes(read("src/routes/development.tsx"), "pace-user-state:${user.id}");
 excludes(read("src/routes/development.tsx"), "supabase.channel(");
 
 // Sport reloads normalized rows on private events and has an offline recovery path.
