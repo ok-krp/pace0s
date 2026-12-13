@@ -168,6 +168,12 @@ includes(sport, "cloudSynced: true", "remote workouts must be marked as cloud-ow
 includes(sport, "!session.cloudSynced && !session.updatedAt", "remote deletes must remove cloud-owned local snapshots while preserving local-only sessions");
 includes(sport, "confirmedTouch");
 includes(sport, "retryActiveSave");
+const sportAiTools = read("src/lib/sport-ai-tools.ts");
+includes(sportAiTools, "mutateSportStateArray");
+includes(sportAiTools, "syncExerciseSnapshot");
+includes(sportAiTools, "syncProgramSnapshot");
+includes(sportAiTools, "touchWorkoutSession(workoutExercise.session_id)");
+includes(sportAiTools, "touchWorkoutSession(input.sessionId)");
 includes(sport, "}, 60_000);");
 excludes(sport, "}, 15000);");
 
