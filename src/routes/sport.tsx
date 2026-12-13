@@ -1099,9 +1099,12 @@ function SportPage() {
     return true;
   }, [persistProgramToCloud, progs]);
   // The normalized outbox is declared before the session writer in this
-  // component. A ref keeps retries on the latest writer without a declaration
-  // order cycle in the callback dependency list.
-  persistCloudSessionRef.current = persistCloudSession;
+  // component. Initialize its writer ref in an effect, then retry any durable
+  // queued workout after the writer is available.
+  useEffect(() => {
+    persistCloudSessionRef.current = persistCloudSession;
+    void flushSportNormalizedOutbox();
+  }, [persistCloudSession, flushSportNormalizedOutbox]);
 
   // Older completed workouts may still exist only in this device's local state.
   // Never upload them silently: localStorage is not account-scoped, so the user
