@@ -17,6 +17,7 @@ import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/
 import { isLegalCategoryAllowed } from "@/lib/legal";
 import { generateSportProgression } from "@/lib/sport-progression.functions";
 import { isLocalAiEnabled } from "@/lib/local-ai";
+import { enqueueSportNormalizedOperation, readSportNormalizedOutbox, removeSportNormalizedOperation, type SportNormalizedOperation } from "@/lib/sport-normalized-outbox";
 
 export const Route = createFileRoute("/sport")({
   head: () => ({ meta: [{ title: "Sport — Pace" }, { name: "description", content: "Exercices, programmes, séances : votre suivi sportif tout-en-un." }] }),
@@ -67,6 +68,7 @@ function SportPage() {
   const cloudActiveIdRef = useRef<string | null>(null);
   const cloudSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const cloudSaveRevisionRef = useRef(0);
+  const sportOutboxFlushingRef = useRef(false);
   const autosaveErrorRef = useRef<string | null>(null);
   const [progressionLoading, setProgressionLoading] = useState(false);
   const generateProgression = useServerFn(generateSportProgression);
@@ -82,7 +84,7 @@ function SportPage() {
     }
   }, [tab, progs]);
 
-  const persistProgramToCloud = useCallback(async (program: Program) => {
+  const persistProgramToCloud = useCallback(async (program: Program, expectedBaseSnapshot?: Program | null) => {
     if (!isLegalCategoryAllowed("sync_cloud")) return false;
     const { data: auth, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
@@ -143,20 +145,23 @@ function SportPage() {
       .maybeSingle();
     if (lookupError) throw lookupError;
     if (existingProgram) {
-      const localSnapshot = progs.find((item) => item.id === program.id);
-      if (!localSnapshot) {
-        throw new Error("Cette séance n’est plus présente dans l’état local. Actualise la page avant de la modifier.");
-      }
+      const localSnapshot = expectedBaseSnapshot === undefined
+        ? progs.find((item) => item.id === program.id) ?? null
+        : expectedBaseSnapshot;
+      // When replaying a create operation after an ambiguous response, the
+      // submitted value itself is the expected snapshot. Any different row is
+      // treated as a conflict rather than overwritten.
+      const comparisonSnapshot = localSnapshot ?? program;
       const { data: remoteItems, error: remoteItemsError } = await supabase.from("sport_program_items")
         .select("exercise_id,position,sets,reps,weight,rest_sec")
         .eq("program_id", program.id)
         .order("position", { ascending: true });
       if (remoteItemsError) throw remoteItemsError;
       const remoteParentMatches =
-        String(existingProgram.name ?? "").trim() === localSnapshot.name.trim() &&
-        String(existingProgram.emoji ?? "") === String(localSnapshot.emoji ?? "🏋️") &&
-        JSON.stringify(existingProgram.days ?? []) === JSON.stringify(localSnapshot.days ?? []);
-      const localItems = localSnapshot.items.map((item, position) => ({
+        String(existingProgram.name ?? "").trim() === comparisonSnapshot.name.trim() &&
+        String(existingProgram.emoji ?? "") === String(comparisonSnapshot.emoji ?? "🏋️") &&
+        JSON.stringify(existingProgram.days ?? []) === JSON.stringify(comparisonSnapshot.days ?? []);
+      const localItems = comparisonSnapshot.items.map((item, position) => ({
         exercise_id: item.exerciseId,
         position,
         sets: item.sets,
