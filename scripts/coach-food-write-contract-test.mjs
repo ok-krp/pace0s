@@ -26,6 +26,13 @@ assert.match(chat, /const exercisesState = await readUserState\(client, userId, 
 assert.match(chat, /input\.exercises\.some\(\(exercise\) => !ownedExerciseIds\.has\(exercise\.exerciseId\)\)/, "Coach session creation must reject exercises absent from the active account");
 assert.match(chat, /programsState = await readUserState\(client, userId, "pace\.sport\.programs"\)/, "Coach session creation must verify program ownership");
 assert.match(chat, /"pace\.sport\.sessions", input,[\s\S]*true/);
+assert.match(chat, /async function appendUserStateRecord[\s\S]*writeUserState\(client, userId, key, candidate, \(latestValue\)/, "Coach Sport additions must append to the latest snapshot after an ordering conflict");
+assert.match(chat, /return \{ created: false, record: confirmed \}/, "an idempotent retry must not report a concurrently created record as a second insert");
+assert.match(chat, /async function createSportExercise[\s\S]*appendUserStateRecord[\s\S]*toLocaleLowerCase\("fr-FR"\)/, "exercise creation must dedupe by ID and normalized name");
+assert.match(chat, /const exercisesState = await readUserState\(client, userId, "pace\.sport\.exercises"\)[\s\S]*ownedExerciseIds[\s\S]*appendUserStateRecord\([\s\S]*"pace\.sport\.programs"/, "Coach program creation must verify account-owned exercises before appending");
+assert.match(chat, /input\.exercises\.some\(\(exercise\) => !ownedExerciseIds\.has\(exercise\.exerciseId\)\)/, "Coach session creation must reject exercises absent from the active account");
+assert.match(chat, /programsState = await readUserState\(client, userId, "pace\.sport\.programs"\)/, "Coach session creation must verify program ownership");
+assert.match(chat, /"pace\.sport\.sessions", input,[\s\S]*true/);
 assert.match(chat, /async function syncNutritionStateFromDb[\s\S]*readCanonicalDay[\s\S]*reconcileItems[\s\S]*latestTotals\[day\]/, "Nutrition projection retries must preserve the latest other-day state and re-read canonical food_log");
 assert.match(chat, /Écriture concurrente refusée pour/);
 assert.match(chat, /const isFoodLogUuid = \(id: unknown\)/);
