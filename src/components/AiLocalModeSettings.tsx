@@ -83,7 +83,7 @@ export function AiLocalModeSettings() {
         <div>
           <div className="font-medium">IA locale — Ollama</div>
           <div className="text-xs text-muted-foreground">
-            Le modèle tourne sur ce PC. Les requêtes Coach/BUILD prises en charge et l’analyse photo Nutrition sont envoyées directement à Ollama, sans Vercel AI Gateway et sans clé API cloud.
+            Le modèle Qwen tourne sur ton PC. Depuis ce PC, utilise 127.0.0.1. Depuis ton téléphone sur le même Wi-Fi privé, configure son adresse IP privée du PC et active le mode LAN facultatif ci-dessous. Les requêtes prises en charge et l’analyse photo Nutrition vont directement à Ollama, sans Vercel AI Gateway.
           </div>
         </div>
       </div>
@@ -109,9 +109,11 @@ export function AiLocalModeSettings() {
       </div>
       <div className="rounded-xl border border-border/70 p-3 text-xs text-muted-foreground space-y-2">
         <div className="flex items-center gap-2 font-medium text-foreground"><ShieldCheck className="size-4 text-primary" />Connexion locale sécurisée</div>
-        <p>Ollama doit être démarré sur le PC. Le navigateur doit être autorisé dans OLLAMA_ORIGINS. Autorise l’origine exacte de ce Preview ; le script ne désactive pas la protection CORS globalement.</p>
+        <p><b>Sur le PC :</b> lance la commande standard pour autoriser l'origine exacte de ce Preview dans OLLAMA_ORIGINS. Ollama reste accessible uniquement sur le PC.</p>
         <code className="block rounded-lg bg-background p-2 break-all">{`powershell -ExecutionPolicy Bypass -File .\\scripts\\configure-ollama-for-pace.ps1 -PaceOrigin "${paceOrigin || "https://VOTRE-PREVIEW.vercel.app"}"`}</code>
-        <p>Après le changement d’origine, quitte puis relance Ollama depuis la zone de notification Windows.</p>
+        <p><b>Sur le téléphone :</b> seulement si le PC et le téléphone sont sur le même Wi-Fi privé de confiance, relance la commande ci-dessus dans PowerShell administrateur avec <code>-AllowLan</code>. Le script limite le pare-feu Windows au profil Privé et à LocalSubnet ; il affiche ensuite les IP privées du PC. Sur le téléphone, saisis <code>http://IP_PRIVEE_DU_PC:11434</code> dans « Adresse Ollama locale », enregistre, teste puis active Coach IA local.</p>
+        <p className="text-amber-700 dark:text-amber-300"><b>Limite de sécurité :</b> l'API Ollama ne possède pas d'authentification intégrée. Le mode LAN expose donc l'API aux appareils du sous-réseau privé autorisé. N'active pas ce mode sur un Wi-Fi public ou non fiable et ne redirige jamais le port 11434 sur ton routeur. Pour revenir au mode PC uniquement, relance le script sans <code>-AllowLan</code> dans PowerShell administrateur.</p>
+        <p>Après tout changement, quitte complètement Ollama depuis la zone de notification Windows, puis relance-le.</p>
       </div>
       <div className="flex items-center justify-between gap-4 py-3 border-t border-border/60">
         <div>
