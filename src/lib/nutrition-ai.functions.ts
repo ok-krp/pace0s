@@ -3,7 +3,7 @@ import { z } from "zod";
 import { generateText, gateway } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { LEGAL_VERSIONS } from "./legal";
+import { hasCurrentAiProcessingConsent } from "./ai-consent.server";
 import { AI_MODEL, PHOTO_INSTRUCTIONS, extractJson, foodAnalysisSchema } from "./nutrition-ai.shared";
 import { calculateReferenceBasedNutrition, findDishReference, scaleDishReference } from "./nutrition-engine";
 
@@ -107,9 +107,8 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
   const requestStartedAt = Date.now();
   let stage = "consent";
   let sourceBytes = 0;
-  const { data: consent, error: consentError } = await context.supabase.from("legal_consent").select("opts").eq("user_id", context.userId).eq("eula_version", LEGAL_VERSIONS.eula).eq("privacy_version", LEGAL_VERSIONS.privacy).maybeSingle();
-  if (consentError) throw new Error(consentError.message);
-  if ((consent?.opts as { ai?: boolean } | null)?.ai !== true) return { error: "Consentement Analyse IA requis", result: null };
+  const aiConsentGranted = await hasCurrentAiProcessingConsent(context.supabase, context.userId);
+  if (!aiConsentGranted) return { error: "Consentement Analyse IA requis", result: null };
   const path = data.storagePath ? storagePathForUser(context.userId, data.storagePath) : null;
   try {
     let parsed: z.infer<typeof visionSchema>;
