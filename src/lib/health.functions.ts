@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { TablesInsert } from "@/integrations/supabase/types";
+import { hasCurrentHealthSyncConsent } from "./ai-consent.server";
 
 const SampleType = z.enum(["steps", "kcal_active", "kcal_total", "heart_rate", "resting_heart_rate", "distance_m", "sleep_min", "exercise_duration_min", "weight_kg", "oxygen_saturation", "temperature_c", "cadence_rpm", "power_w"]);
 const insertSchema = z.object({ samples: z.array(z.object({ ts: z.string(), type: SampleType, value: z.number().finite(), source: z.string().max(128).default("manual"), source_id: z.string().max(128).optional(), external_id: z.string().max(256).optional(), metadata: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional() })).min(1).max(5000) });
@@ -67,14 +68,14 @@ export const insertEncryptedHealthSamples = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => encryptedInsertSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { data: healthConsent } = await context.supabase
-      .from("consent_records").select("granted").eq("consent_type", "health_data")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    const { data: cloudConsent } = await context.supabase
-      .from("consent_records").select("granted").eq("consent_type", "health_cloud_sync")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (healthConsent?.granted !== true || cloudConsent?.granted !== true) {
-      throw new Error("Le consentement santé et la synchronisation cloud doivent être activés.");
+    let healthConsentGranted = false;
+    try {
+      healthConsentGranted = await hasCurrentHealthSyncConsent(context.supabase, context.userId);
+    } catch {
+      throw new Error("Impossible de vérifier le consentement santé actuel.");
+    }
+    if (!healthConsentGranted) {
+      throw new Error("Les consentements santé et synchronisation cloud actuels sont requis.");
     }
     const rows = data.records.map((record) => ({
       ...record,
@@ -97,14 +98,14 @@ export const listEncryptedHealthSamples = createServerFn({ method: "GET" })
     until: z.string().datetime().optional(),
   }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
-    const { data: healthConsent } = await context.supabase.from("consent_records")
-      .select("granted").eq("consent_type", "health_data")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    const { data: cloudConsent } = await context.supabase.from("consent_records")
-      .select("granted").eq("consent_type", "health_cloud_sync")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (healthConsent?.granted !== true || cloudConsent?.granted !== true) {
-      throw new Error("Le consentement santé et la synchronisation cloud doivent être activés.");
+    let healthConsentGranted = false;
+    try {
+      healthConsentGranted = await hasCurrentHealthSyncConsent(context.supabase, context.userId);
+    } catch {
+      throw new Error("Impossible de vérifier le consentement santé actuel.");
+    }
+    if (!healthConsentGranted) {
+      throw new Error("Les consentements santé et synchronisation cloud actuels sont requis.");
     }
     let query = (context.supabase as any).from("health_samples_e2ee")
       .select("id,ciphertext,nonce,algorithm,key_version,created_at")
