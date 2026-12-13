@@ -10,7 +10,7 @@ on:
       - "bun.lock"
       - ".github/workflows/cloud-sync-audit.yml"
   push:
-    branches: [main]
+    branches: [main, fix/p0-stability-themes-sync-nutrition-ai]
     paths:
       - "src/**"
       - "scripts/**"
