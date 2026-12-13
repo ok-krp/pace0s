@@ -50,7 +50,7 @@ function DevelopmentPage() {
       }
     };
     void load();
-    const channel = createPrivateRealtimeChannel(`development-tasks-${user.id}`)
+    const channel = createPrivateRealtimeChannel(`pace-user-state:${user.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "development_tasks", filter: `user_id=eq.${user.id}` }, () => { void load(); })
       .subscribe((status) => {
         if (!active) return;
