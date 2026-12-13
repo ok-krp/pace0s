@@ -23,17 +23,35 @@ type OllamaTag = { name?: string; model?: string; size?: number };
 type OllamaChatResponse = { message?: { content?: string }; error?: string; done?: boolean };
 type OllamaMessage = { role: string; content: string; images?: string[] };
 
+function isPrivateIpv4(hostname: string): boolean {
+  const parts = hostname.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^(0|[1-9]\\d{0,2})$/.test(part))) return false;
+  const octets = parts.map(Number);
+  if (octets.some((part) => part < 0 || part > 255)) return false;
+  const [first, second] = octets;
+  return first === 10 ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168);
+}
+
+function isPrivateIpv6(hostname: string): boolean {
+  const address = hostname.replace(/^\\[|\\]$/g, "").toLowerCase();
+  // RFC 4193 Unique Local Addresses (fc00::/7); public IPv6 is rejected.
+  return /^f[cd][0-9a-f]{2}:/i.test(address);
+}
+
 function safeLocalUrl(value: string): string {
   const url = new URL(value.trim());
   const hostname = url.hostname.toLowerCase();
   const loopback = hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
-  if (!loopback || !["http:", "https:"].includes(url.protocol)) {
-    throw new Error("Pour protéger les données, le serveur local doit être sur localhost ou 127.0.0.1.");
+  const privateNetwork = isPrivateIpv4(hostname) || isPrivateIpv6(hostname);
+  if (!(loopback || privateNetwork) || !["http:", "https:"].includes(url.protocol)) {
+    throw new Error("Adresse refusée : Ollama doit être sur localhost ou une adresse IP privée du réseau local (10/8, 172.16/12, 192.168/16 ou IPv6 ULA).");
   }
-  if (url.username || url.password || url.search || url.hash) {
-    throw new Error("L’adresse Ollama locale ne doit pas contenir d’identifiants, de paramètres ou de fragment.");
+  if (url.username || url.password || url.search || url.hash || (url.pathname && url.pathname !== "/")) {
+    throw new Error("L’adresse Ollama ne doit contenir ni identifiants, ni chemin, ni paramètres, ni fragment.");
   }
-  return url.toString().replace(/\/$/, "");
+  return url.toString().replace(/\\/$/, "");
 }
 
 export function getLocalAiSettings(): LocalAiSettings {
