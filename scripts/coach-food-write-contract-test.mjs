@@ -7,16 +7,14 @@ const generalChat = fs.readFileSync("src/routes/ai.$agentType.$conversationId.ts
 const consent = fs.readFileSync("src/lib/ai-consent.server.ts", "utf8");
 const migrations = fs.readdirSync("supabase/migrations").filter((name) => name.includes("fix_coach_ai_food_rpc_security"));
 
-assert.match(chat, /function deterministicCoachFoodId/);
-assert.match(chat, /createHash\("sha256"\)/);
-assert.match(chat, /from\("food_log"\)\.upsert\([\s\S]*?ignoreDuplicates: true/);
-assert.match(chat, /source: "manual"/);
+assert.match(chat, /rpc\("insert_coach_ai_food_idempotent_v2"/);
+assert.match(chat, /p_meta: meta/);
 assert.match(chat, /ai_origin: "coach_ai"/);
 assert.match(chat, /hasCurrentCloudSyncConsent\(client, userId\)/);
 assert.match(chat, /input\.grams <= 0/);
 assert.match(chat, /ai_conversation_id: conversationId/);
-assert.match(chat, /ignoreDuplicates: true/);
-assert.doesNotMatch(chat, /rpc\("insert_coach_ai_food_idempotent"/);
+assert.doesNotMatch(chat, /createHash\("sha256"\)/);
+assert.doesNotMatch(chat, /rpc\("insert_coach_ai_food_idempotent"\)/);
 assert.match(chat, /normalizeChatLocalDate\(body\.localDate\)/);
 assert.ok(chat.includes("!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)"), "server date validator must accept YYYY-MM-DD values");
 assert.doesNotMatch(chat, /\\\\\\\\d\{4\}-\\\\\\\\d\{2\}-\\\\\\\\d\{2\}/, "server date validator must not be double escaped");
