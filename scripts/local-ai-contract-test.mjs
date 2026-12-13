@@ -36,6 +36,7 @@ assert.match(localNetwork, /function isPrivateIpv4/);
 assert.match(localNetwork, /function isPrivateIpv6/);
 assert.match(local, /targetAddressSpace/);
 assert.match(local, /targetAddressSpace: "local" \| "loopback"/);
+assert.match(local, /même Wi-Fi privé[\s\S]*script a été lancé avec -AllowLan[\s\S]*Accès au réseau local/);
 assert.match(settings, /Accès au réseau local/);
 assert.match(local, /isAllowedOllamaHostname\(hostname\)/);
 assert.match(local, /10\/8/);
