@@ -353,4 +353,8 @@ excludes(nutritionAdvice, '.from("legal_consent")', "Nutrition advice must use t
 includes(aiProviderServer, 'const byokStorageAvailable = Boolean(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)');
 includes(aiProviderServer, '&& byokStorageAvailable)', "BYOK metadata reads must not break AI settings when Preview has no privileged Supabase key");
 
+// Missing browser Supabase configuration must fail clearly; never fall back to an inactive legacy project.
+excludes(supabaseClient, "cduyjejftorfuxuwhbqt", "Browser Supabase client must not silently target the inactive legacy project");
+includes(supabaseClient, "if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY)", "Browser Supabase client must validate explicit endpoint and publishable key");
+
 console.log("cloud-sync-contract-test: PASS");
