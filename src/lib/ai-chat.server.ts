@@ -95,10 +95,10 @@ async function writeUserState(
     if (error) throw error;
     const accepted = !!data && typeof data === "object" &&
       (data as { accepted?: unknown }).accepted === true;
-    if (accepted) return;
+    if (accepted) return true;
 
     const latest = await readUserState(client, userId, key);
-    if (JSON.stringify(latest?.value ?? null) === JSON.stringify(candidate)) return;
+    if (JSON.stringify(latest?.value ?? null) === JSON.stringify(candidate)) return false;
     if (!reconcile) {
       throw new Error(`Écriture concurrente refusée pour ${key}; le changement n’a pas été confirmé.`);
     }
@@ -106,6 +106,36 @@ async function writeUserState(
   }
   throw new Error(`Écriture concurrente non résolue pour ${key} après plusieurs tentatives.`);
 }
+async function appendUserStateRecord<T extends { id: string }>(
+  client: Client,
+  userId: string,
+  key: string,
+  record: T,
+  matches: (existing: T) => boolean,
+  prepend = false,
+): Promise<{ created: boolean; record: T }> {
+  const asRecords = (value: unknown): T[] => Array.isArray(value)
+    ? value.filter((item): item is T => !!item && typeof item === "object" && !Array.isArray(item) && typeof (item as { id?: unknown }).id === "string")
+    : [];
+  const current = await readUserState(client, userId, key);
+  const initial = asRecords(current?.value);
+  const existing = initial.find(matches);
+  if (existing) return { created: false, record: existing };
+  let added = true;
+  const candidate = prepend ? [record, ...initial] : [...initial, record];
+  const accepted = await writeUserState(client, userId, key, candidate, (latestValue) => {
+    const latest = asRecords(latestValue);
+    const duplicate = latest.find(matches);
+    if (duplicate) { added = false; return latest; }
+    return prepend ? [record, ...latest] : [...latest, record];
+  });
+  if (accepted && added) return { created: true, record };
+  const latest = await readUserState(client, userId, key);
+  const confirmed = asRecords(latest?.value).find(matches);
+  if (!confirmed) throw new Error(`L’ajout dans ${key} n’a pas été confirmé.`);
+  return { created: false, record: confirmed };
+}
+
 function recomputeNutritionTotals(itemsByDay: Record<string, Array<Record<string, unknown>>>) { const totals: Record<string, { kcal: number; p: number; c: number; f: number }> = {}; for (const [day, list] of Object.entries(itemsByDay)) { const total = { kcal: 0, p: 0, c: 0, f: 0 }; for (const item of list) { total.kcal += Number(item.kcal ?? 0); total.p += Number(item.p ?? 0); total.c += Number(item.c ?? 0); total.f += Number(item.f ?? 0); } totals[day] = total; } return totals; }
 async function syncNutritionStateFromDb(client: Client, userId: string, day: string) {
   const isFoodLogUuid = (id: unknown) =>
@@ -196,7 +226,14 @@ async function syncNutritionStateFromDb(client: Client, userId: string, day: str
   });
 }
 async function mirrorAiFoodToNutritionState(client: Client, userId: string, input: { id: string; log_date: string; name: string; meal: string; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number; sugar_g: number; sodium_mg: number; grams: number }) { await syncNutritionStateFromDb(client, userId, input.log_date); }
-async function createSportExercise(client: Client, userId: string, input: SportExercise) { const current = await readUserState(client, userId, "pace.sport.exercises"); const list = Array.isArray(current?.value) ? current!.value as SportExercise[] : []; if (list.some((x) => x.id === input.id || x.name.trim().toLowerCase() === input.name.trim().toLowerCase())) return { created: false, id: list.find((x) => x.name.trim().toLowerCase() === input.name.trim().toLowerCase())?.id ?? input.id }; await writeUserState(client, userId, "pace.sport.exercises", [...list, input]); return { created: true, id: input.id }; }
+async function createSportExercise(client: Client, userId: string, input: SportExercise) {
+  const result = await appendUserStateRecord(
+    client, userId, "pace.sport.exercises", input,
+    (existing) => existing.id === input.id ||
+      existing.name.trim().toLocaleLowerCase("fr-FR") === input.name.trim().toLocaleLowerCase("fr-FR"),
+  );
+  return { created: result.created, id: result.record.id };
+}
 function coachTools(client: Client, userId: string, conversationId: string, permissions: AiPermissions, requestMessages: readonly unknown[], localDate: string) {
   return {
     update_profile: tool({ description: "Mettre à jour le poids, les objectifs ou les informations du profil Pace.", inputSchema: z.object({ weight_kg: z.number().nullable(), weight_goal_kg: z.number().nullable(), daily_calorie_goal: z.number().nullable(), daily_protein_goal: z.number().nullable(), daily_water_ml_goal: z.number().nullable(), training_goal: z.string().nullable() }), execute: withToolLogging("update_profile", async (input) => { if (!permissions.profile) return { ok: false, message: "Permission Profil désactivée." }; const patch: Database["public"]["Tables"]["profiles"]["Update"] = { ...(input.weight_kg === null ? {} : { weight_kg: input.weight_kg }), ...(input.weight_goal_kg === null ? {} : { weight_goal_kg: input.weight_goal_kg }), ...(input.daily_calorie_goal === null ? {} : { daily_calorie_goal: input.daily_calorie_goal }), ...(input.daily_protein_goal === null ? {} : { daily_protein_goal: input.daily_protein_goal }), ...(input.daily_water_ml_goal === null ? {} : { daily_water_ml_goal: input.daily_water_ml_goal }), ...(input.training_goal === null ? {} : { training_goal: input.training_goal }) }; const { error } = await client.from("profiles").update(patch).eq("user_id", userId); if (error) { await logAction(client, userId, conversationId, "coach", "update_profile", "Mise à jour du profil", input, "failed"); return { ok: false, message: "Erreur base de données lors de la mise à jour du profil." }; } await logAction(client, userId, conversationId, "coach", "update_profile", "Profil mis à jour", input, "executed"); return { ok: true, message: "Profil mis à jour" }; }) }),
@@ -284,8 +321,74 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       if (!healthConsentGranted) return { ok: false, message: "Consentements santé et synchronisation cloud actuels requis." };
       const { error } = await client.from("health_samples").insert({ user_id: userId, type: input.type, value: input.value, source: "coach_ai" }); if (error) { await logAction(client, userId, conversationId, "coach", "add_health_sample", "Mesure de santé", input, "failed"); return { ok: false, message: "Erreur base de données lors de l’enregistrement de la mesure." }; } await logAction(client, userId, conversationId, "coach", "add_health_sample", `${input.type} enregistré`, input, "executed"); return { ok: true, message: "Mesure enregistrée" }; }) }),
     create_sport_exercise: tool({ description: "Créer directement un exercice dans Sport. Utiliser cet outil quand l'utilisateur demande un nouvel exercice.", inputSchema: z.object({ id: z.string().uuid(), name: z.string().min(1), muscle: z.string().min(1), equipment: z.string().optional(), notes: z.string().optional(), defaultSets: z.number().int().positive().optional(), defaultReps: z.number().int().positive().optional(), defaultWeight: z.number().nonnegative().optional(), restSec: z.number().int().nonnegative().optional() }), execute: withToolLogging("create_sport_exercise", async (input) => { if (!permissions.sport) return { ok: false, message: "Permission Sport désactivée." }; const result = await createSportExercise(client, userId, input); await logAction(client, userId, conversationId, "coach", "create_sport_exercise", `${input.name} ${result.created ? "créé" : "déjà présent"}`, input, "executed"); return { ok: true, message: result.created ? `Exercice « ${input.name} » créé dans Sport.` : `Exercice « ${input.name} » déjà présent dans Sport.` }; }) }),
-    create_sport_program: tool({ description: "Créer directement un programme Sport à partir d'exercices existants. Si un exercice manque, crée-le d'abord avec create_sport_exercise.", inputSchema: z.object({ id: z.string().uuid(), name: z.string().min(1), emoji: z.string().min(1).max(8), days: z.array(z.number().int().min(0).max(6)).min(1), items: z.array(z.object({ exerciseId: z.string().uuid(), sets: z.number().int().positive(), reps: z.number().int().positive(), weight: z.number().nonnegative().optional(), restSec: z.number().int().nonnegative().optional() })).min(1) }), execute: withToolLogging("create_sport_program", async (input) => { if (!permissions.sport) return { ok: false, message: "Permission Sport désactivée." }; const current = await readUserState(client, userId, "pace.sport.programs"); const list = Array.isArray(current?.value) ? current!.value as SportProgram[] : []; if (list.some((p) => p.id === input.id)) return { ok: true, message: `Programme « ${input.name} » déjà présent dans Sport.` }; const program: SportProgram = input; await writeUserState(client, userId, "pace.sport.programs", [...list, program]); await logAction(client, userId, conversationId, "coach", "create_sport_program", `Programme ${input.name} créé`, input, "executed"); return { ok: true, message: `Programme « ${input.name} » créé dans Sport.` }; }) }),
-    create_sport_session: tool({ description: "Créer une séance Sport enregistrée ou planifiée à partir d'un programme. À utiliser quand l'utilisateur demande de créer/ajouter une séance dans l'historique.", inputSchema: z.object({ id: z.string().uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), programId: z.string().uuid().optional(), name: z.string().min(1), startedAt: z.number().int().positive(), endedAt: z.number().int().positive().optional(), durationMin: z.number().nonnegative().optional(), exercises: z.array(z.object({ exerciseId: z.string().uuid(), sets: z.array(z.object({ reps: z.number().int().nonnegative(), weight: z.number().nonnegative(), done: z.boolean() })).min(1), note: z.string().optional() })), notes: z.string().optional() }), execute: withToolLogging("create_sport_session", async (input) => { if (!permissions.sport) return { ok: false, message: "Permission Sport désactivée." }; const current = await readUserState(client, userId, "pace.sport.sessions"); const list = Array.isArray(current?.value) ? current!.value as SportSession[] : []; if (list.some((s) => s.id === input.id)) return { ok: true, message: `Séance « ${input.name} » déjà présente.` }; await writeUserState(client, userId, "pace.sport.sessions", [input, ...list]); await logAction(client, userId, conversationId, "coach", "create_sport_session", `Séance ${input.name} créée`, input, "executed"); return { ok: true, message: `Séance « ${input.name} » ajoutée dans Sport.` }; }) }),
+    create_sport_program: tool({
+      description: "Créer directement un programme Sport à partir d'exercices existants. Si un exercice manque, crée-le d'abord avec create_sport_exercise.",
+      inputSchema: z.object({
+        id: z.string().uuid(), name: z.string().min(1), emoji: z.string().min(1).max(8),
+        days: z.array(z.number().int().min(0).max(6)).min(1),
+        items: z.array(z.object({
+          exerciseId: z.string().uuid(), sets: z.number().int().positive(),
+          reps: z.number().int().positive(), weight: z.number().nonnegative().optional(),
+          restSec: z.number().int().nonnegative().optional(),
+        })).min(1),
+      }),
+      execute: withToolLogging("create_sport_program", async (input) => {
+        if (!permissions.sport) return { ok: false, message: "Permission Sport désactivée." };
+        const exercisesState = await readUserState(client, userId, "pace.sport.exercises");
+        const exercises = Array.isArray(exercisesState?.value) ? exercisesState.value as SportExercise[] : [];
+        const ownedExerciseIds = new Set(exercises.map((exercise) => exercise.id));
+        if (input.items.some((item) => !ownedExerciseIds.has(item.exerciseId))) {
+          return { ok: false, message: "Un exercice du programme est absent des exercices de ce compte. Crée-le d’abord avec Coach." };
+        }
+        const program: SportProgram = input;
+        const result = await appendUserStateRecord(
+          client, userId, "pace.sport.programs", program,
+          (existing) => existing.id === input.id,
+        );
+        await logAction(client, userId, conversationId, "coach", "create_sport_program", `Programme ${input.name} ${result.created ? "créé" : "déjà présent"}`, input, "executed");
+        return { ok: true, message: result.created ? `Programme « ${input.name} » créé dans Sport.` : `Programme « ${input.name} » déjà présent dans Sport.` };
+      }),
+    }),
+    create_sport_session: tool({
+      description: "Créer une séance Sport enregistrée ou planifiée à partir d'un programme. À utiliser quand l'utilisateur demande de créer/ajouter une séance dans l'historique.",
+      inputSchema: z.object({
+        id: z.string().uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        programId: z.string().uuid().optional(), name: z.string().min(1),
+        startedAt: z.number().int().positive(), endedAt: z.number().int().positive().optional(),
+        durationMin: z.number().nonnegative().optional(),
+        exercises: z.array(z.object({
+          exerciseId: z.string().uuid(),
+          sets: z.array(z.object({
+            reps: z.number().int().nonnegative(), weight: z.number().nonnegative(), done: z.boolean(),
+          })).min(1),
+          note: z.string().optional(),
+        })),
+        notes: z.string().optional(),
+      }),
+      execute: withToolLogging("create_sport_session", async (input) => {
+        if (!permissions.sport) return { ok: false, message: "Permission Sport désactivée." };
+        const exercisesState = await readUserState(client, userId, "pace.sport.exercises");
+        const exercises = Array.isArray(exercisesState?.value) ? exercisesState.value as SportExercise[] : [];
+        const ownedExerciseIds = new Set(exercises.map((exercise) => exercise.id));
+        if (input.exercises.some((exercise) => !ownedExerciseIds.has(exercise.exerciseId))) {
+          return { ok: false, message: "La séance contient un exercice absent des données de ce compte." };
+        }
+        if (input.programId) {
+          const programsState = await readUserState(client, userId, "pace.sport.programs");
+          const programs = Array.isArray(programsState?.value) ? programsState.value as SportProgram[] : [];
+          if (!programs.some((program) => program.id === input.programId)) {
+            return { ok: false, message: "Le programme associé n’existe pas dans ce compte." };
+          }
+        }
+        const result = await appendUserStateRecord(
+          client, userId, "pace.sport.sessions", input,
+          (existing) => existing.id === input.id,
+          true,
+        );
+        await logAction(client, userId, conversationId, "coach", "create_sport_session", `Séance ${input.name} ${result.created ? "créée" : "déjà présente"}`, input, "executed");
+        return { ok: true, message: result.created ? `Séance « ${input.name} » ajoutée dans Sport.` : `Séance « ${input.name} » déjà présente.` };
+      }),
+    }),
   };
 }
 function buildTools(client: Client, userId: string, conversationId: string) { return { create_development_task: tool({ description: "Créer un bug, une amélioration, une fonctionnalité ou une tâche dans le centre Développement de Pace.", inputSchema: z.object({ kind: z.enum(["bug", "improvement", "feature", "task"]), title: z.string(), description: z.string(), priority: z.enum(["low", "medium", "high", "critical"]) }), execute: withToolLogging("create_development_task", async (input) => { const { error } = await client.from("development_tasks").insert({ ...input, user_id: userId, conversation_id: conversationId }); if (error) { await logAction(client, userId, conversationId, "build", "create_development_task", "Création d’une tâche", input, "failed"); return { ok: false, message: "Erreur base de données lors de la création de la tâche." }; } await logAction(client, userId, conversationId, "build", "create_development_task", `${input.kind} créé : ${input.title}`, input, "executed"); return { ok: true, message: `${input.kind} créé dans Développement` }; }) }) }; }
