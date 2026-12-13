@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { consumeStream, convertToModelMessages, stepCountIs, streamText, tool, type UIMessage, type ToolExecutionOptions } from "ai";
 import { z } from "zod";
@@ -33,19 +32,6 @@ function normalizeChatLocalDate(value: unknown): string | null {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const parsed = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
-}
-
-function deterministicCoachFoodId(userId: string, conversationId: string, toolCallId: string): string {
-  const hex = createHash("sha256")
-    .update(["pace", "coach-food", "v1", userId, conversationId, toolCallId].join(":"))
-    .digest("hex")
-    .slice(0, 32)
-    .split("");
-  // UUID version 8: the remaining bits are a stable, account-scoped digest.
-  hex[12] = "8";
-  hex[16] = ((Number.parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
-  const value = hex.join("");
-  return value.slice(0, 8) + "-" + value.slice(8, 12) + "-" + value.slice(12, 16) + "-" + value.slice(16, 20) + "-" + value.slice(20);
 }
 
 function textOf(message: UIMessage) { return message.parts.filter((part) => part.type === "text").map((part) => ("text" in part ? part.text : "")).join("\n"); }
@@ -134,53 +120,41 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         return { ok: false, message: "Nom, repas, quantité ou valeurs nutritionnelles invalides : aucun aliment n’a été enregistré." };
       }
       const components = input.components ?? [];
-      // Keep the source value compatible with the live food_log constraint.
-      // The AI origin and composition live in metadata, protected by the same
-      // user-scoped RLS as the food row.
+      // The live database exposes this SECURITY DEFINER RPC with auth.uid(),
+      // current sync_cloud consent, conversation ownership, and an atomic
+      // idempotency ledger. It also persists source='coach_ai' and metadata.
       const meta = {
         ai_origin: "coach_ai",
         ai_conversation_id: conversationId,
         ...(components.length ? { ai_components: components, ai_aggregated: true } : {}),
       } as Json;
-      // A stable row UUID is the idempotency key. PostgREST's INSERT ... ON
-      // CONFLICT DO NOTHING works with normal authenticated RLS and does not
-      // depend on the privileged ai_tool_idempotency table or an unapplied RPC.
-      const foodId = deterministicCoachFoodId(userId, conversationId, toolCallId);
-      const { data: insertedRow, error: insertError } = await client.from("food_log").upsert({
-        id: foodId,
-        user_id: userId,
-        log_date: day,
-        name: name + " (" + Math.round(input.grams) + " g)",
-        meal,
-        kcal: input.kcal,
-        protein_g: input.protein_g,
-        carbs_g: input.carbs_g,
-        fat_g: input.fat_g,
-        fiber_g: input.fiber_g,
-        sugar_g: input.sugar_g,
-        sodium_mg: input.sodium_mg,
-        source: "manual",
-        meta,
-      }, { onConflict: "id", ignoreDuplicates: true }).select("id,log_date").maybeSingle();
-      if (insertError) {
+      const { data, error } = await (client as any).rpc("insert_coach_ai_food_idempotent_v2", {
+        p_user_id: userId,
+        p_conversation_id: conversationId,
+        p_tool_call_id: toolCallId,
+        p_name: name,
+        p_meal: meal,
+        p_kcal: input.kcal,
+        p_protein_g: input.protein_g,
+        p_carbs_g: input.carbs_g,
+        p_fat_g: input.fat_g,
+        p_fiber_g: input.fiber_g,
+        p_sugar_g: input.sugar_g,
+        p_sodium_mg: input.sodium_mg,
+        p_grams: input.grams,
+        p_meta: meta,
+      });
+      const result = Array.isArray(data) ? data[0] : data;
+      if (error || !result?.id) {
         await logAction(client, userId, conversationId, "coach", "add_food", "Ajout nutrition", { ...input, toolCallId }, "failed");
-        console.error("[ai-tool] idempotent food_log insert failed", insertError.message);
+        console.error("[ai-tool] idempotent Coach food RPC failed", error?.message ?? "missing row");
         return { ok: false, message: "Erreur de base de données : l’ajout Nutrition n’a pas été enregistré." };
       }
-      let inserted = insertedRow ? { ...insertedRow, inserted: true } : null;
-      if (!inserted) {
-        const { data: existingRow, error: existingError } = await client.from("food_log")
-          .select("id,log_date")
-          .eq("id", foodId)
-          .eq("user_id", userId)
-          .maybeSingle();
-        if (existingError || !existingRow) {
-          await logAction(client, userId, conversationId, "coach", "add_food", "Ajout nutrition", { ...input, toolCallId }, "failed");
-          console.error("[ai-tool] idempotent food_log lookup failed", existingError?.message ?? "missing row");
-          return { ok: false, message: "L’ajout Nutrition n’a pas pu être confirmé dans le journal." };
-        }
-        inserted = { ...existingRow, inserted: false };
-      }
+      const inserted = {
+        id: String(result.id),
+        log_date: String(result.log_date ?? day),
+        inserted: result.inserted !== false,
+      };
       try { await mirrorAiFoodToNutritionState(client, userId, { id: inserted.id, log_date: String(inserted.log_date ?? day), name, meal, kcal: input.kcal, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, fiber_g: input.fiber_g, sugar_g: input.sugar_g, sodium_mg: input.sodium_mg, grams: input.grams }); } catch (syncError) { await logAction(client, userId, conversationId, "coach", "add_food_sync", "Synchronisation Nutrition", { ...input, food_log_id: inserted.id, toolCallId }, "failed"); console.error("[ai-tool] sync Nutrition", syncError instanceof Error ? syncError.message : "unknown"); return { ok: false, message: "Aliment enregistré côté serveur, mais la synchronisation Nutrition a échoué." }; }
       const successMessage = inserted.inserted === false ? `${name} était déjà ajouté à ce message IA` : `${name} ajouté au journal Nutrition`; await logAction(client, userId, conversationId, "coach", "add_food", successMessage, { ...input, food_log_id: inserted.id, toolCallId, idempotent: inserted.inserted === false }, "executed"); return { ok: true, message: successMessage };
     }) }),
