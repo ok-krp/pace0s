@@ -120,7 +120,7 @@ export async function optimizeImageFile(
     // Continue downscaling even when the source already starts below 1280px.
     // The old early-exit rejected dense PNG/JFIF/SVG exports that could safely
     // fit the target byte budget after a modest additional resize.
-    const minimumLongEdge = Math.min(640, maxDimension);
+    const minimumLongEdge = Math.min(320, maxDimension);
     for (let resizeAttempt = 0; resizeAttempt < 12; resizeAttempt += 1) {
       const width = Math.max(1, Math.round(decoded.width * scale));
       const height = Math.max(1, Math.round(decoded.height * scale));
