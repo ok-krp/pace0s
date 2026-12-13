@@ -21,7 +21,7 @@ assert.doesNotMatch(chat, /GEMINI_API_KEY/, "chat handler must not bypass provid
 assert.match(chat, /getAiRuntimeConfig/, "chat handler must resolve its provider at runtime");
 assert.match(provider, /source: "byok" as const/, "runtime configuration must identify BYOK as its selected source");
 assert.match(chat, /runtime\.gateway\(runtime\.model\)/, "chat handler must execute the gateway selected by the runtime configuration");
-assert.match(settings, /Ma propre clé API/, "BYOK UI option missing");
+assert.match(settings, /Cloud — ma clé API/, "BYOK UI option missing");
 assert.match(settings, /Tester la connexion/, "connection test UI missing");
 assert.match(settings, /Supprimer la clé/, "key deletion UI missing");
 assert.match(migration, /ai_provider_secrets/, "secret table migration missing");
