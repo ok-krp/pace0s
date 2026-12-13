@@ -241,8 +241,12 @@ includes(sport, "Active d’abord « Synchronisation entre appareils » pour imp
 includes(sport, "if (!cloudSaved) throw new Error");
 includes(sport, "async function requireCurrentSportCloudConsent(userId: string)");
 includes(sport, '.from("legal_consent")');
-includes(sport, '.order("updated_at", { ascending: false })');
-includes(sport, "options.sync_cloud !== true");
+includes(sport, '.select("opts")');
+includes(sport, '.eq("eula_version", LEGAL_VERSIONS.eula)');
+includes(sport, '.eq("privacy_version", LEGAL_VERSIONS.privacy)');
+includes(sport, '.order("consented_at", { ascending: false })');
+includes(sport, "opts.sync_cloud !== true");
+excludes(sport, '.select("options")', "Sport consent must use the deployed legal_consent.opts column");
 includes(sport, "await requireCurrentSportCloudConsent(userId)");
 includes(sport, "await requireCurrentSportCloudConsent(auth.user.id)");
 includes(sport, "if (!isLegalCategoryAllowed(\"sync_cloud\")) {");
