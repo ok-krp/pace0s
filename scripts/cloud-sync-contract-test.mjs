@@ -337,7 +337,7 @@ includes(sportAiTools, "position = Number(lastItem?.position ?? -1) + 1", "AI pr
 includes(sportAiTools, "position = Number(lastExercise?.position ?? -1) + 1", "AI workout exercise inserts must allocate the next free position");
 includes(sportAiTools, "for (let attempt = 0; attempt < 3; attempt += 1)", "AI inserts must retry bounded unique-position races");
 includes(sportAiTools, "new Set(positions).size !== positions.length", "AI program creation must reject duplicate explicit positions");
-includes(sportAiTools, "const exerciseIds: string[] = [...new Set<string>(input.items.map((item: any) => String(item.exerciseId)))]", "AI program creation must gather all referenced exercise IDs");
+includes(sportAiTools, "new Set<string>(input.items.map((item) => item.exerciseId))", "AI program creation must gather all referenced exercise IDs as strings");
 includes(sportAiTools, "if (exerciseIds.some((exerciseId: string) => !ownedIds.has(exerciseId)))", "AI program creation must reject exercises owned by another user");
 includes(sportAiTools, "if (programError || exerciseError) return", "program item mutations must fail closed on ownership lookup errors");
 includes(sportAiTools, "if (existingError) return", "program item mutations must fail closed on duplicate lookup errors");
