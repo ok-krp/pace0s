@@ -874,7 +874,10 @@ function SportPage() {
     const { data: userData, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
     if (!userData.user) throw new Error("Aucun utilisateur Supabase connecté.");
-    if (session.ownerUserId && session.ownerUserId !== userData.user.id) {
+    if (!session.ownerUserId) {
+      throw new Error("Le propriétaire de cette séance n’est pas connu. Importe-la manuellement après avoir vérifié qu’elle appartient à ce compte.");
+    }
+    if (session.ownerUserId !== userData.user.id) {
       throw new Error("Cette séance appartient à un autre compte. Change de compte ou importe-la manuellement après vérification.");
     }
 
@@ -1128,8 +1131,12 @@ function SportPage() {
     setLegacyImporting(true);
     let imported = 0;
     try {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!auth.user) throw new Error("Session utilisateur indisponible.");
+      const confirmedOwnerUserId = auth.user.id;
       for (const session of localOnlySessions) {
-        const cloudSaved = await persistCloudSession({ ...session, isTemporary: false }, exs, false);
+        const cloudSaved = await persistCloudSession({ ...session, ownerUserId: confirmedOwnerUserId, isTemporary: false }, exs, false);
         if (!cloudSaved) throw new Error("Le consentement cloud a été désactivé pendant l’importation.");
         imported += 1;
         setCloudSessionIds((current) => new Set([...current, session.id]));
