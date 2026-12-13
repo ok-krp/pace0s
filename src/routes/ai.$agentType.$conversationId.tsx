@@ -121,7 +121,7 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
         throw fetchError instanceof Error ? new Error(described) : new Error(described);
       } finally { clearTimeout(timeout); }
     },
-    prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30) } }),
+    prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30), localDate: todayKey() } }),
     body: { conversationId, agentType, ephemeral, localDate },
   }), [agentType, conversationId, ephemeral, localDate]);
   const sendAutomaticallyWhen = useMemo(() => ({ messages }: { messages: UIMessage[] }) => {
