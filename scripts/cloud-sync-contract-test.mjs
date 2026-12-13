@@ -295,11 +295,12 @@ includes(sport, "Cette séance a été modifiée sur un autre appareil");
 includes(sport, "Cet exercice a été modifié sur un autre appareil");
 
 
-includes(sport, "const localSnapshot = progs.find((item) => item.id === program.id)");
+includes(sport, "const baseSnapshot = expectedBaseSnapshot === undefined");
+includes(sport, "? progs.find((item) => item.id === program.id) ?? null");
 includes(sport, "remoteItemsComparable");
 includes(sport, "Cette séance a été modifiée sur un autre appareil");
-includes(sport, "const localSnapshot = exs.find((item) => item.id === exercise.id)");
-includes(sport, "const snapshotMatches = !!localSnapshot");
+includes(sport, "? exs.find((item) => item.id === exercise.id) ?? null");
+includes(sport, "const matchesBase = matchesSnapshot(comparisonSnapshot)");
 includes(sport, "Cet exercice a été modifié sur un autre appareil");
 
 
