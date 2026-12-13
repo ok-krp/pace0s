@@ -173,6 +173,22 @@ includes(sportBroadcast, "AFTER INSERT OR UPDATE OR DELETE ON public.sport_worko
 includes(sportBroadcast, "AFTER INSERT OR UPDATE OR DELETE ON public.sport_progression_targets");
 includes(sportBroadcast, "'sport_data_changed'");
 includes(sportBroadcast, "'pace-user-state:' || v_user_id::text");
+for (const table of [
+  "sport_exercises",
+  "sport_programs",
+  "sport_program_items",
+  "sport_workout_exercises",
+  "sport_workout_sets",
+]) {
+  includes(
+    sportBroadcast,
+    `CREATE TRIGGER ${table}_broadcast_event`,
+    `normalized Sport child changes must broadcast: ${table}`,
+  );
+}
+includes(sportBroadcast, "FROM public.sport_workout_sessions AS s");
+includes(sportBroadcast, "FROM public.sport_workout_exercises AS e");
+includes(sportBroadcast, "FROM public.sport_programs AS p");
 
 // Database writes are server-ordered: older timestamps cannot replace newer canonical state.
 const monotonicMigration = read("supabase/migrations/20260926192000_server_ordered_cloud_sync_monotonic_writes.sql");
