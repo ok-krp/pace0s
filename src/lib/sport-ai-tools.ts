@@ -227,7 +227,8 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
   const startWorkout = tool({ description: "Démarrer et persister une séance Sport.", inputSchema: z.object({ id: z.string().uuid().optional(), programId: z.string().uuid().optional(), name: z.string().min(1), workoutDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(), startedAt: z.string().datetime().optional(), notes: z.string().optional() }),
     execute: guard("start_workout", async (input) => {
       const id = input.id ?? uuid();
-      const { error } = await client.from("sport_workout_sessions").insert({ id, user_id: userId, program_id: input.programId ?? null, name: input.name.trim(), workout_date: input.workoutDate ?? new Date().toISOString().slice(0, 10), started_at: input.startedAt ?? new Date().toISOString(), notes: input.notes ?? null });
+      // AI-created workouts are durable user sessions, not disposable temporary AI previews.
+      const { error } = await client.from("sport_workout_sessions").insert({ id, user_id: userId, program_id: input.programId ?? null, name: input.name.trim(), workout_date: input.workoutDate ?? new Date().toISOString().slice(0, 10), started_at: input.startedAt ?? new Date().toISOString(), notes: input.notes ?? null, is_temporary: false });
       if (error) { await logAction("start_workout", "Échec démarrage séance", input, "failed"); return { ok: false, message: "Démarrage de la séance impossible." }; }
       await logAction("start_workout", `Séance ${input.name} démarrée`, { ...input, id }, "executed"); return { ok: true, id, message: `Séance « ${input.name} » démarrée.` };
     }) });
