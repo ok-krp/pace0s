@@ -20,6 +20,9 @@ const aiProviderServer = read("src/lib/ai-provider.server.ts");
 const aiChatServer = read("src/lib/ai-chat.server.ts");
 const aiConsentServer = read("src/lib/ai-consent.server.ts");
 const healthFunctions = read("src/lib/health.functions.ts");
+const flutterCompliance = read("pace_flutter/lib/core/compliance/compliance_service.dart");
+const flutterSettings = read("pace_flutter/lib/features/more/more_page.dart");
+const flutterHealthPage = read("pace_flutter/lib/features/health/health_page.dart");
 const nutritionAdviceStart = nutritionAi.indexOf("export const nutritionAdvice");
 const nutritionAdvice = nutritionAi.slice(nutritionAdviceStart);
 
@@ -396,5 +399,26 @@ includes(aiConsentServer, '.eq("legal_version", LEGAL_VERSIONS.eula)');
 includes(aiConsentServer, '.eq("policy_version", LEGAL_VERSIONS.privacy)');
 includes(aiConsentServer, 'latest.get("health_data") === true && latest.get("health_cloud_sync") === true');
 excludes(healthFunctions, '.from("consent_records").select("granted")', "E2EE health reads and writes must use the shared current-version consent resolver");
+
+// Flutter must share the same current legal versions and consent storage as Web.
+includes(flutterCompliance, "static const String currentLegalVersion = '2026-07-10'");
+includes(flutterCompliance, "static const String currentPolicyVersion = '2026-07-10'");
+includes(flutterCompliance, "if (consentType == 'sync_cloud')");
+includes(flutterCompliance, "_recordLegalConsentOption(value, user.id, granted)");
+includes(flutterCompliance, ".from('legal_consent')");
+includes(flutterCompliance, ".eq('eula_version', currentLegalVersion)");
+includes(flutterCompliance, ".eq('privacy_version', currentPolicyVersion)");
+const flutterHasConsentStart = flutterCompliance.indexOf("Future<bool> hasConsent(");
+const flutterHasConsent = flutterCompliance.slice(flutterHasConsentStart);
+assert.ok(flutterHasConsentStart >= 0);
+includes(flutterHasConsent, ".eq('legal_version', currentLegalVersion)");
+includes(flutterHasConsent, ".eq('policy_version', currentPolicyVersion)");
+includes(flutterSettings, ".eq('legal_version', PaceComplianceService.currentLegalVersion)");
+includes(flutterSettings, ".eq('policy_version', PaceComplianceService.currentPolicyVersion)");
+includes(flutterSettings, "legalVersion: PaceComplianceService.currentLegalVersion");
+includes(flutterSettings, "policyVersion: PaceComplianceService.currentPolicyVersion");
+excludes(flutterSettings, "2026-09-20", "Flutter settings must not write stale/different consent versions");
+includes(flutterHealthPage, "compliance.hasConsent('health_data')");
+includes(flutterHealthPage, "compliance.hasConsent('health_cloud_sync')");
 
 console.log("cloud-sync-contract-test: PASS");
