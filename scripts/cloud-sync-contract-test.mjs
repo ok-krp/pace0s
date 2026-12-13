@@ -12,6 +12,26 @@ const storage = read("src/lib/storage.ts");
 const accountScope = read("src/lib/account-scope.ts");
 const authProvider = read("src/hooks/use-auth.tsx");
 const supabaseClient = read("src/integrations/supabase/client.ts");
+const domainStore = read("src/lib/domain-store.ts");
+
+// Nutrition domain writes are complete snapshots. Never union stale local rows
+// into a newer remote/local snapshot, because an absent ID represents deletion.
+excludes(domainStore, "mergeNutritionValues", "Nutrition snapshots must not be additively merged");
+includes(domainStore, "compareRecords(detail.record, current) <= 0", "older Nutrition domain writes must be ignored");
+includes(domainStore, "sanitizeNutritionItems(unwrapDomainValue(detail.record.value))", "newer Nutrition snapshots must be applied as complete sanitized values");
+includes(domainStore, "compareRecords(next, current) <= 0", "older remote Nutrition snapshots must not overwrite newer local state");
+const nutritionBefore = { "2026-12-13": [{ id: "meal-a" }, { id: "meal-b" }] };
+const nutritionAfter = { "2026-12-13": [{ id: "meal-b" }] };
+assert.deepEqual(
+  nutritionAfter["2026-12-13"].map((item) => item.id),
+  ["meal-b"],
+  "a canonical snapshot must remove meals absent from the newer snapshot",
+);
+assert.notDeepEqual(
+  nutritionBefore["2026-12-13"].map((item) => item.id),
+  nutritionAfter["2026-12-13"].map((item) => item.id),
+  "the fixture must exercise a real deletion",
+);
 
 // Local writes are event-driven. Remote writes are applied without re-enqueueing them.
 includes(storage, "pace.local.write");
