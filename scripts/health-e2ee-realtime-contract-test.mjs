@@ -14,6 +14,7 @@ assert.ok(source.includes("const channelName = `pace-user-state:${user.id}`;"), 
 assert.match(source, /isLegalCategoryAllowed\("sync_cloud"\)/, "health realtime must respect cloud-sync consent");
 assert.ok(callbackRegistration > channelSetup, "health E2EE postgres_changes callback must be registered after channel creation");
 assert.ok(subscribe > callbackRegistration, "health E2EE channel must subscribe only after postgres_changes callbacks are registered");
+assert.match(source, /window\.setInterval\(\(\) => \{[\s\S]*refresh\(\)[\s\S]*\}, 60_000\)/, "Health must reconcile periodically if Realtime is unavailable");
 
 
 assert.match(source, /supabase\.removeChannel\(current\)/);
