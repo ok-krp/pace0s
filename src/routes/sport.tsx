@@ -340,9 +340,10 @@ function SportPage() {
       if (sessionError) throw sessionError;
       const userId = sessionData.session?.user.id;
       if (!userId || (requestedUserId && requestedUserId !== userId)) return false;
-      const queue = readSportNormalizedOutbox(userId);
-      for (const operation of queue) {
+      while (true) {
         if (!navigator.onLine || !isLegalCategoryAllowed("sync_cloud")) return false;
+        const operation = readSportNormalizedOutbox(userId)[0];
+        if (!operation) return true;
         const { data: currentSession, error: currentSessionError } = await supabase.auth.getSession();
         if (currentSessionError) throw currentSessionError;
         if (currentSession.session?.user.id !== userId) return false;
@@ -370,7 +371,6 @@ function SportPage() {
         }
         removeSportNormalizedOperation(userId, operation.id);
       }
-      return true;
     } catch (error) {
       console.warn("[sport] normalized outbox flush failed", error instanceof Error ? error.message : "unknown");
       return false;
