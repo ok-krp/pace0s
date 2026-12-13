@@ -432,12 +432,7 @@ includes(flutterHealthPage, "compliance.hasConsent('health_cloud_sync')");
 includes(flutterHealthPage, "bool stillSameUser()");
 includes(flutterHealthPage, "if (!stillSameUser()) throw StateError", "Native Health reads and uploads must stay bound to the initiating account");
 
-console.log("cloud-sync-contract-test: PASS");
-
-const sportStateHardening = readFileSync(
-  new URL("../supabase/migrations/20261213210000_harden_legacy_sport_state_sync.sql", import.meta.url),
-  "utf8",
-);
+const sportStateHardening = read("supabase/migrations/20261213210000_harden_legacy_sport_state_sync.sql");
 includes(sportStateHardening, "set search_path = ''");
 includes(sportStateHardening, "auth.uid() <> v_user");
 includes(sportStateHardening, "where public.sport_workout_sessions.user_id = v_user");
@@ -449,3 +444,5 @@ includes(userStateCas, "SET search_path = ''");
 includes(userStateCas, "updated_at = p_expected_updated_at");
 includes(userStateCas, "ON CONFLICT (user_id, key) DO NOTHING");
 includes(userStateCas, "jsonb_build_object('accepted', accepted, 'updated_at', committed_at)");
+
+console.log("cloud-sync-contract-test: PASS");
