@@ -7,6 +7,7 @@ import { encryptHealthPayload } from "@/lib/health.crypto";
 import type { NativeHealthConnect } from "@/lib/health-connect-bridge";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { LEGAL_VERSIONS } from "@/lib/legal";
 
 type AppleHealthBridge = { _receive?: (payload: { ok?: boolean; status?: string; error?: string; samples?: Array<{ ts: string; type: string; value: number; source: string }> }) => void };
 
@@ -31,6 +32,8 @@ export function HealthSourcesSection() {
         .from("consent_records")
         .select("consent_type,granted,created_at")
         .in("consent_type", ["health_data", "health_cloud_sync"])
+        .eq("legal_version", LEGAL_VERSIONS.eula)
+        .eq("policy_version", LEGAL_VERSIONS.privacy)
         .order("created_at", { ascending: false });
       if (!active) return;
       const latest = new Map<string, boolean>();
