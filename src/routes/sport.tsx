@@ -421,9 +421,9 @@ function SportPage() {
     setExs((previous) => {
       const index = previous.findIndex((item) => item.id === normalized.id);
       if (index >= 0) {
-        const next = [...previous];
-        next[index] = normalized;
-        return next;
+        const updated = [...previous];
+        updated[index] = normalized;
+        return updated;
       }
       return [...previous, normalized];
     });
@@ -470,9 +470,9 @@ function SportPage() {
     setProgs((previous) => {
       const index = previous.findIndex((item) => item.id === normalizedProgram.id);
       if (index >= 0) {
-        const next = [...previous];
-        next[index] = normalizedProgram;
-        return next;
+        const updated = [...previous];
+        updated[index] = normalizedProgram;
+        return updated;
       }
       return [...previous, normalizedProgram];
     });
