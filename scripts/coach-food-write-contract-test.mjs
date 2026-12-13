@@ -22,6 +22,8 @@ assert.match(chat, /for \(let attempt = 0; attempt < 4; attempt \+= 1\)/, "Coach
 assert.match(chat, /async function syncNutritionStateFromDb[\s\S]*readCanonicalDay[\s\S]*reconcileItems[\s\S]*latestTotals\[day\]/, "Nutrition projection retries must preserve the latest other-day state and re-read canonical food_log");
 assert.match(chat, /Écriture concurrente refusée pour/);
 assert.match(chat, /const isFoodLogUuid = \(id: unknown\)/);
+assert.match(chat, /Object\.entries\(value as Record<string, unknown>\)\.map\(\(\[date, rawItems\]\)/, "Nutrition mirror must validate untrusted user_state day values before iterating");
+assert.match(chat, /rawItems\.filter\(\(item\): item is Record<string, unknown> =>[\s\S]*!Array\.isArray\(item\)/, "Nutrition mirror must ignore malformed nested snapshot rows");
 assert.match(chat, /legacyRows = previousDay\.filter\(\(item\) => !isFoodLogUuid\(item\.id\)\)/, "Coach Nutrition snapshots must retain legacy non-UUID native entries");
 assert.match(chat, /item\.pendingFoodLog === true[\s\S]*!canonicalIds\.has\(String\(item\.id\)\)/, "Coach Nutrition snapshots must retain UUID meals awaiting offline upload");
 assert.match(chat, /latestItemsForTotals = await readUserState\(client, userId, "pace\.nutrition\.items"\)/, "totals retries must use the latest full item snapshot");
