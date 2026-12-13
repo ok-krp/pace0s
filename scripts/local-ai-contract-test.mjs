@@ -81,6 +81,7 @@ assert.match(coachRoute, /Si le profil est Coach[\s\S]*BUILD IA/);
 assert.match(coachRoute, /Cette demande nécessite une action ou une lecture des données Pace/);
 assert.match(coachRoute, /if \(localMode\)/);
 assert.match(coachRoute, /generateLocalBuildTask/);
+assert.ok(coachRoute.includes("/\\b(?:crée|créer|ouvre|ouvrir"), "BUILD task intent detection must use real JavaScript word-boundary tokens");
 assert.match(local, /generateLocalAi\(\s*messages: LocalAiMessage\[\],\s*agent: LocalAiAgent = "coach"/);
 assert.match(local, /if \(!isLocalAiEnabled\(agent\)\)/, "local text generation must validate the selected agent");
 assert.ok(coachRoute.includes("], agentType);"), "the chat must pass Coach or BUILD as the local AI agent");
