@@ -229,7 +229,7 @@ includes(sport, "Connecte-toi pour vérifier que cet exercice");
 includes(sport, 'from("sport_program_items").select("program_id")');
 includes(sport, 'from("sport_workout_exercises").select("session_id")');
 includes(sport, "await persistProgramToCloud(localProgram)");
-includes(sport, "Consentement « Synchronisation entre appareils » requis pour enregistrer une séance dans le cloud.");
+includes(sport, "Le consentement « Synchronisation entre appareils » n’est plus actif sur ce compte. La modification reste locale.");
 includes(sport, "onSaveProgram={saveProgramFromUi}");
 includes(sport, "onDeleteProgram={deleteProgramFromUi}");
 includes(sport, "onSaveExercise={saveExerciseFromUi}");
