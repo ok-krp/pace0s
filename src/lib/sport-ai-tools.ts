@@ -42,6 +42,94 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
     }
   };
 
+  const mutateSportStateArray = async (
+    key: "pace.sport.exercises" | "pace.sport.programs",
+    mutate: (items: Array<Record<string, unknown>>) => Array<Record<string, unknown>>,
+  ) => {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const { data: row, error: readError } = await client.from("user_state")
+        .select("value")
+        .eq("user_id", userId)
+        .eq("key", key)
+        .maybeSingle();
+      if (readError) throw readError;
+      const current = Array.isArray(row?.value)
+        ? row.value.filter((item): item is Record<string, unknown> => !!item && typeof item === "object" && !Array.isArray(item))
+        : [];
+      const next = mutate(current);
+      const { data, error } = await client.rpc("upsert_user_state_if_newer", {
+        p_user_id: userId,
+        p_key: key,
+        p_value: next as never,
+        p_updated_at: new Date().toISOString(),
+        p_updated_by: "coach_ai",
+      });
+      if (error) throw error;
+      const accepted = data === true || (
+        !!data && typeof data === "object" && (data as { accepted?: unknown }).accepted === true
+      );
+      if (accepted) return;
+    }
+    throw new Error("La synchronisation de l'état Sport a été rejetée après plusieurs conflits. Réessayez.");
+  };
+
+  const syncExerciseSnapshot = async (exerciseId: string) => {
+    const { data, error } = await client.from("sport_exercises")
+      .select("id,name,muscle,equipment,notes,default_sets,default_reps,default_weight,rest_sec")
+      .eq("id", exerciseId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) throw error;
+    await mutateSportStateArray("pace.sport.exercises", (items) => {
+      const without = items.filter((item) => item.id !== exerciseId);
+      if (!data) return without;
+      return [...without, {
+        id: String(data.id),
+        name: String(data.name),
+        muscle: String(data.muscle),
+        ...(data.equipment == null ? {} : { equipment: String(data.equipment) }),
+        ...(data.notes == null ? {} : { notes: String(data.notes) }),
+        ...(data.default_sets == null ? {} : { defaultSets: Number(data.default_sets) }),
+        ...(data.default_reps == null ? {} : { defaultReps: Number(data.default_reps) }),
+        ...(data.default_weight == null ? {} : { defaultWeight: Number(data.default_weight) }),
+        ...(data.rest_sec == null ? {} : { restSec: Number(data.rest_sec) }),
+      }];
+    });
+  };
+
+  const syncProgramSnapshot = async (programId: string) => {
+    const { data, error } = await client.from("sport_programs")
+      .select("id,name,emoji,days,sport_program_items(exercise_id,position,sets,reps,weight,rest_sec)")
+      .eq("id", programId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) throw error;
+    await mutateSportStateArray("pace.sport.programs", (items) => {
+      const previous = items.find((item) => item.id === programId);
+      const without = items.filter((item) => item.id !== programId);
+      if (!data) return without;
+      const rows = Array.isArray(data.sport_program_items) ? data.sport_program_items : [];
+      const programItems = rows
+        .slice()
+        .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
+        .map((item) => ({
+          exerciseId: String(item.exercise_id),
+          sets: Number(item.sets),
+          reps: Number(item.reps),
+          ...(item.weight == null ? {} : { weight: Number(item.weight) }),
+          ...(item.rest_sec == null ? {} : { restSec: Number(item.rest_sec) }),
+        }));
+      return [...without, {
+        id: String(data.id),
+        name: String(data.name),
+        emoji: String(data.emoji),
+        days: Array.isArray(data.days) ? data.days.map(Number) : [],
+        items: programItems,
+        ...(previous?.isArchived === true ? { isArchived: true } : {}),
+      }];
+    });
+  };
+
   const exerciseSchema = z.object({
     id: z.string().uuid().optional(), name: z.string().min(1), muscle: z.string().min(1), equipment: z.string().optional(), notes: z.string().optional(),
     defaultSets: z.number().int().positive().optional(), defaultReps: z.number().int().positive().optional(), defaultWeight: z.number().nonnegative().optional(), restSec: z.number().int().nonnegative().optional(),
@@ -51,9 +139,10 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
     execute: guard("create_exercise", async (input) => {
       const id = input.id ?? uuid();
       const { data: existing } = await client.from("sport_exercises").select("id,name").eq("user_id", userId).ilike("name", input.name.trim()).maybeSingle();
-      if (existing) return { ok: true, id: existing.id, message: `Exercice « ${existing.name} » déjà présent dans Sport.` };
+      if (existing) { await syncExerciseSnapshot(existing.id); return { ok: true, id: existing.id, message: `Exercice « ${existing.name} » déjà présent dans Sport.` }; }
       const { error } = await client.from("sport_exercises").insert({ id, user_id: userId, name: input.name.trim(), muscle: input.muscle.trim(), equipment: input.equipment ?? null, notes: input.notes ?? null, default_sets: input.defaultSets ?? null, default_reps: input.defaultReps ?? null, default_weight: input.defaultWeight ?? null, rest_sec: input.restSec ?? null });
       if (error) { await logAction("create_exercise", `Échec création exercice ${input.name}`, input, "failed"); return { ok: false, message: "Création de l’exercice impossible." }; }
+      await syncExerciseSnapshot(id);
       await logAction("create_exercise", `Exercice ${input.name} créé`, { ...input, id }, "executed");
       return { ok: true, id, message: `Exercice « ${input.name} » créé dans Sport.` };
     }) });
@@ -62,6 +151,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
     execute: guard("update_exercise", async (input) => {
       const { data, error } = await client.rpc("sport_update_exercise", { p_id: input.id, p_name: input.name, p_muscle: input.muscle, p_equipment: input.equipment ?? null, p_notes: input.notes ?? null, p_default_sets: input.defaultSets ?? null, p_default_reps: input.defaultReps ?? null, p_default_weight: input.defaultWeight ?? null, p_rest_sec: input.restSec ?? null });
       if (error || data !== true) { await logAction("update_exercise", "Échec modification exercice", input, "failed"); return { ok: false, message: "Exercice introuvable ou modification refusée." }; }
+      await syncExerciseSnapshot(input.id);
       await logAction("update_exercise", `Exercice ${input.name} modifié`, input, "executed");
       return { ok: true, id: input.id, message: `Exercice « ${input.name} » modifié.` };
     }) });
@@ -70,6 +160,8 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
     execute: guard("delete_exercise", async (input) => {
       const { data, error } = await client.rpc("sport_delete_exercise", { p_id: input.id });
       if (error || data !== true) { await logAction("delete_exercise", "Échec suppression exercice", input, "failed"); return { ok: false, message: "Exercice introuvable ou suppression refusée." }; }
+      await syncExerciseSnapshot(input.id);
+      await mutateSportStateArray("pace.sport.programs", (items) => items.map((program) => ({ ...program, items: Array.isArray(program.items) ? (program.items as Array<Record<string, unknown>>).filter((item) => item.exerciseId !== input.id) : [] })));
       await logAction("delete_exercise", "Exercice supprimé", input, "executed");
       return { ok: true, id: input.id, message: "Exercice supprimé de Sport." };
     }) });
@@ -78,13 +170,14 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
     execute: guard("create_program", async (input) => {
       const id = input.id ?? uuid();
       const { data: existing } = await client.from("sport_programs").select("id,name").eq("user_id", userId).ilike("name", input.name.trim()).maybeSingle();
-      if (existing) return { ok: true, id: existing.id, message: `Programme « ${existing.name} » déjà présent.` };
+      if (existing) { await syncProgramSnapshot(existing.id); return { ok: true, id: existing.id, message: `Programme « ${existing.name} » déjà présent.` }; }
       const { error } = await client.from("sport_programs").insert({ id, user_id: userId, name: input.name.trim(), emoji: input.emoji ?? "🏋️", days: input.days });
       if (error) { await logAction("create_program", "Échec création programme", input, "failed"); return { ok: false, message: "Création du programme impossible." }; }
       if (input.items.length) {
         const { error: itemError } = await client.from("sport_program_items").insert(input.items.map((item: any, index: number) => ({ program_id: id, exercise_id: item.exerciseId, position: item.position ?? index, sets: item.sets, reps: item.reps, weight: item.weight ?? null, rest_sec: item.restSec ?? null })));
         if (itemError) { await client.from("sport_programs").delete().eq("id", id).eq("user_id", userId); await logAction("create_program", "Échec ajout exercices au programme", input, "failed"); return { ok: false, message: "Programme créé mais ses exercices n’ont pas pu être enregistrés; opération annulée." }; }
       }
+      await syncProgramSnapshot(id);
       await logAction("create_program", `Programme ${input.name} créé`, { ...input, id }, "executed");
       return { ok: true, id, message: `Programme « ${input.name} » créé dans Sport.` };
     }) });
@@ -93,6 +186,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
     execute: guard("update_program", async (input) => {
       const { data, error } = await client.rpc("sport_update_program", { p_id: input.id, p_name: input.name ?? null, p_emoji: input.emoji ?? null, p_days: input.days ?? null });
       if (error || data !== true) { await logAction("update_program", "Échec modification programme", input, "failed"); return { ok: false, message: "Programme introuvable ou modification refusée." }; }
+      await syncProgramSnapshot(input.id);
       await logAction("update_program", "Programme modifié", input, "executed"); return { ok: true, id: input.id, message: "Programme Sport modifié." };
     }) });
 
@@ -100,6 +194,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
     execute: guard("delete_program", async (input) => {
       const { data, error } = await client.rpc("sport_delete_program", { p_id: input.id });
       if (error || data !== true) { await logAction("delete_program", "Échec suppression programme", input, "failed"); return { ok: false, message: "Programme introuvable ou suppression refusée." }; }
+      await mutateSportStateArray("pace.sport.programs", (items) => items.filter((item) => item.id !== input.id));
       await logAction("delete_program", "Programme supprimé", input, "executed"); return { ok: true, id: input.id, message: "Programme supprimé de Sport." };
     }) });
 
@@ -109,15 +204,17 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       if (input.operation === "remove") {
         const { error } = await client.from("sport_program_items").delete().eq("program_id", input.programId).eq("exercise_id", input.exerciseId);
         if (error) { await logAction("remove_exercise_from_program", "Échec retrait exercice", input, "failed"); return { ok: false, message: "Retrait de l’exercice impossible." }; }
+        await syncProgramSnapshot(input.programId);
         await logAction("remove_exercise_from_program", "Exercice retiré du programme", input, "executed"); return { ok: true, message: "Exercice retiré du programme." };
       }
       const { data: program } = await client.from("sport_programs").select("id").eq("id", input.programId).eq("user_id", userId).maybeSingle();
       const { data: exercise } = await client.from("sport_exercises").select("id").eq("id", input.exerciseId).eq("user_id", userId).maybeSingle();
       if (!program || !exercise) return { ok: false, message: "Programme ou exercice introuvable." };
       const { data: existing } = await client.from("sport_program_items").select("id").eq("program_id", input.programId).eq("exercise_id", input.exerciseId).maybeSingle();
-      if (existing) return { ok: true, id: existing.id, message: "Exercice déjà présent dans le programme." };
+      if (existing) { await syncProgramSnapshot(input.programId); return { ok: true, id: existing.id, message: "Exercice déjà présent dans le programme." }; }
       const { data: item, error } = await client.from("sport_program_items").insert({ program_id: input.programId, exercise_id: input.exerciseId, position: input.position ?? 0, sets: input.sets ?? 3, reps: input.reps ?? 8, weight: input.weight ?? null, rest_sec: input.restSec ?? null }).select("id").single();
       if (error || !item) { await logAction("add_exercise_to_program", "Échec ajout exercice", input, "failed"); return { ok: false, message: "Ajout de l’exercice au programme impossible." }; }
+      await syncProgramSnapshot(input.programId);
       await logAction("add_exercise_to_program", "Exercice ajouté au programme", { ...input, id: item.id }, "executed"); return { ok: true, id: item.id, message: "Exercice ajouté au programme." };
     }) });
 
