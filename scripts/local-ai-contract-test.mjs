@@ -13,6 +13,9 @@ const progression = read("src/lib/sport-progression.server.ts");
 const nutritionEngine = read("src/lib/nutrition-engine.ts");
 const nutritionAiServer = read("src/lib/nutrition-ai.functions.ts");
 const aiConsentServer = read("src/lib/ai-consent.server.ts");
+const sportProgressionRoute = read("src/routes/sport.tsx");
+const sportProgressionServer = read("src/lib/sport-progression.server.ts");
+const sportProgressionFunction = read("src/lib/sport-progression.functions.ts");
 const productSearch = read("src/lib/openfoodfacts.ts");
 
 
@@ -97,6 +100,10 @@ assert.match(nutritionAiServer, /findDishReference\(parsed\.dish_name, context\.
 assert.match(nutritionAiServer, /calculateReferenceBasedNutrition\([\s\S]*context\.supabase\)/);
 assert.match(nutritionAiServer, /hasCurrentAiProcessingConsent\(context\.supabase, context\.userId\)/);
 assert.match(aiConsentServer, /\.from\("consent_records"\)[\s\S]*\.eq\("consent_type", "ai_processing"\)/);
+assert.match(sportProgressionRoute, /localOnly: isLocalAiEnabled\("coach"\)/);
+assert.match(sportProgressionFunction, /localOnly: z\.boolean\(\)\.optional\(\)\.default\(false\)/);
+assert.match(sportProgressionServer, /if \(data\.localOnly\) \{[\s\S]*return \{ targets: fallback, source: "fallback" as const \};[\s\S]*const runtime = await getAiRuntimeConfig/);
+
 
 
 console.log("local-ai-contract-test: PASS");
