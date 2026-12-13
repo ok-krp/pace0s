@@ -15,6 +15,9 @@ const supabaseClient = read("src/integrations/supabase/client.ts");
 const domainStore = read("src/lib/domain-store.ts");
 const appSidebar = read("src/components/AppSidebar.tsx");
 const appStyles = read("src/styles.css");
+const nutritionAi = read("src/lib/nutrition-ai.functions.ts");
+const nutritionAdviceStart = nutritionAi.indexOf("export const nutritionAdvice");
+const nutritionAdvice = nutritionAi.slice(nutritionAdviceStart);
 
 // Nutrition domain writes are complete snapshots. Never union stale local rows
 // into a newer remote/local snapshot, because an absent ID represents deletion.
@@ -340,5 +343,11 @@ apply({ value: "device-B", updatedAt: "2026-08-20T10:01:00.000Z" });
 apply({ value: "stale-device-A", updatedAt: "2026-08-20T10:00:30.000Z" });
 apply({ value: "duplicate-B", updatedAt: "2026-08-20T10:01:00.000Z" });
 assert.equal(state.value, "device-B");
+
+// Nutrition advice and photo analysis must share the same current AI-consent resolver.
+assert.ok(nutritionAdviceStart >= 0, "Nutrition advice server function must exist");
+includes(nutritionAdvice, "hasCurrentAiProcessingConsent(context.supabase, context.userId)");
+excludes(nutritionAdvice, "LEGAL_VERSIONS", "Nutrition advice must not reference an unimported or stale consent version constant");
+excludes(nutritionAdvice, '.from("legal_consent")', "Nutrition advice must use the shared current-consent resolver");
 
 console.log("cloud-sync-contract-test: PASS");
