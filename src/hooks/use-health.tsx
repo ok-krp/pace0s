@@ -6,6 +6,7 @@ import { migrateLegacyHealthSamplesToE2ee } from "@/lib/health.migration";
 import { backfillHealthE2eeDedupeHashes } from "@/lib/health.dedupe.backfill";
 import { useAuth } from "@/hooks/use-auth";
 import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
+import { isLegalCategoryAllowed } from "@/lib/legal";
 
 export type HealthToday = {
   steps: number; kcalActive: number; kcalTotal: number; distanceM: number; sleepMin: number; exerciseMin: number;
@@ -218,39 +219,61 @@ export function useHealthToday() {
       }, 150);
     };
 
-    const channelName = `pace-health-e2ee-${user.id}`;
+    // Private channel authorization is scoped to the existing account topic.
+    // The health table itself remains protected by its own RLS and publication.
+    const channelName = `pace-user-state:${user.id}`;
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let cancelled = false;
+    let connecting = false;
+
+    const stopRealtime = () => {
+      const current = channel;
+      channel = null;
+      if (current) void supabase.removeChannel(current);
+    };
 
     const subscribeRealtime = async () => {
-      const existing = supabase.getChannels().find((candidate) => candidate.topic === `realtime:${channelName}`);
-      if (existing) {
-        await supabase.removeChannel(existing);
-      }
-      if (cancelled) return;
+      if (cancelled || channel || connecting || !isLegalCategoryAllowed("sync_cloud")) return;
+      connecting = true;
+      try {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError || !sessionData.session?.access_token) return;
+        await supabase.realtime.setAuth(sessionData.session.access_token);
+        if (cancelled || !isLegalCategoryAllowed("sync_cloud") || channel) return;
 
-      channel = createPrivateRealtimeChannel(channelName);
-      channel.on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "health_samples_e2ee",
-          filter: `user_id=eq.${user.id}`,
-        },
-        scheduleRefresh,
-      );
-      void channel.subscribe();
+        const nextChannel = createPrivateRealtimeChannel(channelName);
+        channel = nextChannel;
+        nextChannel.on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "health_samples_e2ee",
+            filter: `user_id=eq.${user.id}`,
+          },
+          scheduleRefresh,
+        );
+        void nextChannel.subscribe();
+      } finally {
+        connecting = false;
+      }
+    };
+
+    const onLegalChanged = () => {
+      if (isLegalCategoryAllowed("sync_cloud")) void subscribeRealtime();
+      else stopRealtime();
     };
 
     void subscribeRealtime();
+    window.addEventListener("pace.legal.changed", onLegalChanged);
 
     return () => {
       cancelled = true;
       window.removeEventListener("pace.health.changed", handler);
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("pace.legal.changed", onLegalChanged);
       if (refreshTimer) clearTimeout(refreshTimer);
-      if (channel) void supabase.removeChannel(channel);
+      stopRealtime();
     };
   }, [refresh, user]);
 
