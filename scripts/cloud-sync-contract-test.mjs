@@ -13,6 +13,8 @@ const accountScope = read("src/lib/account-scope.ts");
 const authProvider = read("src/hooks/use-auth.tsx");
 const supabaseClient = read("src/integrations/supabase/client.ts");
 const domainStore = read("src/lib/domain-store.ts");
+const appSidebar = read("src/components/AppSidebar.tsx");
+const appStyles = read("src/styles.css");
 
 // Nutrition domain writes are complete snapshots. Never union stale local rows
 // into a newer remote/local snapshot, because an absent ID represents deletion.
@@ -32,6 +34,15 @@ assert.notDeepEqual(
   nutritionAfter["2026-12-13"].map((item) => item.id),
   "the fixture must exercise a real deletion",
 );
+
+// Mobile navigation is a full-height, scroll-safe drawer with pinned Profile/Settings links.
+includes(appSidebar, "createPortal(");
+includes(appSidebar, 'role="dialog"');
+includes(appSidebar, 'onNavigate={() => setOpen(false)}');
+includes(appSidebar, "<BottomNav");
+includes(appStyles, "height: 100dvh !important");
+includes(appStyles, "background: var(--background) !important");
+includes(appStyles, ".pace-mobile-drawer-backdrop");
 
 // Local writes are event-driven. Remote writes are applied without re-enqueueing them.
 includes(storage, "pace.local.write");
