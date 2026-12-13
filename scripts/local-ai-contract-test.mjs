@@ -7,6 +7,7 @@ const settings = read("src/components/AiLocalModeSettings.tsx");
 const aiSettings = read("src/components/AiSettings.tsx");
 const coachRoute = read("src/routes/ai.$agentType.$conversationId.tsx");
 const dailyNutrition = read("src/components/NutritionDailyAiChat.tsx");
+const nutritionRoute = read("src/routes/nutrition.tsx");
 const scan = read("src/routes/scan.tsx");
 const provider = read("src/lib/ai-provider.server.ts");
 const progression = read("src/lib/sport-progression.server.ts");
@@ -75,6 +76,12 @@ assert.match(dailyNutrition, /Confirmer l’ajout/);
 assert.match(scan, /generateLocalFoodVision/);
 assert.match(scan, /if \(isLocalAiEnabled\(\)\)/);
 assert.match(scan, /const vision = await generateLocalFoodVision/);
+assert.match(nutritionRoute, /isLocalAiEnabled\("coach"\)/);
+assert.match(nutritionRoute, /generateLocalFoodVision\(analysisFile\)/);
+assert.match(nutritionRoute, /if \(isLocalAiEnabled\("coach"\)\)[\s\S]*?generateLocalFoodVision\(analysisFile\)[\s\S]*?else \{/);
+assert.match(nutritionRoute, /storage\.from\("nutrition-ai"\)\.upload/);
+assert.match(nutritionRoute, /analyzePhoto\(\{ data: \{ storagePath \} \}\)/);
+
 
 // Progression can still be calculated from actual training history without a
 // paid provider; the deterministic fallback is persisted on provider failure.
