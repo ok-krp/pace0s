@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
+import { isLegalCategoryAllowed } from "@/lib/legal";
 
 const DEVICE_KEY = "pace.__sync_device_id";
 const PROFILE_REMOTE_EVENT = "pace.profile.remote";
@@ -30,29 +31,46 @@ export function useProfileRealtime() {
   useEffect(() => {
     if (!user) return;
     const deviceId = getDeviceId();
-    const channel = createPrivateRealtimeChannel(`pace-user-state:${user.id}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "profiles", filter: `user_id=eq.${user.id}` },
-        (payload) => {
-          const row = payload.new as RemoteProfile;
-          if (row.updated_by === deviceId) return;
-          window.dispatchEvent(new CustomEvent(PROFILE_REMOTE_EVENT, { detail: row }));
-        },
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "profiles", filter: `user_id=eq.${user.id}` },
-        (payload) => {
-          const row = payload.new as RemoteProfile;
-          if (row.updated_by === deviceId) return;
-          window.dispatchEvent(new CustomEvent(PROFILE_REMOTE_EVENT, { detail: row }));
-        },
-      );
+    let channel: ReturnType<typeof createPrivateRealtimeChannel> | null = null;
 
-    void channel.subscribe();
+    const stop = () => {
+      const current = channel;
+      channel = null;
+      if (current) void supabase.removeChannel(current);
+    };
+    const connect = () => {
+      if (channel || !isLegalCategoryAllowed("sync_cloud")) return;
+      channel = createPrivateRealtimeChannel(`pace-user-state:${user.id}`)
+        .on(
+          "postgres_changes",
+          { event: "INSERT", schema: "public", table: "profiles", filter: `user_id=eq.${user.id}` },
+          (payload) => {
+            const row = payload.new as RemoteProfile;
+            if (row.updated_by === deviceId) return;
+            window.dispatchEvent(new CustomEvent(PROFILE_REMOTE_EVENT, { detail: row }));
+          },
+        )
+        .on(
+          "postgres_changes",
+          { event: "UPDATE", schema: "public", table: "profiles", filter: `user_id=eq.${user.id}` },
+          (payload) => {
+            const row = payload.new as RemoteProfile;
+            if (row.updated_by === deviceId) return;
+            window.dispatchEvent(new CustomEvent(PROFILE_REMOTE_EVENT, { detail: row }));
+          },
+        );
+      void channel.subscribe();
+    };
+    const onLegalChanged = () => {
+      if (isLegalCategoryAllowed("sync_cloud")) connect();
+      else stop();
+    };
+
+    connect();
+    window.addEventListener("pace.legal.changed", onLegalChanged);
     return () => {
-      void supabase.removeChannel(channel);
+      window.removeEventListener("pace.legal.changed", onLegalChanged);
+      stop();
     };
   }, [user]);
 }
