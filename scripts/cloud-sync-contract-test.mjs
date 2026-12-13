@@ -189,6 +189,7 @@ excludes(read("src/routes/development.tsx"), "supabase.channel(");
 
 // Sport reloads normalized rows on private events and has an offline recovery path.
 const sport = read("src/routes/sport.tsx");
+const sportOutbox = read("src/lib/sport-normalized-outbox.ts");
 includes(sport, "createPrivateRealtimeChannel(");
 includes(sport, "pace-user-state:");
 includes(sport, 'event: "user_state_changed"');
@@ -219,6 +220,26 @@ includes(sport, "onSaveProgram={saveProgramFromUi}");
 includes(sport, "onDeleteProgram={deleteProgramFromUi}");
 includes(sport, "onSaveExercise={saveExerciseFromUi}");
 includes(sport, "onDeleteExercise={deleteExerciseFromUi}");
+includes(sportOutbox, "pace.__sport_normalized_outbox:");
+includes(sportOutbox, "function enqueueSportNormalizedOperation");
+includes(sportOutbox, "function removeSportNormalizedOperation");
+includes(sport, "const flushSportNormalizedOutbox = useCallback");
+includes(sport, "readSportNormalizedOutbox(userId)[0]");
+includes(sport, "removeSportNormalizedOperation(userId, operation.id)");
+includes(sport, 'window.addEventListener("online", flush)');
+includes(sport, 'window.addEventListener("pageshow", flush)');
+includes(sport, 'window.addEventListener("pace.account.scope.changed", flush)');
+includes(sport, 'kind: "save_program"');
+includes(sport, 'kind: "save_exercise"');
+includes(sport, 'kind: "delete_program"');
+includes(sport, 'kind: "delete_exercise"');
+includes(sport, "setProgs((previous) =>");
+includes(sport, "setExs((previous) =>");
+includes(sport, "final.cloudSynced = cloudSaved");
+includes(sport, "Séance terminée et conservée sur cet appareil.");
+includes(sport, "Active d’abord « Synchronisation entre appareils » pour importer ces séances");
+includes(sport, "if (!cloudSaved) throw new Error");
+
 includes(sport, "const localSnapshot = progs.find((item) => item.id === program.id)");
 includes(sport, "remoteItemsComparable");
 includes(sport, "Cette séance a été modifiée sur un autre appareil");
