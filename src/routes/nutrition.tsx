@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { isLegalCategoryAllowed } from "@/lib/legal";
 import { supabase } from "@/integrations/supabase/client";
 import { MAX_NUTRITION_PHOTO_BYTES, preparePhotoForAi } from "@/lib/nutrition-photo";
+import { generateLocalFoodVision, isLocalAiEnabled } from "@/lib/local-ai";
 
 const searchSchema = z.object({ tab: z.enum(["nutrition", "recipes", "water"]).optional() });
 export const Route = createFileRoute("/nutrition")({ head: () => ({ meta: [{ title: "Nutrition — Pace" }, { name: "description", content: "Nutrition, recettes et hydratation." }] }), validateSearch: searchSchema, component: NutritionPage });
@@ -73,26 +74,33 @@ function NutritionPage() {
     let storagePath: string | null = null;
     let keepPreview = false;
     try {
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError || !authData.user) throw new Error("Session utilisateur indisponible.");
-
       const analysisFile = await preparePhotoForAi(file);
       previewUrl = URL.createObjectURL(analysisFile);
-      const contentType = analysisFile.type;
-      const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
-      storagePath = authData.user.id + "/" + crypto.randomUUID() + "." + extension;
-      const { error: uploadError } = await supabase.storage.from("nutrition-ai").upload(storagePath, analysisFile, {
-        contentType,
-        upsert: false,
-      });
-      if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
 
-      const res = await analyzePhoto({ data: { storagePath } });
-      // Keep the path until the browser has received the result so it can also
-      // remove the user-owned temporary upload without delaying the analysis response.
-      if (res.error || !res.result) throw new Error(res.error ?? "Analyse échouée");
+      let result: FoodAnalysis;
+      if (isLocalAiEnabled("coach")) {
+        // Local vision goes directly from the optimized browser File to Ollama.
+        // Do not upload the image to Supabase or invoke the Vercel AI Gateway.
+        result = await generateLocalFoodVision(analysisFile);
+      } else {
+        const { data: authData, error: authError } = await supabase.auth.getUser();
+        if (authError || !authData.user) throw new Error("Session utilisateur indisponible.");
 
-      const result = res.result as FoodAnalysis;
+        const contentType = analysisFile.type;
+        const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+        storagePath = authData.user.id + "/" + crypto.randomUUID() + "." + extension;
+        const { error: uploadError } = await supabase.storage.from("nutrition-ai").upload(storagePath, analysisFile, {
+          contentType,
+          upsert: false,
+        });
+        if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
+
+        const res = await analyzePhoto({ data: { storagePath } });
+        // Keep the path until the browser has received the result so it can also
+        // remove the user-owned temporary upload without delaying the analysis response.
+        if (res.error || !res.result) throw new Error(res.error ?? "Analyse échouée");
+        result = res.result as FoodAnalysis;
+      }
       setPending({ kind: "photo", photo: previewUrl, result, items: result.items, grams: sumItems(result.items).grams, meal: "Déjeuner" });
       keepPreview = true;
     } catch (err) {
