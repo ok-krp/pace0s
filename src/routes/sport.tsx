@@ -28,7 +28,7 @@ type ProgramItem = { exerciseId: string; sets: number; reps: number; weight?: nu
 type Program = { id: string; name: string; emoji: string; days: number[]; items: ProgramItem[]; isArchived?: boolean };
 type SessionSet = { reps: number; weight: number; done: boolean };
 type SessionExercise = { exerciseId: string; sets: SessionSet[]; note?: string };
-type WorkoutSession = { id: string; date: string; programId?: string; name: string; startedAt: number; endedAt?: number; durationMin?: number; exercises: SessionExercise[]; notes?: string; isTemporary?: boolean; updatedAt?: string };
+type WorkoutSession = { id: string; date: string; programId?: string; name: string; startedAt: number; endedAt?: number; durationMin?: number; exercises: SessionExercise[]; notes?: string; isTemporary?: boolean; updatedAt?: string; cloudSynced?: boolean };
 type ProgressionTarget = { exerciseId: string; targetSets: number; targetReps: number; targetWeight: number; strategy: string; rationale: string; basedOnSessionId: string };
 const MUSCLES = ["Pectoraux", "Dos", "Épaules", "Biceps", "Triceps", "Jambes", "Quadriceps", "Ischios", "Fessiers", "Mollets", "Abdos", "Cardio", "Autre"];
 const DAYS_LABELS = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
@@ -102,6 +102,7 @@ function SportPage() {
         notes: row.notes ? String(row.notes) : undefined,
         isTemporary: Boolean(row.is_temporary) && !row.ended_at,
         updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+        cloudSynced: true,
         exercises: (Array.isArray(row.sport_workout_exercises) ? row.sport_workout_exercises : []).map((exercise) => {
           const item = exercise as Record<string, unknown>;
           return {
@@ -131,7 +132,7 @@ function SportPage() {
         // Keep legacy/local-only sessions, but do not retain a cloud-owned row
         // that disappeared from the latest canonical snapshot (remote delete).
         for (const session of current) {
-          if (!session.isTemporary && !previousCloudSessionIds.has(session.id)) {
+          if (!session.isTemporary && !session.cloudSynced && !session.updatedAt && !previousCloudSessionIds.has(session.id)) {
             byId.set(session.id, session);
           }
         }
@@ -617,6 +618,8 @@ function SportPage() {
         await persistCloudSession({ ...session, isTemporary: false }, exs, false);
         imported += 1;
         setCloudSessionIds((current) => new Set([...current, session.id]));
+        cloudSessionIdsRef.current = new Set([...cloudSessionIdsRef.current, session.id]);
+        setSessions((current) => current.map((item) => item.id === session.id ? { ...item, cloudSynced: true } : item));
       }
       await loadCloudSportHistory();
       toast.success(imported + " séance(s) importée(s) et confirmée(s) dans Supabase.");
@@ -752,7 +755,10 @@ function SportPage() {
       return;
     }
     final.isTemporary = false;
+    final.cloudSynced = true;
     setSessions((p) => [final, ...p.filter((item) => item.id !== final.id)]);
+    cloudSessionIdsRef.current = new Set([...cloudSessionIdsRef.current, final.id]);
+    setCloudSessionIds((current) => new Set([...current, final.id]));
     setActive(null);
     const completedExerciseIds = final.exercises.filter((exercise) => exercise.sets.some((set) => set.done)).map((exercise) => exercise.exerciseId);
     if (completedExerciseIds.length) {
@@ -798,7 +804,7 @@ function SportPage() {
     )}{!cloudHistoryReady && <div className="text-[11px] text-amber-600 dark:text-amber-300 mb-2">Synchronisation de l’historique Sport…</div>}
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3"><StatCard label="Séances des 7 derniers jours" value={sessionsThisWeek.length} unit={sessionsThisWeek.length > 1 ? "séances" : "séance"} icon={<Dumbbell className="size-4" />} /><StatCard label="Jours actifs (sur 7)" value={`${daysActive} / 7`} icon={<CalIcon className="size-4" />} /></div>
     {active ? <ActiveSession active={active} setActive={setActive} exs={exs} sessions={sessions} targets={targets} cloudSaveState={cloudSaveState} cloudSaveError={cloudSaveError} onFinish={finishSession} onCancel={cancelSession} /> : <div className="rounded-2xl glass-card p-4 sm:p-5 mb-3"><div className="flex items-center justify-between mb-3 gap-2 flex-wrap"><h2 className="font-display text-base sm:text-lg font-semibold flex items-center gap-2"><CalIcon className="size-4 text-muted-foreground" /> Aujourd'hui ({DAYS_LABELS[todayDow]})</h2><Button size="sm" variant="secondary" onClick={() => startSession()} className="rounded-lg"><Play className="size-3 mr-1" />Séance libre</Button></div>{todayPrograms.length === 0 ? <div className="text-sm text-muted-foreground">Aucun programme prévu aujourd'hui. Crée-en un dans l'onglet Programmes.</div> : <div className="grid sm:grid-cols-2 gap-2">{todayPrograms.map((p) => <div key={p.id} className="rounded-xl glass-thin p-3 flex items-center gap-3"><div className="text-2xl">{p.emoji}</div><div className="flex-1 min-w-0"><div className="font-medium truncate">{p.name}</div><div className="text-xs text-muted-foreground">{p.items.length} exercice{p.items.length === 1 ? "" : "s"}</div></div><Button size="sm" onClick={() => startSession(p)} className="rounded-lg"><Play className="size-3 mr-1" />Démarrer</Button></div>)}</div>}</div>}
-    <Tabs value={tab} onValueChange={setTab} className="w-full"><div className="overflow-x-auto -mx-1 px-1 mb-2 scrollbar-hide"><TabsList className="inline-flex w-max min-w-full"><TabsTrigger value="programs" className="text-xs sm:text-sm">Programmes</TabsTrigger><TabsTrigger value="archived" className="text-xs sm:text-sm"><Archive className="size-3 mr-1" />Archivés</TabsTrigger><TabsTrigger value="exercises" className="text-xs sm:text-sm">Exercices</TabsTrigger><TabsTrigger value="overload" className="text-xs sm:text-sm"><TrendingUp className="size-3 mr-1" />Surcharge</TabsTrigger><TabsTrigger value="history" className="text-xs sm:text-sm"><History className="size-3 mr-1" />Historique</TabsTrigger></TabsList></div><TabsContent value="programs"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived={false} /></TabsContent><TabsContent value="archived"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived /></TabsContent><TabsContent value="exercises"><ExercisesTab exs={exs} setExs={setExs} /></TabsContent><TabsContent value="overload"><OverloadTab exs={exs} setExs={setExs} progs={progs} setProgs={setProgs} sessions={sessions} targets={targets} focusExerciseId={focusEx} /></TabsContent><TabsContent value="history"><HistoryTab sessions={sessions} exs={exs} onDelete={async (id) => { const { data, error } = await supabase.rpc("sport_delete_workout", { p_id: id }); if (error || data !== true) { toast.error("Suppression de la séance impossible."); return; } setSessions((p) => p.filter((s) => s.id !== id)); toast.success("Séance supprimée de l’historique."); }} /></TabsContent></Tabs>
+    <Tabs value={tab} onValueChange={setTab} className="w-full"><div className="overflow-x-auto -mx-1 px-1 mb-2 scrollbar-hide"><TabsList className="inline-flex w-max min-w-full"><TabsTrigger value="programs" className="text-xs sm:text-sm">Programmes</TabsTrigger><TabsTrigger value="archived" className="text-xs sm:text-sm"><Archive className="size-3 mr-1" />Archivés</TabsTrigger><TabsTrigger value="exercises" className="text-xs sm:text-sm">Exercices</TabsTrigger><TabsTrigger value="overload" className="text-xs sm:text-sm"><TrendingUp className="size-3 mr-1" />Surcharge</TabsTrigger><TabsTrigger value="history" className="text-xs sm:text-sm"><History className="size-3 mr-1" />Historique</TabsTrigger></TabsList></div><TabsContent value="programs"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived={false} /></TabsContent><TabsContent value="archived"><ProgramsTab progs={progs} setProgs={setProgs} exs={exs} onOpenExercise={openOverload} showArchived /></TabsContent><TabsContent value="exercises"><ExercisesTab exs={exs} setExs={setExs} /></TabsContent><TabsContent value="overload"><OverloadTab exs={exs} setExs={setExs} progs={progs} setProgs={setProgs} sessions={sessions} targets={targets} focusExerciseId={focusEx} /></TabsContent><TabsContent value="history"><HistoryTab sessions={sessions} exs={exs} onDelete={async (id) => { const { data, error } = await supabase.rpc("sport_delete_workout", { p_id: id }); if (error || data !== true) { toast.error("Suppression de la séance impossible."); return; } setSessions((p) => p.filter((s) => s.id !== id)); cloudSessionIdsRef.current.delete(id); setCloudSessionIds((current) => { const next = new Set(current); next.delete(id); return next; }); toast.success("Séance supprimée de l’historique."); }} /></TabsContent></Tabs>
   </div>;
 }
 
