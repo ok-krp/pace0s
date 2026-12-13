@@ -25,7 +25,7 @@ type OllamaMessage = { role: string; content: string; images?: string[] };
 
 function isPrivateIpv4(hostname: string): boolean {
   const parts = hostname.split(".");
-  if (parts.length !== 4 || parts.some((part) => !/^(0|[1-9]\\d{0,2})$/.test(part))) return false;
+  if (parts.length !== 4 || parts.some((part) => !/^(0|[1-9]\d{0,2})$/.test(part))) return false;
   const octets = parts.map(Number);
   if (octets.some((part) => part < 0 || part > 255)) return false;
   const [first, second] = octets;
@@ -35,7 +35,7 @@ function isPrivateIpv4(hostname: string): boolean {
 }
 
 function isPrivateIpv6(hostname: string): boolean {
-  const address = hostname.replace(/^\\[|\\]$/g, "").toLowerCase();
+  const address = hostname.replace(/^\[|\]$/g, "").toLowerCase();
   // RFC 4193 Unique Local Addresses (fc00::/7); public IPv6 is rejected.
   return /^f[cd][0-9a-f]{2}:/i.test(address);
 }
@@ -51,7 +51,7 @@ function safeLocalUrl(value: string): string {
   if (url.username || url.password || url.search || url.hash || (url.pathname && url.pathname !== "/")) {
     throw new Error("L’adresse Ollama ne doit contenir ni identifiants, ni chemin, ni paramètres, ni fragment.");
   }
-  return url.toString().replace(/\\/$/, "");
+  return url.toString().replace(/\/$/, "");
 }
 
 export function getLocalAiSettings(): LocalAiSettings {
