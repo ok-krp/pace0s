@@ -420,5 +420,7 @@ includes(flutterSettings, "policyVersion: PaceComplianceService.currentPolicyVer
 excludes(flutterSettings, "2026-09-20", "Flutter settings must not write stale/different consent versions");
 includes(flutterHealthPage, "compliance.hasConsent('health_data')");
 includes(flutterHealthPage, "compliance.hasConsent('health_cloud_sync')");
+includes(flutterHealthPage, "bool stillSameUser()");
+includes(flutterHealthPage, "if (!stillSameUser()) throw StateError", "Native Health reads and uploads must stay bound to the initiating account");
 
 console.log("cloud-sync-contract-test: PASS");
