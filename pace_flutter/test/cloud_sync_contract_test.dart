@@ -2,6 +2,53 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pace/core/sync/sync_service.dart';
 
 void main() {
+  group('Versioned Flutter consent storage', () {
+    test('keeps native legal versions aligned with Web consent versions', () {
+      expect(PaceComplianceService.currentLegalVersion, '2026-07-10');
+      expect(PaceComplianceService.currentPolicyVersion, '2026-07-10');
+    });
+
+    test('reads sync_cloud only from the legal options snapshot', () {
+      expect(
+        PaceComplianceService.legalConsentOptionGranted(
+          {'sync_cloud': true, 'health_cloud_sync': false},
+          'sync_cloud',
+        ),
+        isTrue,
+      );
+      expect(
+        PaceComplianceService.legalConsentOptionGranted(
+          {'health_cloud_sync': true},
+          'sync_cloud',
+        ),
+        isFalse,
+      );
+      expect(
+        PaceComplianceService.legalConsentOptionGranted(null, 'sync_cloud'),
+        isFalse,
+      );
+    });
+
+    test('changes one legal option without discarding other decisions', () {
+      final current = <String, dynamic>{
+        'sync_cloud': false,
+        'health_data': true,
+        'health_cloud_sync': true,
+        'custom_future_option': 'preserve',
+      };
+      final updated = PaceComplianceService.withLegalConsentOption(
+        current,
+        option: 'sync_cloud',
+        granted: true,
+      );
+      expect(updated['sync_cloud'], isTrue);
+      expect(updated['health_data'], isTrue);
+      expect(updated['health_cloud_sync'], isTrue);
+      expect(updated['custom_future_option'], 'preserve');
+      expect(current['sync_cloud'], isFalse);
+    });
+  });
+
   group('CloudSyncWriteResponse', () {
     test('accepts the ordered RPC response contract', () {
       final result = CloudSyncWriteResponse.fromRpc({
