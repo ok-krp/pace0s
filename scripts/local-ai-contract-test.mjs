@@ -12,6 +12,7 @@ const provider = read("src/lib/ai-provider.server.ts");
 const progression = read("src/lib/sport-progression.server.ts");
 const nutritionEngine = read("src/lib/nutrition-engine.ts");
 const nutritionAiServer = read("src/lib/nutrition-ai.functions.ts");
+const aiConsentServer = read("src/lib/ai-consent.server.ts");
 const productSearch = read("src/lib/openfoodfacts.ts");
 
 
@@ -94,5 +95,8 @@ assert.doesNotMatch(nutritionEngine, /supabaseAdmin/);
 assert.match(nutritionEngine, /type NutritionClient = SupabaseClient<Database>/);
 assert.match(nutritionAiServer, /findDishReference\(parsed\.dish_name, context\.supabase\)/);
 assert.match(nutritionAiServer, /calculateReferenceBasedNutrition\([\s\S]*context\.supabase\)/);
+assert.match(nutritionAiServer, /hasCurrentAiProcessingConsent\(context\.supabase, context\.userId\)/);
+assert.match(aiConsentServer, /\.from\("consent_records"\)[\s\S]*\.eq\("consent_type", "ai_processing"\)/);
+
 
 console.log("local-ai-contract-test: PASS");
