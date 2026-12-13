@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
 import { isLegalCategoryAllowed } from "@/lib/legal";
 import { generateSportProgression } from "@/lib/sport-progression.functions";
+import { isLocalAiEnabled } from "@/lib/local-ai";
 
 export const Route = createFileRoute("/sport")({
   head: () => ({ meta: [{ title: "Sport — Pace" }, { name: "description", content: "Exercices, programmes, séances : votre suivi sportif tout-en-un." }] }),
@@ -746,7 +747,7 @@ function SportPage() {
     const completedExerciseIds = final.exercises.filter((exercise) => exercise.sets.some((set) => set.done)).map((exercise) => exercise.exerciseId);
     if (completedExerciseIds.length) {
       try {
-        const result = await generateProgression({ data: { sessionId: final.id, exerciseIds: [...new Set(completedExerciseIds)] } });
+        const result = await generateProgression({ data: { sessionId: final.id, exerciseIds: [...new Set(completedExerciseIds)], localOnly: isLocalAiEnabled("coach") } });
         if (result.targets?.length) setTargets((current) => ({ ...current, ...Object.fromEntries(result.targets.map((target: ProgressionTarget) => [target.exerciseId, target])) }));
         const preview = (result.targets ?? []).slice(0, 4).map((target: ProgressionTarget) => String(target.targetSets) + " × " + String(target.targetReps) + (target.targetWeight > 0 ? " @ " + String(target.targetWeight) + " kg" : "")).join(" · ");
 
