@@ -88,10 +88,10 @@ function DailyChat({ conversationId, day }: { conversationId: string; day: strin
   const [failure, setFailure] = useState<string | null>(null);
   useEffect(() => { let cancelled = false; setInitialMessages(null); void getConversation({ data: { id: conversationId, agentType: "coach" } }).then((bundle) => { if (!cancelled) setInitialMessages((bundle?.messages ?? []) as UIMessage[]); }).catch((error) => { if (!cancelled) setFailure(error instanceof Error ? error.message : "Conversation inaccessible"); }); return () => { cancelled = true; }; }, [conversationId, getConversation]);
   if (!initialMessages) return <div className="h-[55vh] grid place-items-center"><Loader2 className="size-6 animate-spin text-primary" /></div>;
-  return <DailyChatSession key={`${conversationId}-${day}`} conversationId={conversationId} initialMessages={initialMessages} failure={failure} setFailure={setFailure} />;
+  return <DailyChatSession key={`${conversationId}-${day}`} conversationId={conversationId} day={day} initialMessages={initialMessages} failure={failure} setFailure={setFailure} />;
 }
 
-function DailyChatSession({ conversationId, initialMessages, failure, setFailure }: { conversationId: string; initialMessages: UIMessage[]; failure: string | null; setFailure: (value: string | null) => void }) {
+function DailyChatSession({ conversationId, day, initialMessages, failure, setFailure }: { conversationId: string; day: string; initialMessages: UIMessage[]; failure: string | null; setFailure: (value: string | null) => void }) {
   const [nutritionItems, setNutritionItems] = useDomainState<Record<string, MealItem[]>>("nutrition.items", {});
   const [, setNutritionTotals] = useDomainState<Record<string, { kcal: number; p: number; c: number; f: number }>>("nutrition.totals", {});
   const bottomRef = useRef<HTMLDivElement>(null); const inputRef = useRef<HTMLTextAreaElement>(null); const autoApprovalKeyRef = useRef<string | null>(null); const [input, setInput] = useState("");
@@ -132,11 +132,11 @@ function DailyChatSession({ conversationId, initialMessages, failure, setFailure
   const refreshCanonicalNutrition = async () => {
     const user = (await supabase.auth.getUser()).data.user;
     if (!user) return;
-    const { data, error } = await supabase.from("food_log").select("id,log_date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg").eq("user_id", user.id).eq("log_date", todayKey()).order("created_at");
+    const { data, error } = await supabase.from("food_log").select("id,log_date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg").eq("user_id", user.id).eq("log_date", day).order("created_at");
     if (error) throw error;
     const items = (data ?? []).map((row) => ({ id: row.id, name: row.name, meal: row.meal, kcal: Number(row.kcal ?? 0), p: Number(row.protein_g ?? 0), c: Number(row.carbs_g ?? 0), f: Number(row.fat_g ?? 0), fiber: Number(row.fiber_g ?? 0), sugar: Number(row.sugar_g ?? 0), sodium: Number(row.sodium_mg ?? 0), qty: 1 }));
-    setNutritionItems((current) => ({ ...current, [todayKey()]: items }));
-    setNutritionTotals((current) => ({ ...current, [todayKey()]: items.reduce((a, x) => ({ kcal: a.kcal + x.kcal, p: a.p + x.p, c: a.c + x.c, f: a.f + x.f }), { kcal: 0, p: 0, c: 0, f: 0 }) }));
+    setNutritionItems((current) => ({ ...current, [day]: items }));
+    setNutritionTotals((current) => ({ ...current, [day]: items.reduce((a, x) => ({ kcal: a.kcal + x.kcal, p: a.p + x.p, c: a.c + x.c, f: a.f + x.f }), { kcal: 0, p: 0, c: 0, f: 0 }) }));
   };
 
   const { messages, sendMessage, status, addToolApprovalResponse, setMessages } = useChat({
@@ -172,7 +172,7 @@ function DailyChatSession({ conversationId, initialMessages, failure, setFailure
     if (isLocalAiEnabled()) {
       setLocalSaving(true);
       try {
-        const dayItems = nutritionItems[todayKey()] ?? [];
+        const dayItems = nutritionItems[day] ?? [];
         const diaryContext = dayItems.length
           ? dayItems.map((item) => `${item.meal}: ${item.name} — ${Math.round(item.kcal)} kcal, P ${item.p} g, G ${item.c} g, L ${item.f} g`).join("\\n")
           : "Aucun aliment enregistré pour aujourd'hui.";
