@@ -27,6 +27,23 @@ export const Route = createFileRoute("/sport")({
 type Exercise = { id: string; name: string; muscle: string; equipment?: string; notes?: string; defaultSets?: number; defaultReps?: number; defaultWeight?: number; restSec?: number };
 type ProgramItem = { exerciseId: string; sets: number; reps: number; weight?: number; restSec?: number };
 type Program = { id: string; name: string; emoji: string; days: number[]; items: ProgramItem[]; isArchived?: boolean };
+async function requireCurrentSportCloudConsent(userId: string): Promise<void> {
+  const { data, error } = await supabase.from("legal_consent")
+    .select("options")
+    .eq("user_id", userId)
+    .order("updated_at", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  const options = data?.options && typeof data.options === "object"
+    ? data.options as Record<string, unknown>
+    : {};
+  if (options.sync_cloud !== true) {
+    throw new Error("Le consentement « Synchronisation entre appareils » n’est plus actif sur ce compte. La modification reste locale.");
+  }
+}
+
 type SportNormalizedOperationInput =
   | { kind: "save_program"; program: Program; baseSnapshot: Program | null }
   | { kind: "delete_program"; programId: string }
@@ -95,6 +112,7 @@ function SportPage() {
     if (authError) throw authError;
     if (!auth.user) throw new Error("Session utilisateur indisponible.");
     const userId = auth.user.id;
+    await requireCurrentSportCloudConsent(userId);
     const cleanName = program.name.trim();
     if (!cleanName) throw new Error("Donne un nom à cette séance.");
     if (program.items.some((item) => !Number.isInteger(item.sets) || item.sets <= 0 || !Number.isInteger(item.reps) || item.reps <= 0 || !Number.isFinite(item.weight ?? 0) || (item.weight ?? 0) < 0)) {
@@ -258,6 +276,7 @@ function SportPage() {
     const { data: auth, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
     if (!auth.user) throw new Error("Session utilisateur indisponible.");
+    await requireCurrentSportCloudConsent(auth.user.id);
     const { data: existing, error: lookupError } = await supabase.from("sport_exercises")
       .select("id,name,muscle,equipment,notes,default_sets,default_reps,default_weight,rest_sec")
       .eq("user_id", auth.user.id)
@@ -324,6 +343,7 @@ function SportPage() {
     const { data: auth, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
     if (!auth.user) throw new Error("Session utilisateur indisponible.");
+    await requireCurrentSportCloudConsent(auth.user.id);
     const { data, error } = await supabase.rpc("sport_delete_program", { p_id: programId });
     if (error) throw error;
     if (data !== true) {
@@ -338,6 +358,7 @@ function SportPage() {
     const { data: auth, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
     if (!auth.user) throw new Error("Session utilisateur indisponible.");
+    await requireCurrentSportCloudConsent(auth.user.id);
     const { data, error } = await supabase.rpc("sport_delete_exercise", { p_id: exerciseId });
     if (error) throw error;
     if (data !== true) {
@@ -813,6 +834,7 @@ function SportPage() {
     if (!userData.user) throw new Error("Aucun utilisateur Supabase connecté.");
 
     const userId = userData.user.id;
+    await requireCurrentSportCloudConsent(userId);
     const normalizedExercises = session.exercises.map((exercise) => ({
       ...exercise,
       sets: exercise.sets.map((set) => ({
