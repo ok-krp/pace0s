@@ -313,6 +313,12 @@ includes(sportAiTools, "syncExerciseSnapshot");
 includes(sportAiTools, "syncProgramSnapshot");
 includes(sportAiTools, "touchWorkoutSession(workoutExercise.session_id)");
 includes(sportAiTools, "touchWorkoutSession(input.sessionId)");
+const aiStartWorkoutIndex = sportAiTools.indexOf("const startWorkout = tool");
+const aiAddWorkoutExerciseIndex = sportAiTools.indexOf("const addWorkoutExercise = tool", aiStartWorkoutIndex);
+const aiStartWorkout = sportAiTools.slice(aiStartWorkoutIndex, aiAddWorkoutExerciseIndex);
+const temporaryWorkoutMigration = read("supabase/migrations/20260912182000_make_ai_workout_sessions_temporary.sql");
+includes(aiStartWorkout, "is_temporary: false", "AI-created workouts must remain durable after finish");
+includes(temporaryWorkoutMigration, "if new.is_temporary and new.ended_at is not null", "temporary AI preview sessions are deleted on finish; durable sessions must explicitly opt out");
 includes(sport, "}, 60_000);");
 excludes(sport, "}, 15000);");
 
