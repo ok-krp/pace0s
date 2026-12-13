@@ -120,7 +120,7 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
       } finally { clearTimeout(timeout); }
     },
     prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30) } }),
-    body: { conversationId, agentType, ephemeral },
+    body: { conversationId, agentType, ephemeral, localDate: new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) },
   }), [agentType, conversationId, ephemeral]);
   const sendAutomaticallyWhen = useMemo(() => ({ messages }: { messages: UIMessage[] }) => {
     const last = messages.at(-1);
