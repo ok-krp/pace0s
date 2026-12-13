@@ -15,7 +15,7 @@ assert.doesNotMatch(optimizer, /\* scale < 1280/);
 // Accept browser-decodable common sources even when the MIME type is missing.
 assert.match(nutritionPhoto, /"jfif"/);
 assert.match(nutritionPhoto, /"svg"/);
-assert.match(nutritionPhoto, /createImageBitmap/);
+assert.match(optimizer, /createImageBitmap/);
 assert.match(optimizer, /new Image\(\)/);
 assert.match(optimizer, /destination-over[\s\S]*?fillStyle = "#fff"[\s\S]*?canvasToBlob\(canvas, "image\/jpeg"/, "WebP fallback must composite transparency onto white before JPEG encoding");
 
