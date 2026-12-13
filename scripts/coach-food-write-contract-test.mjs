@@ -21,7 +21,11 @@ assert.match(chat, /normalizeChatLocalDate\(body\.localDate\)/);
 assert.ok(chat.includes("!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)"), "server date validator must accept YYYY-MM-DD values");
 assert.doesNotMatch(chat, /\\\\\\\\d\{4\}-\\\\\\\\d\{2\}-\\\\\\\\d\{2\}/, "server date validator must not be double escaped");
 assert.match(dailyChat, /nutritionLogMode: true, localDate: day/);
-assert.match(generalChat, /localDate: localDate/);
+assert.match(generalChat, /const localDate = todayKey\(\)/);
+assert.match(generalChat, /body: \{ conversationId, agentType, ephemeral, localDate \}/);
+assert.match(chat, /contextForCoach\(client, userId, preferences\.permissions, localDate\)/);
+assert.match(chat, /const today = localDate/);
+assert.match(chat, /if \(!\(await hasCurrentCloudSyncConsent\(client, userId\)\)\)/);
 assert.match(consent, /export async function hasCurrentCloudSyncConsent/);
 assert.equal(migrations.length, 0, "the obsolete Coach RPC migration must not remain pending");
 
