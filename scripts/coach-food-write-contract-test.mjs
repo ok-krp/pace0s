@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const chat = fs.readFileSync("src/lib/ai-chat.server.ts", "utf8");
+const dailyChat = fs.readFileSync("src/components/NutritionDailyAiChat.tsx", "utf8");
+const generalChat = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx", "utf8");
+const consent = fs.readFileSync("src/lib/ai-consent.server.ts", "utf8");
+const migrations = fs.readdirSync("supabase/migrations").filter((name) => name.includes("fix_coach_ai_food_rpc_security"));
+
+assert.match(chat, /function deterministicCoachFoodId/);
+assert.match(chat, /createHash\("sha256"\)/);
+assert.match(chat, /from\("food_log"\)\.upsert\([\s\S]*?ignoreDuplicates: true/);
+assert.match(chat, /source: "manual"/);
+assert.match(chat, /ai_origin: "coach_ai"/);
+assert.match(chat, /hasCurrentCloudSyncConsent\(client, userId\)/);
+assert.doesNotMatch(chat, /rpc\("insert_coach_ai_food_idempotent"/);
+assert.match(chat, /normalizeChatLocalDate\(body\.localDate\)/);
+assert.match(dailyChat, /nutritionLogMode: true, localDate: day/);
+assert.match(generalChat, /localDate: localDate/);
+assert.match(consent, /export async function hasCurrentCloudSyncConsent/);
+assert.equal(migrations.length, 0, "the obsolete Coach RPC migration must not remain pending");
+
+console.log("coach-food-write-contract-test: PASS");
