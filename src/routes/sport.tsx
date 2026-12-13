@@ -414,63 +414,10 @@ function SportPage() {
 
   const saveExerciseFromUi = useCallback(async (exercise: Exercise) => {
     const cleanName = exercise.name.trim();
-    if (!cleanName || !exercise.muscle.trim()) throw new Error("Le nom et le groupe musculaire sont obligatoires.");
-    const normalized: Exercise = { ...exercise, name: cleanName, muscle: exercise.muscle.trim() };
-    if (isLegalCategoryAllowed("sync_cloud")) {
-      const { data: auth, error: authError } = await supabase.auth.getUser();
-      if (authError) throw authError;
-      if (!auth.user) throw new Error("Session utilisateur indisponible.");
-      const { data: existing, error: lookupError } = await supabase.from("sport_exercises")
-        .select("id,name,muscle,equipment,notes,default_sets,default_reps,default_weight,rest_sec")
-        .eq("user_id", auth.user.id)
-        .eq("id", exercise.id)
-        .maybeSingle();
-      if (lookupError) throw lookupError;
-      if (existing) {
-        const localSnapshot = exs.find((item) => item.id === exercise.id);
-        const optionalText = (value: string | null | undefined) => value?.trim() || null;
-        const optionalNumber = (value: number | null | undefined) => value == null ? null : Number(value);
-        const snapshotMatches = !!localSnapshot &&
-          String(existing.name ?? "").trim() === localSnapshot.name.trim() &&
-          String(existing.muscle ?? "").trim() === localSnapshot.muscle.trim() &&
-          optionalText(existing.equipment) === optionalText(localSnapshot.equipment) &&
-          optionalText(existing.notes) === optionalText(localSnapshot.notes) &&
-          optionalNumber(existing.default_sets) === optionalNumber(localSnapshot.defaultSets) &&
-          optionalNumber(existing.default_reps) === optionalNumber(localSnapshot.defaultReps) &&
-          optionalNumber(existing.default_weight) === optionalNumber(localSnapshot.defaultWeight) &&
-          optionalNumber(existing.rest_sec) === optionalNumber(localSnapshot.restSec);
-        if (!snapshotMatches) {
-          throw new Error("Cet exercice a été modifié sur un autre appareil. Actualise la page pour récupérer la dernière version avant de l’enregistrer.");
-        }
-        const { data, error } = await supabase.rpc("sport_update_exercise", {
-          p_id: exercise.id,
-          p_name: normalized.name,
-          p_muscle: normalized.muscle,
-          p_equipment: normalized.equipment ?? undefined,
-          p_notes: normalized.notes ?? undefined,
-          p_default_sets: normalized.defaultSets ?? undefined,
-          p_default_reps: normalized.defaultReps ?? undefined,
-          p_default_weight: normalized.defaultWeight ?? undefined,
-          p_rest_sec: normalized.restSec ?? undefined,
-        });
-        if (error) throw error;
-        if (data !== true) throw new Error("Supabase n’a pas confirmé la mise à jour de l’exercice.");
-      } else {
-        const { error } = await supabase.from("sport_exercises").upsert({
-          id: normalized.id,
-          user_id: auth.user.id,
-          name: normalized.name,
-          muscle: normalized.muscle,
-          equipment: normalized.equipment ?? null,
-          notes: normalized.notes ?? null,
-          default_sets: normalized.defaultSets ?? null,
-          default_reps: normalized.defaultReps ?? null,
-          default_weight: normalized.defaultWeight ?? null,
-          rest_sec: normalized.restSec ?? null,
-        }, { onConflict: "id" });
-        if (error) throw error;
-      }
-    }
+    const cleanMuscle = exercise.muscle.trim();
+    if (!cleanName || !cleanMuscle) throw new Error("Le nom et le groupe musculaire sont obligatoires.");
+    const normalized: Exercise = { ...exercise, name: cleanName, muscle: cleanMuscle };
+    const baseSnapshot = exs.find((item) => item.id === exercise.id) ?? null;
     setExs((previous) => {
       const index = previous.findIndex((item) => item.id === normalized.id);
       if (index >= 0) {
@@ -480,34 +427,46 @@ function SportPage() {
       }
       return [...previous, normalized];
     });
-    toast.success(isLegalCategoryAllowed("sync_cloud") ? "Exercice enregistré et synchronisable." : "Exercice enregistré sur cet appareil.");
-  }, [exs, setExs]);
+    if (!isLegalCategoryAllowed("sync_cloud")) {
+      toast.success("Exercice enregistré sur cet appareil.");
+      return;
+    }
+    try {
+      const synchronized = await enqueueSportOperation({ kind: "save_exercise", exercise: normalized, baseSnapshot });
+      toast.success(synchronized ? "Exercice enregistré et synchronisé." : "Exercice enregistré localement ; synchronisation en attente de connexion.");
+    } catch (error) {
+      toast.error("Exercice conservé localement, synchronisation en attente.", {
+        description: error instanceof Error ? error.message : "La file locale n’a pas pu être enregistrée.",
+      });
+    }
+  }, [enqueueSportOperation, exs, setExs]);
 
   const deleteExerciseFromUi = useCallback(async (exercise: Exercise) => {
     const references = progs.filter((program) => program.items.some((item) => item.exerciseId === exercise.id));
     if (references.length) throw new Error("Cet exercice est utilisé dans " + references.map((program) => program.name).join(", ") + ". Retire-le d’abord de ces séances.");
-    if (isLegalCategoryAllowed("sync_cloud")) {
-      const { data, error } = await supabase.rpc("sport_delete_exercise", { p_id: exercise.id });
-      if (error) throw error;
-      if (data !== true) {
-        const { data: remaining, error: lookupError } = await supabase.from("sport_exercises")
-          .select("id").eq("id", exercise.id).maybeSingle();
-        if (lookupError) throw lookupError;
-        if (remaining) throw new Error("Supabase n’a pas confirmé la suppression de l’exercice.");
-      }
-    }
     setExs((previous) => previous.filter((item) => item.id !== exercise.id));
-    toast.success(isLegalCategoryAllowed("sync_cloud") ? "Exercice supprimé et synchronisé." : "Exercice supprimé sur cet appareil.");
-  }, [progs, setExs]);
+    if (!isLegalCategoryAllowed("sync_cloud")) {
+      toast.success("Exercice supprimé sur cet appareil.");
+      return;
+    }
+    try {
+      const synchronized = await enqueueSportOperation({ kind: "delete_exercise", exerciseId: exercise.id });
+      toast.success(synchronized ? "Exercice supprimé et synchronisé." : "Exercice supprimé localement ; synchronisation en attente.");
+    } catch (error) {
+      toast.error("Exercice supprimé localement, synchronisation en attente.", {
+        description: error instanceof Error ? error.message : "La file locale n’a pas pu être enregistrée.",
+      });
+    }
+  }, [enqueueSportOperation, progs, setExs]);
 
   const saveProgramFromUi = useCallback(async (program: Program) => {
+    const baseSnapshot = progs.find((item) => item.id === program.id) ?? null;
     const normalizedProgram: Program = {
       ...program,
       name: program.name.trim(),
       emoji: program.emoji || "🏋️",
       days: [...new Set(program.days)],
     };
-    const cloudSaved = await persistProgramToCloud(normalizedProgram);
     setProgs((previous) => {
       const index = previous.findIndex((item) => item.id === normalizedProgram.id);
       if (index >= 0) {
@@ -517,26 +476,35 @@ function SportPage() {
       }
       return [...previous, normalizedProgram];
     });
-    toast.success(cloudSaved ? "Séance enregistrée et synchronisable." : "Séance enregistrée sur cet appareil. Active la synchronisation cloud pour la partager.");
-  }, [persistProgramToCloud, setProgs]);
+    if (!isLegalCategoryAllowed("sync_cloud")) {
+      toast.success("Séance enregistrée sur cet appareil. Active la synchronisation cloud pour la partager.");
+      return;
+    }
+    try {
+      const synchronized = await enqueueSportOperation({ kind: "save_program", program: normalizedProgram, baseSnapshot });
+      toast.success(synchronized ? "Séance enregistrée et synchronisée." : "Séance enregistrée localement ; synchronisation en attente de connexion.");
+    } catch (error) {
+      toast.error("Séance conservée localement, synchronisation en attente.", {
+        description: error instanceof Error ? error.message : "La file locale n’a pas pu être enregistrée.",
+      });
+    }
+  }, [enqueueSportOperation, progs, setProgs]);
 
   const deleteProgramFromUi = useCallback(async (programId: string) => {
-    const cloudAllowed = isLegalCategoryAllowed("sync_cloud");
-    if (cloudAllowed) {
-      const { data, error } = await supabase.rpc("sport_delete_program", { p_id: programId });
-      if (error) throw error;
-      if (data !== true) {
-        const { data: remaining, error: lookupError } = await supabase.from("sport_programs")
-          .select("id")
-          .eq("id", programId)
-          .maybeSingle();
-        if (lookupError) throw lookupError;
-        if (remaining) throw new Error("Supabase n’a pas confirmé la suppression de la séance.");
-      }
-    }
     setProgs((previous) => previous.filter((item) => item.id !== programId));
-    toast.success(cloudAllowed ? "Séance supprimée et synchronisée." : "Séance supprimée sur cet appareil.");
-  }, [setProgs]);
+    if (!isLegalCategoryAllowed("sync_cloud")) {
+      toast.success("Séance supprimée sur cet appareil.");
+      return;
+    }
+    try {
+      const synchronized = await enqueueSportOperation({ kind: "delete_program", programId });
+      toast.success(synchronized ? "Séance supprimée et synchronisée." : "Séance supprimée localement ; synchronisation en attente.");
+    } catch (error) {
+      toast.error("Séance supprimée localement, synchronisation en attente.", {
+        description: error instanceof Error ? error.message : "La file locale n’a pas pu être enregistrée.",
+      });
+    }
+  }, [enqueueSportOperation, setProgs]);
 
   const loadCloudSportHistory = useCallback(async () => {
     const { data: userData, error: authError } = await supabase.auth.getUser();
