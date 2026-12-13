@@ -173,7 +173,8 @@ async function syncNutritionStateFromDb(client: Client, userId: string, day: str
     const latestTotals = latestValue && typeof latestValue === "object" && !Array.isArray(latestValue)
       ? { ...(latestValue as Record<string, unknown>) }
       : {};
-    const latestDayItems = await mergeCanonicalDay(latestItems?.value);
+    const latestItemsForTotals = await readUserState(client, userId, "pace.nutrition.items");
+    const latestDayItems = await mergeCanonicalDay(latestItemsForTotals?.value);
     latestTotals[day] = totalsForDay(latestDayItems[day] ?? []);
     return latestTotals;
   });
