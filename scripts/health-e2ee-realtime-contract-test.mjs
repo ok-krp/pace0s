@@ -10,6 +10,8 @@ const callbackRegistration = source.indexOf('channel.on(\n        "postgres_chan
 const subscribe = source.indexOf("void channel.subscribe();");
 
 assert.ok(channelSetup >= 0, "health E2EE realtime channel must be private when public channels are disabled");
+assert.match(source, /const channelName = `pace-user-state:\\$\\{user\\.id\\}`;/, "health must join the account topic authorized by realtime.messages RLS");
+assert.match(source, /isLegalCategoryAllowed\("sync_cloud"\)/, "health realtime must respect cloud-sync consent");
 assert.ok(callbackRegistration > channelSetup, "health E2EE postgres_changes callback must be registered after channel creation");
 assert.ok(subscribe > callbackRegistration, "health E2EE channel must subscribe only after postgres_changes callbacks are registered");
 
