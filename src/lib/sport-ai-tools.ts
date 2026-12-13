@@ -28,6 +28,20 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
   const guard = (name: string, execute: (input: any, options: ToolExecutionOptions<unknown>) => Promise<Output>) =>
     logged(name, async (input, options) => permissionsEnabled ? execute(input, options) : { ok: false, message: "Permission Sport désactivée." });
 
+  // Child workout rows do not emit their own Realtime event. Touch the
+  // account-owned parent only after each child mutation is durable.
+  const touchWorkoutSession = async (sessionId: string) => {
+    const { data, error } = await client.from("sport_workout_sessions")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", sessionId)
+      .eq("user_id", userId)
+      .select("id")
+      .single();
+    if (error || !data?.id) {
+      throw error ?? new Error("La séance n'a pas été confirmée après la modification.");
+    }
+  };
+
   const exerciseSchema = z.object({
     id: z.string().uuid().optional(), name: z.string().min(1), muscle: z.string().min(1), equipment: z.string().optional(), notes: z.string().optional(),
     defaultSets: z.number().int().positive().optional(), defaultReps: z.number().int().positive().optional(), defaultWeight: z.number().nonnegative().optional(), restSec: z.number().int().nonnegative().optional(),
@@ -130,6 +144,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       if (existing) return { ok: true, id: existing.id, message: "Exercice déjà présent dans la séance." };
       const { data, error } = await client.from("sport_workout_exercises").insert({ session_id: input.sessionId, exercise_id: input.exerciseId, position: input.position ?? 0, note: input.note ?? null }).select("id").single();
       if (error || !data) { await logAction("add_workout_exercise", "Échec ajout exercice séance", input, "failed"); return { ok: false, message: "Ajout de l’exercice à la séance impossible." }; }
+      await touchWorkoutSession(input.sessionId);
       await logAction("add_workout_exercise", "Exercice ajouté à la séance", { ...input, id: data.id }, "executed"); return { ok: true, id: data.id, message: "Exercice ajouté à la séance." };
     }) });
 
@@ -143,10 +158,12 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       if (existing) {
         const { error } = await client.from("sport_workout_sets").update({ weight: input.weight, reps: input.reps, done: input.done ?? true }).eq("id", existing.id);
         if (error) return { ok: false, message: "Mise à jour de la série impossible." };
+        await touchWorkoutSession(workoutExercise.session_id);
         await logAction("add_workout_set", "Série mise à jour", input, "executed"); return { ok: true, id: existing.id, message: "Série mise à jour." };
       }
       const { data, error } = await client.from("sport_workout_sets").insert({ workout_exercise_id: input.workoutExerciseId, set_number: input.setNumber, weight: input.weight, reps: input.reps, done: input.done ?? true }).select("id").single();
       if (error || !data) { await logAction("add_workout_set", "Échec ajout série", input, "failed"); return { ok: false, message: "Ajout de la série impossible." }; }
+      await touchWorkoutSession(workoutExercise.session_id);
       await logAction("add_workout_set", "Série ajoutée", { ...input, id: data.id }, "executed"); return { ok: true, id: data.id, message: "Série ajoutée." };
     }) });
 
@@ -160,6 +177,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       if (!session) return { ok: false, message: "Séance introuvable ou non autorisée." };
       const { error } = await client.from("sport_workout_sets").update({ ...(input.weight !== undefined ? { weight: input.weight } : {}), ...(input.reps !== undefined ? { reps: input.reps } : {}), ...(input.done !== undefined ? { done: input.done } : {}) }).eq("id", input.id);
       if (error) { await logAction("update_workout_set", "Échec modification série", input, "failed"); return { ok: false, message: "Modification de la série impossible." }; }
+      await touchWorkoutSession(workoutExercise.session_id);
       await logAction("update_workout_set", "Série modifiée", input, "executed"); return { ok: true, id: input.id, message: "Série modifiée." };
     }) });
 
