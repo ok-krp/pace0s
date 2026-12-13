@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../storage/local_store.dart';
+import 'state_merge.dart';
 
 /// Replays local mutations through Pace's existing user_state RPC and pulls
 /// newer remote state. Local writes remain durable while offline.
@@ -106,27 +107,46 @@ class SyncService {
     )) {
       try {
         final result = await _push(operation);
+        final key = operation['key'] as String;
         if (result.accepted) {
           if (result.serverUpdatedAt != null) {
-            await localStore.markSyncedAt(
-              operation['key'] as String,
+            await localStore.markSynced(
+              key,
+              result.syncedValue,
               result.serverUpdatedAt!,
             );
+          } else {
+            await localStore.clearSyncedState(key);
           }
           await localStore.acknowledgeOperation(operation);
+          await localStore.clearSyncConflict(key);
+
+          final hasNewerPending =
+              localStore.pendingOperations().any((entry) => entry['key'] == key);
+          if (!hasNewerPending) {
+            if (result.serverUpdatedAt != null) {
+              await localStore.applyRemote(
+                key,
+                result.syncedValue,
+                result.serverUpdatedAt!,
+              );
+            } else {
+              await localStore.remove(key, enqueueSync: false);
+            }
+          }
           continue;
         }
 
-        // A newer server value won. Apply it locally before acknowledging the
-        // stale mutation so it can never be retried over the newer state.
-        if (result.remoteValue != null && result.remoteUpdatedAt != null) {
-          await localStore.applyRemote(
-            operation['key'] as String,
-            result.remoteValue,
-            result.remoteUpdatedAt!,
-          );
-        }
-        await localStore.acknowledgeOperation(operation);
+        // Never discard a rejected local mutation. Keep it in the durable
+        // outbox, retain the local value, and retry after recording the remote
+        // version that conflicted with it.
+        await localStore.recordSyncConflict(
+          key,
+          operation['operation'] == 'delete' ? null : operation['value'],
+          result.remoteValue,
+          result.remoteUpdatedAt,
+        );
+        continue;
       } catch (_) {
         // Preserve the operation for the next reconnect/retry.
         break;
@@ -137,36 +157,59 @@ class SyncService {
   Future<_PushResult> _push(Map<String, dynamic> operation) async {
     final userId = client!.auth.currentUser!.id;
     final key = operation['key'] as String;
-    final updatedAt = (operation['queuedAt'] as String?) ??
-        DateTime.now().toUtc().toIso8601String();
-    final value =
+    final localValue =
         operation['operation'] == 'delete' ? null : operation['value'];
+    final hasBase = localStore.hasSyncedValue(key);
+    final baseValue = localStore.lastSyncedValue(key);
+    dynamic latestRemoteValue;
+    String? latestRemoteUpdatedAt;
 
-    final response =
-        await client!.rpc('upsert_user_state_if_newer', params: {
-      'p_user_id': userId,
-      'p_key': key,
-      'p_value': value,
-      'p_updated_at': updatedAt,
-      'p_updated_by': 'flutter-native',
-    });
+    for (var attempt = 0; attempt < 3; attempt += 1) {
+      final remoteRow = await client!
+          .from('user_state')
+          .select('value,updated_at')
+          .eq('user_id', userId)
+          .eq('key', key)
+          .maybeSingle();
+      latestRemoteValue = remoteRow?['value'];
+      latestRemoteUpdatedAt = remoteRow?['updated_at'] as String?;
 
-    final write = CloudSyncWriteResponse.fromRpc(response);
-    if (write.accepted) {
-      return _PushResult.accepted(write.updatedAt);
+      final mergedValue = operation['operation'] == 'delete'
+          ? null
+          : mergeUserStateValues(
+              base: baseValue,
+              local: localValue,
+              remote: latestRemoteValue,
+              hasBase: hasBase,
+            );
+
+      if (remoteRow != null &&
+          jsonValuesEqual(mergedValue, latestRemoteValue)) {
+        return _PushResult.accepted(latestRemoteUpdatedAt, mergedValue);
+      }
+      if (remoteRow == null && mergedValue == null) {
+        return const _PushResult.accepted(null, null);
+      }
+
+      final response =
+          await client!.rpc('upsert_user_state_if_newer', params: {
+        'p_user_id': userId,
+        'p_key': key,
+        'p_value': mergedValue,
+        'p_updated_at': latestRemoteUpdatedAt,
+        'p_updated_by': 'flutter-native',
+      });
+      final write = CloudSyncWriteResponse.fromRpc(response);
+      if (write.accepted) {
+        return _PushResult.accepted(write.updatedAt, mergedValue);
+      }
+      // Compare-and-swap lost a race. Re-read the authoritative row and merge
+      // again rather than overwriting it or acknowledging the local mutation.
     }
 
-    final rows = await client!
-        .from('user_state')
-        .select('key,value,updated_at')
-        .eq('user_id', userId)
-        .eq('key', key)
-        .limit(1);
-    if (rows.isEmpty) return const _PushResult.rejected();
-    final row = Map<String, dynamic>.from(rows.first);
     return _PushResult.rejectedWithRemote(
-      remoteValue: row['value'],
-      remoteUpdatedAt: row['updated_at'] as String?,
+      remoteValue: latestRemoteValue,
+      remoteUpdatedAt: latestRemoteUpdatedAt,
     );
   }
 
@@ -277,14 +320,8 @@ class CloudSyncWriteResponse {
 }
 
 class _PushResult {
-  const _PushResult.accepted(this.serverUpdatedAt)
+  const _PushResult.accepted(this.serverUpdatedAt, this.syncedValue)
       : accepted = true,
-        remoteValue = null,
-        remoteUpdatedAt = null;
-
-  const _PushResult.rejected()
-      : accepted = false,
-        serverUpdatedAt = null,
         remoteValue = null,
         remoteUpdatedAt = null;
 
@@ -292,10 +329,12 @@ class _PushResult {
     required this.remoteValue,
     required this.remoteUpdatedAt,
   })  : accepted = false,
-        serverUpdatedAt = null;
+        serverUpdatedAt = null,
+        syncedValue = null;
 
   final bool accepted;
   final String? serverUpdatedAt;
+  final dynamic syncedValue;
   final dynamic remoteValue;
   final String? remoteUpdatedAt;
 }

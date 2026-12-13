@@ -32,6 +32,10 @@ class LocalStore {
 
   String? lastSyncedAt(String key) => _syncMeta[key] as String?;
 
+  bool hasSyncedValue(String key) => _syncBase.containsKey(key);
+
+  dynamic lastSyncedValue(String key) => _syncBase[key];
+
   Future<void> write(String key, dynamic value, {bool enqueueSync = true}) async {
     _data[key] = value;
     if (enqueueSync) {
@@ -64,13 +68,61 @@ class LocalStore {
   }
 
   Future<void> applyRemote(String key, dynamic value, String updatedAt) async {
-    _data[key] = value;
+    if (value == null) {
+      _data.remove(key);
+    } else {
+      _data[key] = value;
+    }
     _setSyncedAt(key, updatedAt);
+    _setSyncedValue(key, value);
+    await _flush();
+  }
+
+  Future<void> markSynced(String key, dynamic value, String updatedAt) async {
+    _setSyncedAt(key, updatedAt);
+    _setSyncedValue(key, value);
     await _flush();
   }
 
   Future<void> markSyncedAt(String key, String updatedAt) async {
     _setSyncedAt(key, updatedAt);
+    await _flush();
+  }
+
+  Future<void> clearSyncedState(String key) async {
+    final meta = _syncMeta;
+    meta.remove(key);
+    _data['__sync_meta'] = meta;
+    final base = _syncBase;
+    base.remove(key);
+    _data['__sync_base'] = base;
+    await _flush();
+  }
+
+  Future<void> recordSyncConflict(
+    String key,
+    dynamic localValue,
+    dynamic remoteValue,
+    String? remoteUpdatedAt,
+  ) async {
+    final conflicts = _syncConflicts;
+    conflicts[key] = {
+      'local': localValue,
+      'remote': remoteValue,
+      'remote_updated_at': remoteUpdatedAt,
+      'recorded_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    _data['__sync_conflicts'] = conflicts;
+    await _flush();
+  }
+
+  Map<String, dynamic> syncConflicts() =>
+      Map<String, dynamic>.from(_syncConflicts);
+
+  Future<void> clearSyncConflict(String key) async {
+    final conflicts = _syncConflicts;
+    conflicts.remove(key);
+    _data['__sync_conflicts'] = conflicts;
     await _flush();
   }
 
@@ -80,6 +132,24 @@ class LocalStore {
     final raw = _data['__sync_meta'];
     if (raw is Map) return Map<String, dynamic>.from(raw);
     return <String, dynamic>{};
+  }
+
+  Map<String, dynamic> get _syncBase {
+    final raw = _data['__sync_base'];
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    return <String, dynamic>{};
+  }
+
+  Map<String, dynamic> get _syncConflicts {
+    final raw = _data['__sync_conflicts'];
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    return <String, dynamic>{};
+  }
+
+  void _setSyncedValue(String key, dynamic value) {
+    final base = _syncBase;
+    base[key] = value;
+    _data['__sync_base'] = base;
   }
 
   void _setSyncedAt(String key, String timestamp) {
