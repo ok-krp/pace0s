@@ -90,7 +90,7 @@ function SportPage() {
   const [cloudSaveState, setCloudSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [cloudSaveError, setCloudSaveError] = useState("");
   const cloudActiveIdRef = useRef<string | null>(null);
-  const cloudSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const cloudSaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const cloudSaveRevisionRef = useRef(0);
   const sportOutboxFlushingRef = useRef(false);
   const persistCloudSessionRef = useRef<((session: WorkoutSession, availableExercises: Exercise[], isTemporary?: boolean) => Promise<boolean>) | null>(null);
