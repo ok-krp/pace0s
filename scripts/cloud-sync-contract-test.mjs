@@ -436,7 +436,7 @@ const sportStateHardening = read("supabase/migrations/20261213210000_harden_lega
 includes(sportStateHardening, "set search_path = ''");
 includes(sportStateHardening, "auth.uid() <> v_user");
 includes(sportStateHardening, "where public.sport_workout_sessions.user_id = v_user");
-includes(sportStateHardening, "WHERE id = sess_id and user_id = v_user");
+includes(sportStateHardening, "where id = sess_id and user_id = v_user");
 includes(sportStateHardening, "FROM PUBLIC, anon, authenticated");
 
 const userStateCas = read("supabase/migrations/20261213220000_user_state_compare_and_swap.sql");
