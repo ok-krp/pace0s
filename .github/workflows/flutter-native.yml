@@ -7,11 +7,19 @@ on:
     types: [opened, reopened, synchronize]
     paths:
       - 'pace_flutter/**'
+      - 'src/hooks/use-cloud-sync-engine.tsx'
+      - 'src/lib/sport-ai-tools.ts'
+      - 'scripts/cloud-sync-contract-test.mjs'
+      - 'supabase/migrations/**'
       - '.github/workflows/flutter-native.yml'
 
   push:
     paths:
       - 'pace_flutter/**'
+      - 'src/hooks/use-cloud-sync-engine.tsx'
+      - 'src/lib/sport-ai-tools.ts'
+      - 'scripts/cloud-sync-contract-test.mjs'
+      - 'supabase/migrations/**'
       - '.github/workflows/flutter-native.yml'
 
 permissions:
