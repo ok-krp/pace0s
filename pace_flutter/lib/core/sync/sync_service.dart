@@ -567,7 +567,7 @@ class SyncService {
       if (!isCurrentLocalAccount(userId)) throw StateError('Account changed during sync');
       latestRemoteValue = remoteRow?['value'];
       latestRemoteUpdatedAt = remoteRow?['updated_at'] as String?;
-      final mergedValue = operation['operation'] == 'delete' ? null : mergeUserStateValues(baseValue, localValue, latestRemoteValue, hasBase: hasBase);
+      final mergedValue = operation['operation'] == 'delete' ? null : mergeUserStateValues(base: baseValue, local: localValue, remote: latestRemoteValue, hasBase: hasBase);
       if (remoteRow != null && jsonValuesEqual(mergedValue, latestRemoteValue)) return _PushResult.accepted(latestRemoteUpdatedAt, mergedValue);
       if (remoteRow == null && mergedValue == null) return const _PushResult.accepted(null, null);
       final response = await client!.rpc('upsert_user_state_cas', params: {
