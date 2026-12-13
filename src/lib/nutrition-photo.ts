@@ -4,7 +4,7 @@ export const MAX_NUTRITION_PHOTO_BYTES = 50 * 1024 * 1024;
 const MAX_NUTRITION_UPLOAD_BYTES = 6.5 * 1024 * 1024;
 
 const KNOWN_IMAGE_EXTENSIONS = new Set([
-  "jpg", "jpeg", "png", "webp", "heic", "heif", "avif", "gif", "bmp", "tif", "tiff",
+  "jpg", "jpeg", "jpe", "jfif", "png", "webp", "heic", "heif", "avif", "gif", "bmp", "tif", "tiff", "svg", "ico",
 ]);
 
 /** Accept browser-decodable image formats even when mobile camera MIME is missing. */
