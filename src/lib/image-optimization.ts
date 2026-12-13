@@ -143,6 +143,13 @@ export async function optimizeImageFile(
         // Some browsers silently ignore WebP and return PNG. JPEG is the compact,
         // universally accepted fallback for the private Supabase image buckets.
         if (format === "image/webp" && blob.type !== "image/webp") {
+          // A WebP encoder may be unavailable and return PNG. JPEG cannot
+          // preserve alpha, so composite transparencies on white before retrying.
+          context.save();
+          context.globalCompositeOperation = "destination-over";
+          context.fillStyle = "#fff";
+          context.fillRect(0, 0, width, height);
+          context.restore();
           blob = await canvasToBlob(canvas, "image/jpeg", candidateQuality);
         }
         if (blob.size <= maxBytes) {
