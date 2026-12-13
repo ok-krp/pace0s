@@ -1,4 +1,7 @@
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+
+type NutritionClient = SupabaseClient<Database>;
 
 export type NutritionReference = { id: string; name: string; kcal_per_100g: number; protein_g_per_100g: number; carbs_g_per_100g: number; fat_g_per_100g: number; fiber_g_per_100g: number; sugar_g_per_100g: number; sodium_mg_per_100g: number; confidence: number; source: string; version: string };
 export type NutritionPortion = { name: string; grams: number; reference_id?: string };
@@ -7,31 +10,33 @@ export type NutritionResult = { items: Array<NutritionPortion & NutritionValues 
 export type DishReference = { id: string; canonical_name: string; aliases: string[]; portion_g: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number; sugar_g: number; sodium_mg: number; confidence: number; source: string; version: string };
 const n = (v: number, digits = 1) => Number(v.toFixed(digits));
 const escapeIlike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
-const nutritionTable = () => supabaseAdmin.from("nutrition_reference_foods" as never);
-const dishTable = () => supabaseAdmin.from("nutrition_reference_dishes" as never);
+const nutritionTable = (client: NutritionClient) => client.from("nutrition_reference_foods" as never);
+const dishTable = (client: NutritionClient) => client.from("nutrition_reference_dishes" as never);
 export function calculateNutrition(reference: NutritionReference, grams: number): NutritionValues { const f = Math.max(0, grams) / 100; return { kcal: Math.round(reference.kcal_per_100g * f), protein_g: n(reference.protein_g_per_100g * f), carbs_g: n(reference.carbs_g_per_100g * f), fat_g: n(reference.fat_g_per_100g * f), fiber_g: n(reference.fiber_g_per_100g * f), sugar_g: n(reference.sugar_g_per_100g * f), sodium_mg: n(reference.sodium_mg_per_100g * f) }; }
-export async function findNutritionReference(name: string): Promise<NutritionReference | null> { const normalized = name.trim(); if (!normalized) return null; const pattern = `%${escapeIlike(normalized)}%`; const { data, error } = await nutritionTable().select("id,name,kcal_per_100g,protein_g_per_100g,carbs_g_per_100g,fat_g_per_100g,fiber_g_per_100g,sugar_g_per_100g,sodium_mg_per_100g,confidence,source,version").ilike("name", pattern).order("confidence", { ascending: false }).limit(1).maybeSingle(); if (error) throw new Error(`Nutrition reference lookup failed: ${error.message}`); return (data as NutritionReference | null) ?? null; }
-export async function findDishReference(name: string): Promise<DishReference | null> {
+export async function findNutritionReference(name: string, client: NutritionClient): Promise<NutritionReference | null> { const normalized = name.trim(); if (!normalized) return null; const pattern = `%${escapeIlike(normalized)}%`; const { data, error } = await nutritionTable(client).select("id,name,kcal_per_100g,protein_g_per_100g,carbs_g_per_100g,fat_g_per_100g,fiber_g_per_100g,sugar_g_per_100g,sodium_mg_per_100g,confidence,source,version").ilike("name", pattern).order("confidence", { ascending: false }).limit(1).maybeSingle(); if (error) throw new Error(`Nutrition reference lookup failed: ${error.message}`); return (data as NutritionReference | null) ?? null; }
+export async function findDishReference(name: string, client: NutritionClient): Promise<DishReference | null> {
   const normalized = name.trim().toLowerCase();
   if (!normalized) return null;
   const columns = "id,canonical_name,aliases,portion_g,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,confidence,source,version";
   const pattern = `%${escapeIlike(normalized)}%`;
-  const canonical = await dishTable().select(columns).ilike("canonical_name", pattern).order("confidence", { ascending: false }).limit(1).maybeSingle();
+  const canonical = await dishTable(client).select(columns).ilike("canonical_name", pattern).order("confidence", { ascending: false }).limit(1).maybeSingle();
   if (canonical.error) throw new Error(`Dish reference lookup failed: ${canonical.error.message}`);
   if (canonical.data) return canonical.data as DishReference;
-  const alias = await dishTable().select(columns).contains("aliases", [normalized]).order("confidence", { ascending: false }).limit(1).maybeSingle();
+  const alias = await dishTable(client).select(columns).contains("aliases", [normalized]).order("confidence", { ascending: false }).limit(1).maybeSingle();
   if (alias.error) throw new Error(`Dish reference alias lookup failed: ${alias.error.message}`);
   return (alias.data as DishReference | null) ?? null;
 }
 export function scaleDishReference(reference: DishReference, grams: number): NutritionValues { const f = Math.max(0, grams) / Number(reference.portion_g); return { kcal: Math.round(Number(reference.kcal) * f), protein_g: n(Number(reference.protein_g) * f), carbs_g: n(Number(reference.carbs_g) * f), fat_g: n(Number(reference.fat_g) * f), fiber_g: n(Number(reference.fiber_g) * f), sugar_g: n(Number(reference.sugar_g) * f), sodium_mg: n(Number(reference.sodium_mg) * f) }; }
 const REFERENCE_LOOKUP_BATCH_SIZE = 8;
 
-export async function calculateReferenceBasedNutrition(portions: NutritionPortion[]): Promise<NutritionResult> {
+export async function calculateReferenceBasedNutrition(portions: NutritionPortion[], client: NutritionClient): Promise<NutritionResult> {
   const items: NutritionResult["items"] = [];
+
+  // Keep the number of concurrent requests bounded, while resolving each batch in parallel.
   for (let offset = 0; offset < portions.length; offset += REFERENCE_LOOKUP_BATCH_SIZE) {
     const batch = portions.slice(offset, offset + REFERENCE_LOOKUP_BATCH_SIZE);
     const resolved = await Promise.all(batch.map(async (portion) => {
-      const query = nutritionTable().select("id,name,kcal_per_100g,protein_g_per_100g,carbs_g_per_100g,fat_g_per_100g,fiber_g_per_100g,sugar_g_per_100g,sodium_mg_per_100g,confidence,source,version");
+      const query = nutritionTable(client).select("id,name,kcal_per_100g,protein_g_per_100g,carbs_g_per_100g,fat_g_per_100g,fiber_g_per_100g,sugar_g_per_100g,sodium_mg_per_100g,confidence,source,version");
       const { data, error } = await (portion.reference_id
         ? query.eq("id", portion.reference_id).maybeSingle()
         : query.ilike("name", `%${escapeIlike(portion.name.trim())}%`).order("confidence", { ascending: false }).limit(1).maybeSingle());
@@ -41,7 +46,9 @@ export async function calculateReferenceBasedNutrition(portions: NutritionPortio
         ? { ...portion, ...calculateNutrition(reference, portion.grams), confidence: Number(reference.confidence) }
         : null;
     }));
-    for (const item of resolved) if (item) items.push(item);
+    for (const item of resolved) {
+      if (item) items.push(item);
+    }
   }
 
   const totals = items.reduce((a, x) => ({
