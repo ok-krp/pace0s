@@ -31,7 +31,7 @@ if (-not $ollama) {
 
 $existing = [Environment]::GetEnvironmentVariable("OLLAMA_ORIGINS", "User")
 if ($existing) {
-    $allowedOrigins += $existing.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+    $allowedOrigins += $existing.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne "*" }
 }
 
 $finalOrigins = $allowedOrigins | Where-Object { $_ } | Select-Object -Unique
@@ -55,7 +55,7 @@ if ($AllowLan) {
 } else {
     # Default mode remains loopback-only. Remove the opt-in LAN firewall rule
     # when possible so reverting the command closes the network exposure.
-    [Environment]::SetEnvironmentVariable("OLLAMA_HOST", $null, "User")
+    if ([Environment]::GetEnvironmentVariable("OLLAMA_HOST", "User") -eq "0.0.0.0:11434") { [Environment]::SetEnvironmentVariable("OLLAMA_HOST", $null, "User") }
     $existingRule = Get-NetFirewallRule -DisplayName $firewallRuleName -ErrorAction SilentlyContinue
     if ($existingRule) {
         if (-not $isAdmin) {
