@@ -35,7 +35,8 @@ export function HealthSourcesSection() {
         .eq("legal_version", LEGAL_VERSIONS.eula)
         .eq("policy_version", LEGAL_VERSIONS.privacy)
         .order("created_at", { ascending: false });
-      if (!active) return;
+      const currentUser = (await supabase.auth.getUser()).data.user;
+      if (!active || !currentUser || currentUser.id !== user.id) return;
       const latest = new Map<string, boolean>();
       for (const row of data ?? []) {
         if (!latest.has(row.consent_type)) latest.set(row.consent_type, row.granted);
