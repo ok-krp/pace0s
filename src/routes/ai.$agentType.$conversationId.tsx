@@ -156,8 +156,8 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
       if (localMode) {
         if (file) throw new Error("Le modèle local traite les photos de repas depuis Nutrition → IA Nutrition. Les pièces jointes du chat général ne sont pas envoyées au Cloud en mode local.");
         const buildTaskIntent = agentType === "build" &&
-          /\\b(?:crée|créer|ouvre|ouvrir|ajoute|ajouter|enregistre|enregistrer|signale|signaler|déclare|déclarer|rédige|rédiger)\\b/i.test(clean) &&
-          /\\b(?:tâche|bug|amélioration|fonctionnalité|feature|ticket|issue)\\b/i.test(clean);
+          /\b(?:crée|créer|ouvre|ouvrir|ajoute|ajouter|enregistre|enregistrer|signale|signaler|déclare|déclarer|rédige|rédiger)\b/i.test(clean) &&
+          /\b(?:tâche|bug|amélioration|fonctionnalité|feature|ticket|issue)\b/i.test(clean);
         if (!buildTaskIntent && !LOCAL_SAFE_QUERY.test(clean)) {
           throw new Error("Cette demande nécessite une action ou une lecture des données Pace. Le mode local peut analyser et conseiller, ou préparer une tâche BUILD à confirmer ; aucune requête Cloud n’a été envoyée.");
         }
