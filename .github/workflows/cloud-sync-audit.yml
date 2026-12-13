@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - "src/hooks/use-cloud-sync-engine.tsx"
+      - "src/hooks/use-health.tsx"
+      - "src/hooks/use-profile-realtime.ts"
+      - "src/lib/nutrition-log.ts"
+      - "src/routes/sport.tsx"
+      - "src/routes/development.tsx"
+      - "scripts/health-e2ee-realtime-contract-test.mjs"
       - "src/hooks/use-cloud-sync.tsx"
       - "src/lib/storage.ts"
       - "src/routes/development.tsx"
