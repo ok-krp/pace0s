@@ -243,6 +243,10 @@ includes(sport, "return { queued: true, synchronized: await flushSportNormalized
 includes(sport, "persistCloudSessionRef.current");
 includes(sport, "retryQueued");
 includes(sport, "mise en file de synchronisation automatique");
+includes(sport, "ownerUserId?: string");
+includes(sport, "ownerUserId = sessionData.session?.user.id");
+includes(sport, "session.ownerUserId !== userId");
+includes(sport, "session.ownerUserId !== userData.user.id");
 includes(sportOutbox, 'kind: "save_workout_session"');
 includes(sportOutbox, "Array.isArray(item.availableExercises)");
 includes(sport, "setProgs((previous) =>");
