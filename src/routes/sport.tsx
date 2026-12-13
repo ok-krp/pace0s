@@ -238,12 +238,27 @@ function SportPage() {
       if (authError) throw authError;
       if (!auth.user) throw new Error("Session utilisateur indisponible.");
       const { data: existing, error: lookupError } = await supabase.from("sport_exercises")
-        .select("id")
+        .select("id,name,muscle,equipment,notes,default_sets,default_reps,default_weight,rest_sec")
         .eq("user_id", auth.user.id)
         .eq("id", exercise.id)
         .maybeSingle();
       if (lookupError) throw lookupError;
       if (existing) {
+        const localSnapshot = exs.find((item) => item.id === exercise.id);
+        const optionalText = (value: string | null | undefined) => value?.trim() || null;
+        const optionalNumber = (value: number | null | undefined) => value == null ? null : Number(value);
+        const snapshotMatches = !!localSnapshot &&
+          existing.name === localSnapshot.name &&
+          existing.muscle === localSnapshot.muscle &&
+          optionalText(existing.equipment) === optionalText(localSnapshot.equipment) &&
+          optionalText(existing.notes) === optionalText(localSnapshot.notes) &&
+          optionalNumber(existing.default_sets) === optionalNumber(localSnapshot.defaultSets) &&
+          optionalNumber(existing.default_reps) === optionalNumber(localSnapshot.defaultReps) &&
+          optionalNumber(existing.default_weight) === optionalNumber(localSnapshot.defaultWeight) &&
+          optionalNumber(existing.rest_sec) === optionalNumber(localSnapshot.restSec);
+        if (!snapshotMatches) {
+          throw new Error("Cet exercice a été modifié sur un autre appareil. Actualise la page pour récupérer la dernière version avant de l’enregistrer.");
+        }
         const { data, error } = await supabase.rpc("sport_update_exercise", {
           p_id: exercise.id,
           p_name: normalized.name,
@@ -283,7 +298,7 @@ function SportPage() {
       return [...previous, normalized];
     });
     toast.success(isLegalCategoryAllowed("sync_cloud") ? "Exercice enregistré et synchronisable." : "Exercice enregistré sur cet appareil.");
-  }, [setExs]);
+  }, [exs, setExs]);
 
   const deleteExerciseFromUi = useCallback(async (exercise: Exercise) => {
     const references = progs.filter((program) => program.items.some((item) => item.exerciseId === exercise.id));
