@@ -137,7 +137,7 @@ includes(engine, "isSyncableRecord(key, value, user.id)");
 includes(engine, 'const META_KEY = "pace.__sync_meta_v2";');
 includes(engine, 'const LEGACY_META_KEY = "pace.__sync_meta";');
 includes(engine, "const legacyMeta = readLegacyMeta(userId);");
-includes(engine, "p_updated_at: readMeta(user.id)[item.key] ?? null");
+includes(engine, "p_expected_updated_at: readMeta(user.id)[item.key] ?? null");
 includes(engine, "const updatedAt = sourceRow.updated_at;");
 includes(engine, "const expectedServerVersion = canonical?.updated_at ?? null;");
 includes(engine, "const newestServerTimestamp = (data as unknown as SyncRow[]).reduce");
@@ -323,9 +323,9 @@ excludes(sport, 'from("user_state")', "Sport must not merge stale user_state sna
 excludes(sport, "hydrateSportState");
 const sportAiTools = read("src/lib/sport-ai-tools.ts");
 includes(sportAiTools, "mutateSportStateArray");
-includes(sportAiTools, 'rpc("upsert_user_state_if_newer"');
+includes(sportAiTools, 'rpc("upsert_user_state_cas"');
 includes(sportAiTools, '.select("value,updated_at")');
-includes(sportAiTools, "p_updated_at: row?.updated_at ?? null");
+includes(sportAiTools, "p_expected_updated_at: row?.updated_at ?? null");
 includes(sportAiTools, 'p_updated_by: "coach_ai"');
 includes(sportAiTools, "syncExerciseSnapshot");
 includes(sportAiTools, "syncProgramSnapshot");
@@ -446,6 +446,6 @@ includes(sportStateHardening, "FROM PUBLIC, anon, authenticated");
 
 const userStateCas = read("supabase/migrations/20261213220000_user_state_compare_and_swap.sql");
 includes(userStateCas, "SET search_path = ''");
-includes(userStateCas, "updated_at = p_updated_at");
+includes(userStateCas, "updated_at = p_expected_updated_at");
 includes(userStateCas, "ON CONFLICT (user_id, key) DO NOTHING");
 includes(userStateCas, "jsonb_build_object('accepted', accepted, 'updated_at', committed_at)");

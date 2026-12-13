@@ -1,11 +1,11 @@
 -- Server-side optimistic concurrency for per-account user_state snapshots.
--- p_updated_at is the exact server version last observed by the writing device.
+-- p_expected_updated_at is the exact server version last observed by the writing device.
 -- NULL means insert-only; a stale/offline client cannot overwrite an unseen row.
-CREATE OR REPLACE FUNCTION public.upsert_user_state_if_newer(
+CREATE OR REPLACE FUNCTION public.upsert_user_state_cas(
   p_user_id uuid,
   p_key text,
   p_value jsonb,
-  p_updated_at timestamp with time zone,
+  p_expected_updated_at timestamp with time zone,
   p_updated_by text
 )
 RETURNS jsonb
@@ -32,10 +32,10 @@ BEGIN
 
   server_now := greatest(
     pg_catalog.clock_timestamp(),
-    coalesce(p_updated_at + interval '1 microsecond', pg_catalog.clock_timestamp())
+    coalesce(p_expected_updated_at + interval '1 microsecond', pg_catalog.clock_timestamp())
   );
 
-  IF p_updated_at IS NULL THEN
+  IF p_expected_updated_at IS NULL THEN
     INSERT INTO public.user_state (user_id, key, value, updated_at, updated_by)
     VALUES (p_user_id, p_key, p_value, server_now, p_updated_by)
     ON CONFLICT (user_id, key) DO NOTHING
@@ -47,7 +47,7 @@ BEGIN
         updated_by = p_updated_by
     WHERE user_id = p_user_id
       AND key = p_key
-      AND updated_at = p_updated_at
+      AND updated_at = p_expected_updated_at
     RETURNING updated_at INTO committed_at;
   END IF;
 
@@ -86,10 +86,10 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.upsert_user_state_if_newer(uuid, text, jsonb, timestamp with time zone, text)
+REVOKE ALL ON FUNCTION public.upsert_user_state_cas(uuid, text, jsonb, timestamp with time zone, text)
   FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.upsert_user_state_if_newer(uuid, text, jsonb, timestamp with time zone, text)
+GRANT EXECUTE ON FUNCTION public.upsert_user_state_cas(uuid, text, jsonb, timestamp with time zone, text)
   TO authenticated;
 
-COMMENT ON FUNCTION public.upsert_user_state_if_newer(uuid, text, jsonb, timestamp with time zone, text) IS
-  'Account-scoped user_state compare-and-swap. p_updated_at is the last server version observed; NULL is insert-only.';
+COMMENT ON FUNCTION public.upsert_user_state_cas(uuid, text, jsonb, timestamp with time zone, text) IS
+  'Account-scoped user_state compare-and-swap. p_expected_updated_at is the last server version observed; NULL is insert-only.';

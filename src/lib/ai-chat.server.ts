@@ -86,11 +86,11 @@ async function writeUserState(
   let candidate = value;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const current = await readUserState(client, userId, key);
-    const { data, error } = await (client as any).rpc("upsert_user_state_if_newer", {
+    const { data, error } = await (client as any).rpc("upsert_user_state_cas", {
       p_user_id: userId,
       p_key: key,
       p_value: candidate as Json,
-      p_updated_at: current?.updatedAt ?? null,
+      p_expected_updated_at: current?.updatedAt ?? null,
       p_updated_by: "coach_ai",
     });
     if (error) throw error;

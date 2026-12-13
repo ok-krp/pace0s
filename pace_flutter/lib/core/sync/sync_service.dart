@@ -192,11 +192,11 @@ class SyncService {
       }
 
       final response =
-          await client!.rpc('upsert_user_state_if_newer', params: {
+          await client!.rpc('upsert_user_state_cas', params: {
         'p_user_id': userId,
         'p_key': key,
         'p_value': mergedValue,
-        'p_updated_at': latestRemoteUpdatedAt,
+        'p_expected_updated_at': latestRemoteUpdatedAt,
         'p_updated_by': 'flutter-native',
       });
       final write = CloudSyncWriteResponse.fromRpc(response);

@@ -2070,7 +2070,17 @@ export type Database = {
       upsert_user_state_if_newer: {
         Args: {
           p_key: string
-          p_updated_at: string | null
+          p_updated_at: string
+          p_updated_by: string
+          p_user_id: string
+          p_value: Json
+        }
+        Returns: Json
+      }
+      upsert_user_state_cas: {
+        Args: {
+          p_expected_updated_at: string | null
+          p_key: string
           p_updated_by: string
           p_user_id: string
           p_value: Json

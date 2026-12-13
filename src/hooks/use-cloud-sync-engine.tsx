@@ -426,13 +426,13 @@ export function useCloudSyncEngineInternal() {
       // Let the monotonic RPC be the single write authority. Avoid a pre-write
       // SELECT on every queued mutation; if the server rejects the write because
       // a newer row exists, fetch that row once to reconcile the client.
-      const result = await supabase.rpc("upsert_user_state_if_newer", {
+      const result = await supabase.rpc("upsert_user_state_cas", {
         p_user_id: user.id,
         p_key: item.key,
         p_value: item.value as Json,
         // Compare-and-swap against the exact server version this device last
         // observed. Null means insert-only; it must never overwrite an unseen row.
-        p_updated_at: readMeta(user.id)[item.key] ?? null,
+        p_expected_updated_at: readMeta(user.id)[item.key] ?? null,
         p_updated_by: DEVICE_ID,
       });
       if (result?.error) {
@@ -647,11 +647,11 @@ export function useCloudSyncEngineInternal() {
             // Promote only if the canonical row is still the exact version
             // observed above. A concurrent device write must win the CAS.
             try {
-              const { data: recoveryData, error: recoveryError } = await supabase.rpc("upsert_user_state_if_newer", {
+              const { data: recoveryData, error: recoveryError } = await supabase.rpc("upsert_user_state_cas", {
                 p_user_id: user.id,
                 p_key: key,
                 p_value: remoteValue as never,
-                p_updated_at: canonical.updated_at,
+                p_expected_updated_at: canonical.updated_at,
                 p_updated_by: "state_recovery_v6",
               });
               if (recoveryError) throw recoveryError;
