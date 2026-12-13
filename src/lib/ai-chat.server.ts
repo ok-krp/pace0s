@@ -30,7 +30,7 @@ function errorResponse(error: unknown, startedAt: number) {
 }
 async function authenticatedClient(request: Request) { const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, ""); const url = process.env.SUPABASE_URL; const key = process.env.SUPABASE_PUBLISHABLE_KEY; if (!url || !key) fail(503, "cloud_not_configured", "Le Cloud n’est pas configuré côté serveur."); if (!token) fail(401, "no_session", "Session expirée : reconnectez-vous pour continuer la conversation."); const client = createClient<Database>(url, key, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } }); const { data, error } = await client.auth.getUser(token); if (error || !data.user) fail(401, "auth_expired", "Authentification expirée : reconnectez-vous puis renvoyez votre message."); return { client, userId: data.user.id }; }
 function normalizeChatLocalDate(value: unknown): string | null {
-  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const parsed = new Date(value + "T00:00:00.000Z");
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
 }
