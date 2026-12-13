@@ -100,8 +100,15 @@ function SportPage() {
       throw new Error("Un exercice de cette séance n’existe plus dans l’onglet Exercices.");
     }
     if (exerciseRows.length) {
-      const { error: exerciseError } = await supabase.from("sport_exercises").upsert(
-        exerciseRows.map((exercise) => ({
+      const { data: existingExercises, error: existingError } = await supabase.from("sport_exercises")
+        .select("id")
+        .eq("user_id", userId)
+        .in("id", referenced);
+      if (existingError) throw existingError;
+      const existingIds = new Set((existingExercises ?? []).map((row) => String(row.id)));
+      const missingExercises = exerciseRows
+        .filter((exercise) => !existingIds.has(exercise.id))
+        .map((exercise) => ({
           id: exercise.id,
           user_id: userId,
           name: exercise.name.trim(),
@@ -112,10 +119,21 @@ function SportPage() {
           default_reps: exercise.defaultReps ?? null,
           default_weight: exercise.defaultWeight ?? null,
           rest_sec: exercise.restSec ?? null,
-        })),
-        { onConflict: "id" },
-      );
-      if (exerciseError) throw exerciseError;
+        }));
+      if (missingExercises.length) {
+        const { error: exerciseError } = await supabase.from("sport_exercises")
+          .upsert(missingExercises, { onConflict: "id" });
+        if (exerciseError) throw exerciseError;
+      }
+      const { data: confirmedExercises, error: confirmError } = await supabase.from("sport_exercises")
+        .select("id")
+        .eq("user_id", userId)
+        .in("id", referenced);
+      if (confirmError) throw confirmError;
+      const confirmedIds = new Set((confirmedExercises ?? []).map((row) => String(row.id)));
+      if (referenced.some((id) => !confirmedIds.has(id))) {
+        throw new Error("Un exercice de cette séance n’existe plus dans Supabase. Vérifie l’onglet Exercices puis réessaie.");
+      }
     }
 
     const { data: existingProgram, error: lookupError } = await supabase.from("sport_programs")
