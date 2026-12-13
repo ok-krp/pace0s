@@ -120,9 +120,9 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         return { ok: false, message: "Nom, repas, quantité ou valeurs nutritionnelles invalides : aucun aliment n’a été enregistré." };
       }
       const components = input.components ?? [];
-      // The live database exposes this SECURITY DEFINER RPC with auth.uid(),
-      // current sync_cloud consent, conversation ownership, and an atomic
-      // idempotency ledger. It also persists source='coach_ai' and metadata.
+      // The live Supabase project has this SECURITY DEFINER RPC. It checks
+      // auth.uid(), current cloud consent, conversation ownership, nutrition
+      // values and atomically deduplicates replayed tool calls.
       const meta = {
         ai_origin: "coach_ai",
         ai_conversation_id: conversationId,
