@@ -116,14 +116,20 @@ async function requestOllama<T>(path: string, init: RequestInit, timeoutMs: numb
   const { baseUrl } = getLocalAiSettings();
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  const hostname = new URL(baseUrl).hostname.toLowerCase();
+  const targetAddressSpace = isPrivateIpv4(hostname) || isPrivateIpv6(hostname) ? "local" : "loopback";
+  const requestOptions = {
+    ...init,
+    mode: "cors",
+    credentials: "omit",
+    cache: "no-store",
+    signal: controller.signal,
+    // Chromium's Local Network Access model needs the target address space
+    // declared for permission prompts and mixed-content exemptions.
+    targetAddressSpace,
+  } as RequestInit & { targetAddressSpace: "local" | "loopback" };
   try {
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      mode: "cors",
-      credentials: "omit",
-      cache: "no-store",
-      signal: controller.signal,
-    });
+    const response = await fetch(`${baseUrl}${path}`, requestOptions);
     const text = await response.text();
     let payload: unknown;
     try { payload = text ? JSON.parse(text) : {}; } catch { payload = {}; }
