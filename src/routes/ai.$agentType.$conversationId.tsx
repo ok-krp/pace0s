@@ -16,6 +16,7 @@ import { createAiConversation, deleteAiConversation, getAiConversation, listAiCo
 import type { AgentType, AiConversation } from "@/lib/ai-history.types";
 import { clearPendingMessage, describeChatError, logAiDebug, readPendingMessage, savePendingMessage } from "@/lib/ai-debug";
 import { generateLocalAi, generateLocalBuildTask, getLocalAiProfile, localAiSupported, type LocalAiMessage, type LocalBuildTask } from "@/lib/local-ai";
+import { todayKey } from "@/lib/storage";
 
 export const Route = createFileRoute("/ai/$agentType/$conversationId")({
   params: { parse: (params) => ({ agentType: params.agentType === "build" ? "build" as const : "coach" as const, conversationId: params.conversationId }) },
@@ -90,7 +91,7 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
   const [localBuildTask, setLocalBuildTask] = useState<LocalBuildTask | null>(null);
   const [localProcessing, setLocalProcessing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const localDate = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const localDate = todayKey();
   const transport = useMemo(() => new DefaultChatTransport({
     api: "/api/ai-chat",
     fetch: async (url, init) => {
