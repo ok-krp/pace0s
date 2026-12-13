@@ -178,7 +178,7 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
               },
               ...history,
               { role: "user", content: messageText },
-            ]);
+            ], agentType);
           }
           const userId = (await supabase.auth.getUser()).data.user?.id;
           if (userId && !ephemeral) {
