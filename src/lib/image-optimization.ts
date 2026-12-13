@@ -117,7 +117,11 @@ export async function optimizeImageFile(
       .sort((a, b) => b - a);
     if (!qualitySteps.includes(minQuality)) qualitySteps.push(minQuality);
 
-    for (let resizeAttempt = 0; resizeAttempt < 9; resizeAttempt += 1) {
+    // Continue downscaling even when the source already starts below 1280px.
+    // The old early-exit rejected dense PNG/JFIF/SVG exports that could safely
+    // fit the target byte budget after a modest additional resize.
+    const minimumLongEdge = Math.min(640, maxDimension);
+    for (let resizeAttempt = 0; resizeAttempt < 12; resizeAttempt += 1) {
       const width = Math.max(1, Math.round(decoded.width * scale));
       const height = Math.max(1, Math.round(decoded.height * scale));
       const canvas = document.createElement("canvas");
@@ -154,7 +158,7 @@ export async function optimizeImageFile(
       // Reduce pixel dimensions only after trying high-quality encoding at the
       // current size; this avoids unnecessary loss on ordinary photographs.
       scale *= 0.88;
-      if (Math.max(decoded.width, decoded.height) * scale < 1280) break;
+      if (Math.max(decoded.width, decoded.height) * scale < minimumLongEdge) break;
     }
   } finally {
     decoded.dispose();
