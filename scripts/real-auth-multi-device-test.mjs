@@ -93,9 +93,9 @@ async function readCanonical(client, expectedMarker) {
 try {
   // Register listeners before joining, and join the exact same private topic
   // used by the production client and the database trigger.
-  const seenByB = waitForKey(channelB, keyName, "device B");
   await Promise.all([subscribed(channelA, "A"), subscribed(channelB, "B")]);
 
+  const seenByB = waitForKey(channelB, keyName, "device B");
   await write(a, "device-a");
   await seenByB;
   await readCanonical(b, "device-a");
