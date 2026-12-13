@@ -339,10 +339,18 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
         await touchWorkoutSession(workoutExercise.session_id);
         await logAction("add_workout_set", "Série mise à jour", input, "executed"); return { ok: true, id: existing.id, message: "Série mise à jour." };
       }
-      const { data, error } = await client.from("sport_workout_sets").insert({ workout_exercise_id: input.workoutExerciseId, set_number: input.setNumber, weight: input.weight, reps: input.reps, done: input.done ?? true }).select("id").single();
-      if (error || !data) { await logAction("add_workout_set", "Échec ajout série", input, "failed"); return { ok: false, message: "Ajout de la série impossible." }; }
+      // Atomic pair upsert prevents two concurrent AI calls from racing the
+      // UNIQUE(workout_exercise_id, set_number) constraint into a lost action.
+      const { data, error } = await client.from("sport_workout_sets").upsert({
+        workout_exercise_id: input.workoutExerciseId,
+        set_number: input.setNumber,
+        weight: input.weight,
+        reps: input.reps,
+        done: input.done ?? true,
+      }, { onConflict: "workout_exercise_id,set_number" }).select("id").single();
+      if (error || !data) { await logAction("add_workout_set", "Échec ajout série", input, "failed"); return { ok: false, message: "Ajout ou mise à jour de la série impossible." }; }
       await touchWorkoutSession(workoutExercise.session_id);
-      await logAction("add_workout_set", "Série ajoutée", { ...input, id: data.id }, "executed"); return { ok: true, id: data.id, message: "Série ajoutée." };
+      await logAction("add_workout_set", "Série enregistrée", { ...input, id: data.id }, "executed"); return { ok: true, id: data.id, message: "Série enregistrée." };
     }) });
 
   const updateWorkoutSet = tool({ description: "Modifier une série existante dans une séance Sport.", inputSchema: z.object({ id: z.string().uuid(), weight: z.number().nonnegative().optional(), reps: z.number().int().positive().optional(), done: z.boolean().optional() }),
