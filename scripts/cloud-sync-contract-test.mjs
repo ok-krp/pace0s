@@ -108,7 +108,7 @@ includes(read("src/hooks/use-profile-realtime.ts"), "createPrivateRealtimeChanne
 includes(read("src/hooks/use-profile-realtime.ts"), "pace-user-state:${user.id}");
 includes(read("src/hooks/use-profile-realtime.ts"), 'isLegalCategoryAllowed("sync_cloud")');
 includes(read("src/hooks/use-profile-realtime.ts"), "refreshRemoteProfile");
-includes(read("src/hooks/use-profile-realtime.ts"), "}, 60_000);");
+includes(read("src/hooks/use-profile-realtime.ts"), "window.setInterval(onVisible, 60_000)");
 includes(read("src/hooks/use-health.tsx"), "createPrivateRealtimeChannel(channelName)");
 includes(read("src/hooks/use-health.tsx"), "pace-user-state:${user.id}");
 includes(read("src/hooks/use-health.tsx"), 'isLegalCategoryAllowed("sync_cloud")');
