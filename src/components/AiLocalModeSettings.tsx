@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
-import { useServerFn } from "@tanstack/react-start";
 import { Cpu, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { getAiLocalSources, saveAiLocalSource } from "@/lib/ai-local-preferences.functions";
 import {
   getLocalAiProfile,
   getLocalAiSettings,
+  isLocalAiEnabled,
   localAiSupported,
   setLocalAiEnabled,
   setLocalAiSettings,
@@ -16,24 +15,21 @@ import {
 } from "@/lib/local-ai";
 
 export function AiLocalModeSettings() {
-  const load = useServerFn(getAiLocalSources);
-  const save = useServerFn(saveAiLocalSource);
   const [coachLocal, setCoachLocal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:11434");
   const [model, setModel] = useState("qwen3.5:9b");
   const [connectionMessage, setConnectionMessage] = useState("Connexion locale non testée.");
+  const [paceOrigin, setPaceOrigin] = useState("");
 
   useEffect(() => {
     const settings = getLocalAiSettings();
     setBaseUrl(settings.baseUrl);
     setModel(settings.model);
-    void load().then((value) => {
-      setCoachLocal(value.coach);
-      setLocalAiEnabled(value.coach);
-    }).catch(() => toast.error("Impossible de charger le mode IA local"));
-  }, [load]);
+    setCoachLocal(isLocalAiEnabled("coach"));
+    setPaceOrigin(window.location.origin);
+  }, []);
 
   const test = async () => {
     setTesting(true);
@@ -61,7 +57,7 @@ export function AiLocalModeSettings() {
         setConnectionMessage(result.message);
         if (!result.ok) throw new Error(result.message);
       }
-      await save({ data: { agentType: "coach", enabled } });
+      setLocalAiEnabled(enabled, "coach");
       setCoachLocal(enabled);
       setLocalAiEnabled(enabled);
       toast.success(enabled ? "Coach IA local activé." : "Coach IA local désactivé.");
@@ -114,8 +110,8 @@ export function AiLocalModeSettings() {
       </div>
       <div className="rounded-xl border border-border/70 p-3 text-xs text-muted-foreground space-y-2">
         <div className="flex items-center gap-2 font-medium text-foreground"><ShieldCheck className="size-4 text-primary" />Connexion locale sécurisée</div>
-        <p>Ollama doit être démarré sur le PC. Le navigateur doit être autorisé dans OLLAMA_ORIGINS. Le script configure uniquement l’origine Preview Pace stable et ne désactive pas la protection CORS globalement.</p>
-        <code className="block rounded-lg bg-background p-2 break-all">powershell -ExecutionPolicy Bypass -File .\scripts\configure-ollama-for-pace.ps1</code>
+        <p>Ollama doit être démarré sur le PC. Le navigateur doit être autorisé dans OLLAMA_ORIGINS. Autorise l’origine exacte de ce Preview ; le script ne désactive pas la protection CORS globalement.</p>
+        <code className="block rounded-lg bg-background p-2 break-all">{`powershell -ExecutionPolicy Bypass -File .\\scripts\\configure-ollama-for-pace.ps1 -PaceOrigin "${paceOrigin || "https://VOTRE-PREVIEW.vercel.app"}"`}</code>
         <p>Après le changement d’origine, quitte puis relance Ollama depuis la zone de notification Windows.</p>
       </div>
       <div className="flex items-center justify-between gap-4 py-3 border-t border-border/60">
@@ -126,7 +122,7 @@ export function AiLocalModeSettings() {
         <Switch checked={coachLocal} onCheckedChange={(checked) => void toggleCoach(checked)} disabled={busy || !localAiSupported()} />
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Le texte envoyé au modèle et les photos de repas sont traités par Ollama sur ce PC. Pour permettre la synchronisation, l’historique des conversations, les analyses structurées et les repas que tu confirmes restent enregistrés dans Pace/Supabase selon les autorisations du compte. Les actions serveur (création de tâches, modification de plusieurs modules) ne sont pas exécutées en mode local et ne basculent jamais silencieusement vers le Cloud.
+        Le réglage local est enregistré uniquement sur cet appareil : le PC doit avoir Ollama actif et autoriser l’origine Pace affichée. Le texte et les photos de repas sont traités par Ollama sur ce PC. Pour permettre la synchronisation, l’historique des conversations, les analyses structurées et les repas que tu confirmes restent enregistrés dans Pace/Supabase selon les autorisations du compte. Les actions serveur (création de tâches, modification de plusieurs modules) ne sont pas exécutées en mode local et ne basculent jamais silencieusement vers le Cloud.
       </p>
     </div>
   );
