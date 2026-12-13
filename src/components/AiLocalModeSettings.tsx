@@ -113,7 +113,7 @@ export function AiLocalModeSettings() {
         <code className="block rounded-lg bg-background p-2 break-all">{`powershell -ExecutionPolicy Bypass -File .\\scripts\\configure-ollama-for-pace.ps1 -PaceOrigin "${paceOrigin || "https://VOTRE-PREVIEW.vercel.app"}"`}</code>
         <p><b>Sur le téléphone :</b> seulement si le PC et le téléphone sont sur le même Wi-Fi privé de confiance, relance la commande ci-dessus dans PowerShell administrateur avec <code>-AllowLan</code>. Le script limite le pare-feu Windows au profil Privé et à LocalSubnet ; il affiche ensuite les IP privées du PC. Sur le téléphone, saisis <code>http://IP_PRIVEE_DU_PC:11434</code> dans « Adresse Ollama locale », enregistre, teste puis active Coach IA local.</p>
         <p className="text-amber-700 dark:text-amber-300"><b>Limite de sécurité :</b> l'API Ollama ne possède pas d'authentification intégrée. Le mode LAN expose donc l'API aux appareils du sous-réseau privé autorisé. N'active pas ce mode sur un Wi-Fi public ou non fiable et ne redirige jamais le port 11434 sur ton routeur. Pour revenir au mode PC uniquement, relance le script sans <code>-AllowLan</code> dans PowerShell administrateur.</p>
-        <p>Après tout changement, quitte complètement Ollama depuis la zone de notification Windows, puis relance-le.</p>
+        <p>Au premier test, Chrome ou Edge peut afficher une invite « Accès au réseau local » : autorise-la pour Pace. Après tout changement, quitte complètement Ollama depuis la zone de notification Windows, puis relance-le.</p>
       </div>
       <div className="flex items-center justify-between gap-4 py-3 border-t border-border/60">
         <div>
