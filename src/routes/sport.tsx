@@ -60,6 +60,7 @@ function SportPage() {
   const [targets, setTargets] = useState<Record<string, ProgressionTarget>>({});
   const [cloudHistoryReady, setCloudHistoryReady] = useState(false);
   const [cloudSessionIds, setCloudSessionIds] = useState<Set<string>>(new Set());
+  const cloudSessionIdsRef = useRef<Set<string>>(new Set());
   const [legacyImporting, setLegacyImporting] = useState(false);
   const [cloudSaveState, setCloudSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [cloudSaveError, setCloudSaveError] = useState("");
@@ -122,14 +123,23 @@ function SportPage() {
         }),
       })).filter((session) => Number.isFinite(session.startedAt));
 
-      setCloudSessionIds(new Set(mapped.map((session) => session.id)));
+      const nextCloudSessionIds = new Set(mapped.map((session) => session.id));
+      const previousCloudSessionIds = cloudSessionIdsRef.current;
       const completed = mapped.filter((session) => !session.isTemporary);
       setSessions((current) => {
         const byId = new Map<string, WorkoutSession>();
-        for (const session of current) if (!session.isTemporary) byId.set(session.id, session);
+        // Keep legacy/local-only sessions, but do not retain a cloud-owned row
+        // that disappeared from the latest canonical snapshot (remote delete).
+        for (const session of current) {
+          if (!session.isTemporary && !previousCloudSessionIds.has(session.id)) {
+            byId.set(session.id, session);
+          }
+        }
         for (const session of completed) byId.set(session.id, session);
         return [...byId.values()].sort((a, b) => b.date.localeCompare(a.date) || b.startedAt - a.startedAt);
       });
+      cloudSessionIdsRef.current = nextCloudSessionIds;
+      setCloudSessionIds(nextCloudSessionIds);
 
       const remoteActive = mapped
         .filter((session) => session.isTemporary && !session.endedAt)
