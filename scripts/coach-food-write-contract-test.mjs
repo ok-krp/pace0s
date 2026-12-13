@@ -6,11 +6,17 @@ const dailyChat = fs.readFileSync("src/components/NutritionDailyAiChat.tsx", "ut
 const generalChat = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx", "utf8");
 const consent = fs.readFileSync("src/lib/ai-consent.server.ts", "utf8");
 const migrations = fs.readdirSync("supabase/migrations").filter((name) => name.includes("fix_coach_ai_food_rpc_security"));
+const chatHandlerStart = chat.indexOf("export async function handleAiChat");
+const chatHandler = chat.slice(chatHandlerStart);
 
 assert.match(chat, /rpc\("insert_coach_ai_food_idempotent_v2"/);
 assert.match(chat, /p_meta: meta/);
 assert.match(chat, /ai_origin: "coach_ai"/);
 assert.match(chat, /hasCurrentCloudSyncConsent\(client, userId\)/);
+assert.ok(chatHandlerStart >= 0, "AI chat handler must exist");
+assert.match(chatHandler, /hasCurrentAiProcessingConsent\(client, userId\)/, "Coach chat must use the shared current AI consent resolver");
+assert.doesNotMatch(chatHandler, /\.from\("consent_records"\)/, "Coach chat must not override explicit AI consent denials with a legacy lookup");
+assert.doesNotMatch(chatHandler, /legacyConsent|backfillError/, "legacy AI consent must not be silently re-granted after a current denial");
 assert.match(chat, /\(data as \{ accepted\?: unknown \}\)\.accepted === true/, "Coach state writes must inspect the server-ordered RPC result");
 assert.match(chat, /for \(let attempt = 0; attempt < 4; attempt \+= 1\)/, "Coach state mirrors must retry bounded monotonic-write conflicts");
 assert.match(chat, /async function syncNutritionStateFromDb[\s\S]*readCanonicalDay[\s\S]*reconcileItems[\s\S]*latestTotals\[day\]/, "Nutrition projection retries must preserve the latest other-day state and re-read canonical food_log");
