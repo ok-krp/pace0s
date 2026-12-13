@@ -10,6 +10,8 @@ const dailyNutrition = read("src/components/NutritionDailyAiChat.tsx");
 const scan = read("src/routes/scan.tsx");
 const provider = read("src/lib/ai-provider.server.ts");
 const progression = read("src/lib/sport-progression.server.ts");
+const nutritionEngine = read("src/lib/nutrition-engine.ts");
+const nutritionAiServer = read("src/lib/nutrition-ai.functions.ts");
 const productSearch = read("src/lib/openfoodfacts.ts");
 
 
@@ -84,5 +86,13 @@ assert.match(productSearch, /q: term/);
 assert.match(productSearch, /page_size: requestedSize/);
 assert.match(productSearch, /is_count_exact/);
 assert.ok(productSearch.includes("brand: Array.isArray(p.brands)"));
+
+
+// Local photo inference still uses the user's authenticated Supabase session
+// for reference lookups. It must not depend on a privileged server key.
+assert.doesNotMatch(nutritionEngine, /supabaseAdmin/);
+assert.match(nutritionEngine, /type NutritionClient = SupabaseClient<Database>/);
+assert.match(nutritionAiServer, /findDishReference\(parsed\.dish_name, context\.supabase\)/);
+assert.match(nutritionAiServer, /calculateReferenceBasedNutrition\([\s\S]*context\.supabase\)/);
 
 console.log("local-ai-contract-test: PASS");
