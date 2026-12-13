@@ -24,9 +24,16 @@ class _HealthPageState extends State<HealthPage> {
 
   Future<void> _checkAndRead({bool request = false}) async {
     setState(() => _busy = true);
+    final userId = widget.sync.client?.auth.currentUser?.id;
+    if (userId == null) {
+      if (mounted) setState(() { _busy = false; _available = false; _samples = const []; });
+      return;
+    }
+    bool stillSameUser() => widget.sync.client?.auth.currentUser?.id == userId;
     try {
       final compliance = PaceComplianceService(widget.sync.client);
       final healthConsent = await compliance.hasConsent('health_data');
+      if (!stillSameUser()) throw StateError('Le compte a changé pendant la lecture des consentements.');
       if (!healthConsent && request) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Activez d’abord le consentement « Accès aux données de santé » dans Paramètres.')));
@@ -42,10 +49,14 @@ class _HealthPageState extends State<HealthPage> {
       var permitted = available;
       if (available && request) permitted = await _adapter.requestPermissions();
       final samples = permitted ? await _adapter.readRecent() : const <PaceHealthSample>[];
+      if (!stillSameUser()) throw StateError('Le compte a changé pendant la lecture des données Santé.');
       final cloudConsent = await compliance.hasConsent('health_cloud_sync');
+      if (!stillSameUser()) throw StateError('Le compte a changé pendant la vérification de la synchronisation Santé.');
       if (permitted && samples.isNotEmpty && cloudConsent) {
+        if (!stillSameUser()) throw StateError('Le compte a changé avant l’envoi des données Santé.');
         final e2ee = HealthE2eeService(client: widget.sync.client!);
         await e2ee.uploadSamples(samples);
+        if (!stillSameUser()) throw StateError('Le compte a changé pendant l’envoi des données Santé.');
       } else if (permitted && samples.isNotEmpty && !cloudConsent) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Données lues localement. Activez la synchronisation santé cloud pour les envoyer à Pace.')));
       }
