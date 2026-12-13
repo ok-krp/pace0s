@@ -172,7 +172,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       const { data: existing, error: existingError } = await client.from("sport_programs").select("id,name").eq("user_id", userId).ilike("name", input.name.trim()).maybeSingle();
       if (existingError) return { ok: false, message: "Impossible de vérifier les programmes existants." };
       if (existing) { await syncProgramSnapshot(existing.id); return { ok: true, id: existing.id, message: `Programme « ${existing.name} » déjà présent.` }; }
-      const exerciseIds = [...new Set(input.items.map((item: any) => item.exerciseId))];
+      const exerciseIds: string[] = [...new Set<string>(input.items.map((item) => item.exerciseId))];
       if (exerciseIds.length) {
         const { data: ownedExercises, error: exerciseLookupError } = await client.from("sport_exercises")
           .select("id").eq("user_id", userId).in("id", exerciseIds);
