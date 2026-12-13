@@ -199,6 +199,21 @@ includes(sport, "cloudSynced: true", "remote workouts must be marked as cloud-ow
 includes(sport, "!session.cloudSynced && !session.updatedAt", "remote deletes must remove cloud-owned local snapshots while preserving local-only sessions");
 includes(sport, "confirmedTouch");
 includes(sport, "retryActiveSave");
+// Planned sessions are the primary Sport navigation; each active routine gets
+// a stable detail tab, while the overview exposes counts, workload and actions.
+includes(sport, 'useState("sessions")');
+includes(sport, '<TabsTrigger value="sessions"');
+includes(sport, 'value={`session:${program.id}`}');
+includes(sport, 'value={`session:${program.id}`}><ProgramDetailTab');
+includes(sport, "onOpenProgram={(id) => setTab(`session:${id}`)}");
+includes(sport, "onStart={() => startSession(program)}");
+includes(sport, "onArchive={() =>");
+includes(sport, "onDelete={() =>");
+includes(sport, "Séries prévues");
+includes(sport, "Volume théorique");
+includes(sport, "Nouvelle séance");
+includes(sport, 'showArchived ? "Aucune séance archivée." : "Aucune séance créée."');
+
 excludes(sport, 'from("user_state")', "Sport must not merge stale user_state snapshots over the canonical sync engine");
 excludes(sport, "hydrateSportState");
 const sportAiTools = read("src/lib/sport-ai-tools.ts");
