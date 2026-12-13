@@ -29,6 +29,8 @@ assert.match(local, /qwen3\.5:9b/);
 assert.match(local, /\/api\/tags/);
 assert.match(local, /\/api\/chat/);
 assert.match(local, /function safeLocalUrl/);
+assert.match(local, /from "\.\/local-network"/);
+assert.match(local, /getOllamaTargetAddressSpace\(hostname\)/);
 assert.match(local, /function isPrivateIpv4/);
 assert.match(local, /function isPrivateIpv6/);
 assert.match(local, /targetAddressSpace/);
