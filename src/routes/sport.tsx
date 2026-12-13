@@ -49,7 +49,8 @@ type SportNormalizedOperationInput =
   | { kind: "save_program"; program: Program; baseSnapshot: Program | null }
   | { kind: "delete_program"; programId: string }
   | { kind: "save_exercise"; exercise: Exercise; baseSnapshot: Exercise | null }
-  | { kind: "delete_exercise"; exerciseId: string };
+  | { kind: "delete_exercise"; exerciseId: string }
+  | { kind: "save_workout_session"; session: WorkoutSession; availableExercises: Exercise[] };
 type SessionSet = { reps: number; weight: number; done: boolean };
 type SessionExercise = { exerciseId: string; sets: SessionSet[]; note?: string };
 type WorkoutSession = { id: string; date: string; programId?: string; name: string; startedAt: number; endedAt?: number; durationMin?: number; exercises: SessionExercise[]; notes?: string; isTemporary?: boolean; updatedAt?: string; cloudSynced?: boolean };
@@ -92,6 +93,7 @@ function SportPage() {
   const cloudSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const cloudSaveRevisionRef = useRef(0);
   const sportOutboxFlushingRef = useRef(false);
+  const persistCloudSessionRef = useRef<((session: WorkoutSession, availableExercises: Exercise[], isTemporary?: boolean) => Promise<boolean>) | null>(null);
   const autosaveErrorRef = useRef<string | null>(null);
   const [progressionLoading, setProgressionLoading] = useState(false);
   const generateProgression = useServerFn(generateSportProgression);
@@ -399,6 +401,17 @@ function SportPage() {
             case "delete_exercise":
               await deleteExerciseFromCloud(operation.exerciseId);
               break;
+            case "save_workout_session": {
+              const persist = persistCloudSessionRef.current;
+              if (!persist) throw new Error("Le moteur de sauvegarde Sport n’est pas encore initialisé.");
+              const saved = await persist(
+                operation.session as WorkoutSession,
+                operation.availableExercises as Exercise[],
+                false,
+              );
+              if (!saved) throw new Error("Le consentement cloud ne permet pas de synchroniser cette séance.");
+              break;
+            }
           }
         } catch (error) {
           console.warn("[sport] normalized outbox item remains pending", {
@@ -1082,6 +1095,10 @@ function SportPage() {
     }
     return true;
   }, [persistProgramToCloud, progs]);
+  // The normalized outbox is declared before the session writer in this
+  // component. A ref keeps retries on the latest writer without a declaration
+  // order cycle in the callback dependency list.
+  persistCloudSessionRef.current = persistCloudSession;
 
   // Older completed workouts may still exist only in this device's local state.
   // Never upload them silently: localStorage is not account-scoped, so the user
@@ -1135,6 +1152,28 @@ function SportPage() {
     cloudSaveQueueRef.current = operation;
     return operation;
   }, [persistCloudSession]);
+
+  const enqueueCompletedWorkoutRetry = useCallback(async (
+    session: WorkoutSession,
+    availableExercises: Exercise[],
+  ): Promise<{ queued: boolean; synchronized: boolean }> => {
+    if (!isLegalCategoryAllowed("sync_cloud")) return { queued: false, synchronized: false };
+    const { data: sessionData, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const userId = sessionData.session?.user.id;
+    if (!userId) return { queued: false, synchronized: false };
+
+    enqueueSportNormalizedOperation(userId, {
+      id: crypto.randomUUID(),
+      kind: "save_workout_session",
+      session: { ...session, isTemporary: false },
+      availableExercises: availableExercises.filter((exercise) =>
+        session.exercises.some((item) => item.exerciseId === exercise.id)
+      ),
+      createdAt: new Date().toISOString(),
+    });
+    return { queued: true, synchronized: await flushSportNormalizedOutbox(userId) };
+  }, [flushSportNormalizedOutbox]);
 
   useEffect(() => {
     if (!active) {
@@ -1242,9 +1281,26 @@ function SportPage() {
       toast.success(cloudSaved ? "Séance enregistrée et confirmée dans Supabase." : "Séance terminée et conservée sur cet appareil. La synchronisation cloud est désactivée.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Erreur réseau inconnue.";
-      setCloudSaveState("error");
-      setCloudSaveError(message);
-      toast.error("Séance terminée et conservée localement ; synchronisation en attente.", { description: message });
+      let retryQueued = false;
+      try {
+        const retry = await enqueueCompletedWorkoutRetry({ ...final, isTemporary: false }, exs);
+        retryQueued = retry.queued;
+        cloudSaved = retry.synchronized;
+      } catch (queueError) {
+        console.error("[sport] impossible de conserver la séance terminée dans la file cloud", queueError);
+      }
+      setCloudSaveState(cloudSaved ? "saved" : "error");
+      setCloudSaveError(cloudSaved ? "" : message);
+      if (cloudSaved) {
+        toast.success("Séance enregistrée et confirmée dans Supabase après une nouvelle tentative.");
+      } else {
+        toast.error(
+          retryQueued
+            ? "Séance conservée localement et mise en file de synchronisation automatique."
+            : "Séance terminée et conservée localement ; synchronisation en attente.",
+          { description: message },
+        );
+      }
     }
     final.isTemporary = false;
     final.cloudSynced = cloudSaved;
