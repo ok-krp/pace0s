@@ -1042,6 +1042,10 @@ function SportPage() {
 
   const importLocalSessions = useCallback(async () => {
     if (legacyImporting || !localOnlySessions.length) return;
+    if (!isLegalCategoryAllowed("sync_cloud")) {
+      toast.error("Active d’abord « Synchronisation entre appareils » pour importer ces séances dans le compte cloud.");
+      return;
+    }
     const confirmed = window.confirm(
       "Importer " + localOnlySessions.length + " séance(s) présentes uniquement sur cet appareil vers le compte PaceOS actuellement connecté ? Vérifie que ces données appartiennent bien à ce compte. Les séances déjà présentes dans Supabase ne seront pas dupliquées.",
     );
@@ -1051,7 +1055,8 @@ function SportPage() {
     let imported = 0;
     try {
       for (const session of localOnlySessions) {
-        await persistCloudSession({ ...session, isTemporary: false }, exs, false);
+        const cloudSaved = await persistCloudSession({ ...session, isTemporary: false }, exs, false);
+        if (!cloudSaved) throw new Error("Le consentement cloud a été désactivé pendant l’importation.");
         imported += 1;
         setCloudSessionIds((current) => new Set([...current, session.id]));
         cloudSessionIdsRef.current = new Set([...cloudSessionIdsRef.current, session.id]);
@@ -1199,7 +1204,7 @@ function SportPage() {
     }
     setActive(null);
     const completedExerciseIds = final.exercises.filter((exercise) => exercise.sets.some((set) => set.done)).map((exercise) => exercise.exerciseId);
-    if (completedExerciseIds.length) {
+    if (completedExerciseIds.length && (cloudSaved || isLocalAiEnabled("coach"))) {
       try {
         const result = await generateProgression({ data: { sessionId: final.id, exerciseIds: [...new Set(completedExerciseIds)], localOnly: isLocalAiEnabled("coach") } });
         if (result.targets?.length) setTargets((current) => ({ ...current, ...Object.fromEntries(result.targets.map((target: ProgressionTarget) => [target.exerciseId, target])) }));
