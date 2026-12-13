@@ -1,5 +1,6 @@
 import { extractJson, foodAnalysisSchema, PHOTO_INSTRUCTIONS, type FoodAnalysis } from "@/lib/nutrition-ai.shared";
 import { z } from "zod";
+import { getOllamaTargetAddressSpace, isAllowedOllamaHostname } from "./local-network";
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_MODEL = "qwen3.5:9b";
@@ -23,29 +24,10 @@ type OllamaTag = { name?: string; model?: string; size?: number };
 type OllamaChatResponse = { message?: { content?: string }; error?: string; done?: boolean };
 type OllamaMessage = { role: string; content: string; images?: string[] };
 
-function isPrivateIpv4(hostname: string): boolean {
-  const parts = hostname.split(".");
-  if (parts.length !== 4 || parts.some((part) => !/^(0|[1-9]\d{0,2})$/.test(part))) return false;
-  const octets = parts.map(Number);
-  if (octets.some((part) => part < 0 || part > 255)) return false;
-  const [first, second] = octets;
-  return first === 10 ||
-    (first === 172 && second >= 16 && second <= 31) ||
-    (first === 192 && second === 168);
-}
-
-function isPrivateIpv6(hostname: string): boolean {
-  const address = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  // RFC 4193 Unique Local Addresses (fc00::/7); public IPv6 is rejected.
-  return /^f[cd][0-9a-f]{2}:/i.test(address);
-}
-
 function safeLocalUrl(value: string): string {
   const url = new URL(value.trim());
   const hostname = url.hostname.toLowerCase();
-  const loopback = hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
-  const privateNetwork = isPrivateIpv4(hostname) || isPrivateIpv6(hostname);
-  if (!(loopback || privateNetwork) || !["http:", "https:"].includes(url.protocol)) {
+  if (!isAllowedOllamaHostname(hostname) || !["http:", "https:"].includes(url.protocol)) {
     throw new Error("Adresse refusée : Ollama doit être sur localhost ou une adresse IP privée du réseau local (10/8, 172.16/12, 192.168/16 ou IPv6 ULA).");
   }
   if (url.username || url.password || url.search || url.hash || (url.pathname && url.pathname !== "/")) {
@@ -117,7 +99,7 @@ async function requestOllama<T>(path: string, init: RequestInit, timeoutMs: numb
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   const hostname = new URL(baseUrl).hostname.toLowerCase();
-  const targetAddressSpace = isPrivateIpv4(hostname) || isPrivateIpv6(hostname) ? "local" : "loopback";
+  const targetAddressSpace = getOllamaTargetAddressSpace(hostname);
   const requestOptions = {
     ...init,
     mode: "cors",
