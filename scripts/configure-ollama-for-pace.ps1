@@ -1,10 +1,24 @@
-$ErrorActionPreference = "Stop"
-
-$allowedOrigins = @(
-    "https://pace0s-preview-ok-s-projects25.vercel.app",
-    "https://pace0s.vercel.app"
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateNotNullOrEmpty()]
+    [string]$PaceOrigin
 )
 
+$ErrorActionPreference = "Stop"
+
+try {
+    $originUri = [Uri]$PaceOrigin
+} catch {
+    throw "PaceOrigin doit être l'origine HTTPS exacte du Preview Pace."
+}
+
+if (-not $originUri.IsAbsoluteUri -or $originUri.Scheme -ne "https" -or
+    $originUri.AbsolutePath -ne "/" -or $originUri.Query -or $originUri.Fragment) {
+    throw "PaceOrigin doit être une origine HTTPS sans chemin, paramètre ni fragment."
+}
+
+$normalizedOrigin = $originUri.GetLeftPart([UriPartial]::Authority)
+$allowedOrigins = @($normalizedOrigin)
 $ollama = Get-Command ollama -ErrorAction SilentlyContinue
 if (-not $ollama) {
     throw "Ollama CLI introuvable. Installe ou démarre Ollama pour Windows avant de continuer."
