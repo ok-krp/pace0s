@@ -169,8 +169,19 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
   const createProgram = tool({ description: "Créer un programme Sport avec ses exercices et objectifs.", inputSchema: z.object({ id: z.string().uuid().optional(), name: z.string().min(1), emoji: z.string().min(1).max(8).optional(), days: z.array(z.number().int().min(0).max(6)).default([]), items: z.array(z.object({ exerciseId: z.string().uuid(), sets: z.number().int().positive(), reps: z.number().int().positive(), weight: z.number().nonnegative().optional(), restSec: z.number().int().nonnegative().optional(), position: z.number().int().nonnegative().optional() })).default([]) }),
     execute: guard("create_program", async (input) => {
       const id = input.id ?? uuid();
-      const { data: existing } = await client.from("sport_programs").select("id,name").eq("user_id", userId).ilike("name", input.name.trim()).maybeSingle();
+      const { data: existing, error: existingError } = await client.from("sport_programs").select("id,name").eq("user_id", userId).ilike("name", input.name.trim()).maybeSingle();
+      if (existingError) return { ok: false, message: "Impossible de vérifier les programmes existants." };
       if (existing) { await syncProgramSnapshot(existing.id); return { ok: true, id: existing.id, message: `Programme « ${existing.name} » déjà présent.` }; }
+      const exerciseIds = [...new Set(input.items.map((item: any) => item.exerciseId))];
+      if (exerciseIds.length) {
+        const { data: ownedExercises, error: exerciseLookupError } = await client.from("sport_exercises")
+          .select("id").eq("user_id", userId).in("id", exerciseIds);
+        if (exerciseLookupError) return { ok: false, message: "Impossible de vérifier les exercices de ce programme." };
+        const ownedIds = new Set((ownedExercises ?? []).map((exercise) => String(exercise.id)));
+        if (exerciseIds.some((exerciseId: string) => !ownedIds.has(exerciseId))) {
+          return { ok: false, message: "Le programme contient un exercice absent du compte connecté." };
+        }
+      }
       const { error } = await client.from("sport_programs").insert({ id, user_id: userId, name: input.name.trim(), emoji: input.emoji ?? "🏋️", days: input.days });
       if (error) { await logAction("create_program", "Échec création programme", input, "failed"); return { ok: false, message: "Création du programme impossible." }; }
       if (input.items.length) {
@@ -221,6 +232,10 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       let item: { id: string } | null = null;
       let insertError: { code?: string } | null = null;
       for (let attempt = 0; attempt < 3; attempt += 1) {
+        const { data: duplicateItem, error: duplicateLookupError } = await client.from("sport_program_items")
+          .select("id").eq("program_id", input.programId).eq("exercise_id", input.exerciseId).maybeSingle();
+        if (duplicateLookupError) return { ok: false, message: "Impossible de vérifier cet exercice dans le programme." };
+        if (duplicateItem) { item = duplicateItem; insertError = null; break; }
         let position = input.position;
         if (position === undefined) {
           const { data: lastItem, error: positionError } = await client.from("sport_program_items")
@@ -260,8 +275,15 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
   const startWorkout = tool({ description: "Démarrer et persister une séance Sport.", inputSchema: z.object({ id: z.string().uuid().optional(), programId: z.string().uuid().optional(), name: z.string().min(1), workoutDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(), startedAt: z.string().datetime().optional(), notes: z.string().optional() }),
     execute: guard("start_workout", async (input) => {
       const id = input.id ?? uuid();
+      let programId: string | null = null;
+      if (input.programId) {
+        const { data: program, error: programError } = await client.from("sport_programs")
+          .select("id").eq("id", input.programId).eq("user_id", userId).maybeSingle();
+        if (programError || !program) return { ok: false, message: "Ce programme n’existe pas dans le compte connecté." };
+        programId = program.id;
+      }
       // AI-created workouts are durable user sessions, not disposable temporary AI previews.
-      const { error } = await client.from("sport_workout_sessions").insert({ id, user_id: userId, program_id: input.programId ?? null, name: input.name.trim(), workout_date: input.workoutDate ?? new Date().toISOString().slice(0, 10), started_at: input.startedAt ?? new Date().toISOString(), notes: input.notes ?? null, is_temporary: false });
+      const { error } = await client.from("sport_workout_sessions").insert({ id, user_id: userId, program_id: programId, name: input.name.trim(), workout_date: input.workoutDate ?? new Date().toISOString().slice(0, 10), started_at: input.startedAt ?? new Date().toISOString(), notes: input.notes ?? null, is_temporary: false });
       if (error) { await logAction("start_workout", "Échec démarrage séance", input, "failed"); return { ok: false, message: "Démarrage de la séance impossible." }; }
       await logAction("start_workout", `Séance ${input.name} démarrée`, { ...input, id }, "executed"); return { ok: true, id, message: `Séance « ${input.name} » démarrée.` };
     }) });
