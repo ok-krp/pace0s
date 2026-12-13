@@ -153,7 +153,7 @@ function SportPage() {
         .order("position", { ascending: true });
       if (remoteItemsError) throw remoteItemsError;
       const remoteParentMatches =
-        String(existingProgram.name ?? "") === localSnapshot.name &&
+        String(existingProgram.name ?? "").trim() === localSnapshot.name.trim() &&
         String(existingProgram.emoji ?? "") === String(localSnapshot.emoji ?? "🏋️") &&
         JSON.stringify(existingProgram.days ?? []) === JSON.stringify(localSnapshot.days ?? []);
       const localItems = localSnapshot.items.map((item, position) => ({
@@ -248,8 +248,8 @@ function SportPage() {
         const optionalText = (value: string | null | undefined) => value?.trim() || null;
         const optionalNumber = (value: number | null | undefined) => value == null ? null : Number(value);
         const snapshotMatches = !!localSnapshot &&
-          existing.name === localSnapshot.name &&
-          existing.muscle === localSnapshot.muscle &&
+          String(existing.name ?? "").trim() === localSnapshot.name.trim() &&
+          String(existing.muscle ?? "").trim() === localSnapshot.muscle.trim() &&
           optionalText(existing.equipment) === optionalText(localSnapshot.equipment) &&
           optionalText(existing.notes) === optionalText(localSnapshot.notes) &&
           optionalNumber(existing.default_sets) === optionalNumber(localSnapshot.defaultSets) &&
@@ -318,15 +318,21 @@ function SportPage() {
   }, [progs, setExs]);
 
   const saveProgramFromUi = useCallback(async (program: Program) => {
-    const cloudSaved = await persistProgramToCloud(program);
+    const normalizedProgram: Program = {
+      ...program,
+      name: program.name.trim(),
+      emoji: program.emoji || "🏋️",
+      days: [...new Set(program.days)],
+    };
+    const cloudSaved = await persistProgramToCloud(normalizedProgram);
     setProgs((previous) => {
-      const index = previous.findIndex((item) => item.id === program.id);
+      const index = previous.findIndex((item) => item.id === normalizedProgram.id);
       if (index >= 0) {
         const next = [...previous];
-        next[index] = program;
+        next[index] = normalizedProgram;
         return next;
       }
-      return [...previous, program];
+      return [...previous, normalizedProgram];
     });
     toast.success(cloudSaved ? "Séance enregistrée et synchronisable." : "Séance enregistrée sur cet appareil. Active la synchronisation cloud pour la partager.");
   }, [persistProgramToCloud, setProgs]);
