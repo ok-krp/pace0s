@@ -23,24 +23,31 @@ function DevelopmentPage() {
     if (authLoading) return;
     if (!user) { setTasks([]); setLoading(false); setLoadError("Session non authentifiée."); return; }
     let active = true;
-    const load = async () => {
-      if (active) setLoading(true);
-      const primary = await supabase.from("development_tasks").select("id,kind,title,description,priority,status").eq("user_id", user.id).order("updated_at", { ascending: false }).order("id", { ascending: false });
-      let data = primary.data;
-      let error = primary.error;
-      if (error) {
-        const fallback = await supabase.from("development_tasks").select("id,kind,title,description,priority,status").eq("user_id", user.id).order("id", { ascending: false });
-        data = fallback.data;
-        error = fallback.error;
+    let loadInFlight = false;
+    const load = async (showLoading = true) => {
+      if (!active || loadInFlight) return;
+      loadInFlight = true;
+      if (showLoading) setLoading(true);
+      try {
+        const primary = await supabase.from("development_tasks").select("id,kind,title,description,priority,status").eq("user_id", user.id).order("updated_at", { ascending: false }).order("id", { ascending: false });
+        let data = primary.data;
+        let error = primary.error;
+        if (error) {
+          const fallback = await supabase.from("development_tasks").select("id,kind,title,description,priority,status").eq("user_id", user.id).order("id", { ascending: false });
+          data = fallback.data;
+          error = fallback.error;
+        }
+        if (!active) return;
+        if (error) {
+          setLoadError(error.message || "Impossible de charger les tâches.");
+          return;
+        }
+        setLoadError(null);
+        setTasks((data ?? []) as Task[]);
+      } finally {
+        if (active && showLoading) setLoading(false);
+        loadInFlight = false;
       }
-      if (!active) return;
-      setLoading(false);
-      if (error) {
-        setLoadError(error.message || "Impossible de charger les tâches.");
-        return;
-      }
-      setLoadError(null);
-      setTasks((data ?? []) as Task[]);
     };
     void load();
     const channel = createPrivateRealtimeChannel(`development-tasks-${user.id}`)
@@ -54,13 +61,20 @@ function DevelopmentPage() {
           setRealtimeWarning(null);
         }
       });
-    const onVisible = () => { if (document.visibilityState === "visible") void load(); };
+    const onVisible = () => { if (document.visibilityState === "visible") void load(false); };
+    // development_tasks is not currently in supabase_realtime on the shared
+    // Supabase project. Keep the private subscription for environments where
+    // it is enabled, but reconcile periodically so this page still converges.
+    const fallbackTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load(false);
+    }, 60_000);
     window.addEventListener("focus", onVisible);
     window.addEventListener("online", onVisible);
     window.addEventListener("pageshow", onVisible);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      window.clearInterval(fallbackTimer);
       window.removeEventListener("focus", onVisible);
       window.removeEventListener("online", onVisible);
       window.removeEventListener("pageshow", onVisible);
