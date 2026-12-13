@@ -168,6 +168,8 @@ includes(sport, "cloudSynced: true", "remote workouts must be marked as cloud-ow
 includes(sport, "!session.cloudSynced && !session.updatedAt", "remote deletes must remove cloud-owned local snapshots while preserving local-only sessions");
 includes(sport, "confirmedTouch");
 includes(sport, "retryActiveSave");
+excludes(sport, 'from("user_state")', "Sport must not merge stale user_state snapshots over the canonical sync engine");
+excludes(sport, "hydrateSportState");
 const sportAiTools = read("src/lib/sport-ai-tools.ts");
 includes(sportAiTools, "mutateSportStateArray");
 includes(sportAiTools, "syncExerciseSnapshot");
