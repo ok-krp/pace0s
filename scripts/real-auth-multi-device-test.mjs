@@ -94,7 +94,6 @@ try {
   // Register listeners before joining, and join the exact same private topic
   // used by the production client and the database trigger.
   const seenByB = waitForKey(channelB, keyName, "device B");
-  const seenByA = waitForKey(channelA, keyName, "device A");
   await Promise.all([subscribed(channelA, "A"), subscribed(channelB, "B")]);
 
   await write(a, "device-a");
