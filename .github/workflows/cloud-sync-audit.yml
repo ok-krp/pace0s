@@ -7,6 +7,10 @@ on:
       - "src/hooks/use-health.tsx"
       - "src/hooks/use-profile-realtime.ts"
       - "src/lib/nutrition-log.ts"
+      - "src/lib/domain-store.ts"
+      - "src/routes/nutrition.tsx"
+      - "src/lib/local-ai.ts"
+      - "scripts/local-ai-contract-test.mjs"
       - "src/routes/sport.tsx"
       - "src/lib/sport-ai-tools.ts"
       - "src/routes/development.tsx"
@@ -22,6 +26,10 @@ on:
     branches: [main]
     paths:
       - "src/hooks/use-cloud-sync-engine.tsx"
+      - "src/lib/domain-store.ts"
+      - "src/routes/nutrition.tsx"
+      - "src/lib/local-ai.ts"
+      - "scripts/local-ai-contract-test.mjs"
       - "src/hooks/use-cloud-sync.tsx"
       - "src/lib/storage.ts"
       - "src/routes/development.tsx"
