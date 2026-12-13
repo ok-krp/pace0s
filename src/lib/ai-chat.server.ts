@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { consumeStream, convertToModelMessages, stepCountIs, streamText, tool, type UIMessage, type ToolExecutionOptions } from "ai";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import { getAiRuntimeConfig, type AiGateway, PROVIDER_LABELS } from "./ai-provid
 import { canonicalSportTools } from "./sport-ai-tools";
 
 type Client = SupabaseClient<Database>;
-type ChatBody = { messages?: unknown; conversationId?: unknown; agentType?: unknown; ephemeral?: unknown; nutritionLogMode?: unknown };
+type ChatBody = { messages?: unknown; conversationId?: unknown; agentType?: unknown; ephemeral?: unknown; nutritionLogMode?: unknown; localDate?: unknown };
 const RECENT_WINDOW = 30;
 const MAX_TEXT_CHARS = 400_000;
 type NutritionComponent = { name: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number };
@@ -27,6 +28,25 @@ function errorResponse(error: unknown, startedAt: number) {
   const message = "Erreur serveur inattendue."; console.error("[ai-chat] échec", { code: "internal_error", status: 500, ms: Date.now() - startedAt, error: error instanceof Error ? error.message : "unknown" }); return new Response(message, { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8", "X-Pace-Error-Code": "internal_error", "X-Pace-Duration-Ms": String(Date.now() - startedAt) } });
 }
 async function authenticatedClient(request: Request) { const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, ""); const url = process.env.SUPABASE_URL; const key = process.env.SUPABASE_PUBLISHABLE_KEY; if (!url || !key) fail(503, "cloud_not_configured", "Le Cloud n’est pas configuré côté serveur."); if (!token) fail(401, "no_session", "Session expirée : reconnectez-vous pour continuer la conversation."); const client = createClient<Database>(url, key, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } }); const { data, error } = await client.auth.getUser(token); if (error || !data.user) fail(401, "auth_expired", "Authentification expirée : reconnectez-vous puis renvoyez votre message."); return { client, userId: data.user.id }; }
+function normalizeChatLocalDate(value: unknown): string | null {
+  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return null;
+  const parsed = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
+}
+
+function deterministicCoachFoodId(userId: string, conversationId: string, toolCallId: string): string {
+  const hex = createHash("sha256")
+    .update(["pace", "coach-food", "v1", userId, conversationId, toolCallId].join(":"))
+    .digest("hex")
+    .slice(0, 32)
+    .split("");
+  // UUID version 8: the remaining bits are a stable, account-scoped digest.
+  hex[12] = "8";
+  hex[16] = ((Number.parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+  const value = hex.join("");
+  return value.slice(0, 8) + "-" + value.slice(8, 12) + "-" + value.slice(12, 16) + "-" + value.slice(16, 20) + "-" + value.slice(20);
+}
+
 function textOf(message: UIMessage) { return message.parts.filter((part) => part.type === "text").map((part) => ("text" in part ? part.text : "")).join("\n"); }
 function modelMessageText(message: unknown) { const candidate = message as { content?: unknown } | null; if (!candidate || !("content" in candidate)) return ""; if (typeof candidate.content === "string") return candidate.content; if (!Array.isArray(candidate.content)) return ""; return candidate.content.map((part) => { const item = part as { type?: unknown; text?: unknown }; return item?.type === "text" && typeof item.text === "string" ? item.text : ""; }).join("\n"); }
 function latestUserIntent(messages: readonly unknown[]) {
@@ -74,7 +94,7 @@ function recomputeNutritionTotals(itemsByDay: Record<string, Array<Record<string
 async function syncNutritionStateFromDb(client: Client, userId: string, day: string) { const { data, error } = await client.from("food_log").select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,created_at").eq("user_id", userId).eq("log_date", day).order("created_at"); if (error) throw error; const current = await readUserState(client, userId, "pace.nutrition.items"); const raw = current?.value; const itemsByDay: Record<string, Array<Record<string, unknown>>> = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, Array<Record<string, unknown>>>) } : {}; itemsByDay[day] = (data ?? []).map((row) => ({ id: row.id, name: row.name, meal: row.meal, kcal: Number(row.kcal ?? 0), p: Number(row.protein_g ?? 0), c: Number(row.carbs_g ?? 0), f: Number(row.fat_g ?? 0), fiber: Number(row.fiber_g ?? 0), sugar: Number(row.sugar_g ?? 0), sodium: Number(row.sodium_mg ?? 0), qty: 1 })); await writeUserState(client, userId, "pace.nutrition.items", itemsByDay); await writeUserState(client, userId, "pace.nutrition.totals", recomputeNutritionTotals(itemsByDay)); }
 async function mirrorAiFoodToNutritionState(client: Client, userId: string, input: { id: string; log_date: string; name: string; meal: string; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number; sugar_g: number; sodium_mg: number; grams: number }) { await syncNutritionStateFromDb(client, userId, input.log_date); }
 async function createSportExercise(client: Client, userId: string, input: SportExercise) { const current = await readUserState(client, userId, "pace.sport.exercises"); const list = Array.isArray(current?.value) ? current!.value as SportExercise[] : []; if (list.some((x) => x.id === input.id || x.name.trim().toLowerCase() === input.name.trim().toLowerCase())) return { created: false, id: list.find((x) => x.name.trim().toLowerCase() === input.name.trim().toLowerCase())?.id ?? input.id }; await writeUserState(client, userId, "pace.sport.exercises", [...list, input]); return { created: true, id: input.id }; }
-function coachTools(client: Client, userId: string, conversationId: string, permissions: AiPermissions, requestMessages: readonly unknown[]) {
+function coachTools(client: Client, userId: string, conversationId: string, permissions: AiPermissions, requestMessages: readonly unknown[], localDate: string) {
   return {
     update_profile: tool({ description: "Mettre à jour le poids, les objectifs ou les informations du profil Pace.", inputSchema: z.object({ weight_kg: z.number().nullable(), weight_goal_kg: z.number().nullable(), daily_calorie_goal: z.number().nullable(), daily_protein_goal: z.number().nullable(), daily_water_ml_goal: z.number().nullable(), training_goal: z.string().nullable() }), execute: withToolLogging("update_profile", async (input) => { if (!permissions.profile) return { ok: false, message: "Permission Profil désactivée." }; const patch: Database["public"]["Tables"]["profiles"]["Update"] = { ...(input.weight_kg === null ? {} : { weight_kg: input.weight_kg }), ...(input.weight_goal_kg === null ? {} : { weight_goal_kg: input.weight_goal_kg }), ...(input.daily_calorie_goal === null ? {} : { daily_calorie_goal: input.daily_calorie_goal }), ...(input.daily_protein_goal === null ? {} : { daily_protein_goal: input.daily_protein_goal }), ...(input.daily_water_ml_goal === null ? {} : { daily_water_ml_goal: input.daily_water_ml_goal }), ...(input.training_goal === null ? {} : { training_goal: input.training_goal }) }; const { error } = await client.from("profiles").update(patch).eq("user_id", userId); if (error) { await logAction(client, userId, conversationId, "coach", "update_profile", "Mise à jour du profil", input, "failed"); return { ok: false, message: "Erreur base de données lors de la mise à jour du profil." }; } await logAction(client, userId, conversationId, "coach", "update_profile", "Profil mis à jour", input, "executed"); return { ok: true, message: "Profil mis à jour" }; }) }),
     add_food: tool({ description: "Ajouter ou modifier un plat dans le journal Nutrition. IMPORTANT : pour un plat composé, faire UNE SEULE action avec les macros totales et fournir components. Pour déplacer, retirer un ingrédient, remplacer ou corriger un plat existant, utiliser operation et target_id au lieu de créer un doublon.", inputSchema: z.object({ operation: z.enum(["add", "move", "replace", "remove_ingredients", "delete"]).default("add"), target_id: z.string().uuid().optional(), name: z.string().default(""), meal: z.string().default("Déjeuner"), kcal: z.number().default(0), protein_g: z.number().default(0), carbs_g: z.number().default(0), fat_g: z.number().default(0), fiber_g: z.number().default(0), sugar_g: z.number().default(0), sodium_mg: z.number().default(0), grams: z.number().default(0), components: z.array(z.object({ name: z.string(), grams: z.number().nonnegative(), kcal: z.number().nonnegative(), protein_g: z.number().nonnegative(), carbs_g: z.number().nonnegative(), fat_g: z.number().nonnegative(), fiber_g: z.number().nonnegative().optional(), sugar_g: z.number().nonnegative().optional(), sodium_mg: z.number().nonnegative().optional() })).optional(), remove_components: z.array(z.string()).optional() }), execute: withToolLogging("add_food", async (input, options) => {
@@ -87,7 +107,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       
       if (!permissions.nutrition) return { ok: false, message: "Permission Nutrition désactivée." };
       const operation = input.operation ?? "add";
-      const day = new Date().toISOString().slice(0, 10);
+      const day = localDate;
       if (operation === "move" || operation === "replace" || operation === "remove_ingredients" || operation === "delete") {
         if (!input.target_id) return { ok: false, message: "Entrée Nutrition cible introuvable : l'action est refusée pour éviter une mauvaise modification." };
         const { data: row, error: lookupError } = await client.from("food_log").select("id,log_date,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,meta").eq("id", input.target_id).eq("user_id", userId).maybeSingle();
@@ -105,25 +125,61 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         const meta = { ...(row.meta && typeof row.meta === "object" && !Array.isArray(row.meta) ? row.meta as Record<string, unknown> : {}), ...(input.components ? { ai_components: input.components } : {}) }; const baseName = input.name.trim() || row.name.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim(); const { error } = await client.from("food_log").update({ name: `${baseName} (${Math.round(input.grams)} g)`, meal: input.meal || row.meal, kcal: input.kcal, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, fiber_g: input.fiber_g, sugar_g: input.sugar_g, sodium_mg: input.sodium_mg, meta: meta as Json }).eq("id", row.id).eq("user_id", userId); if (error) return { ok: false, message: "Modification du plat impossible." }; await syncNutritionStateFromDb(client, userId, row.log_date); await logAction(client, userId, conversationId, "coach", "replace_food", `${baseName} modifié`, { ...input, target_id: row.id }, "executed"); return { ok: true, message: `${baseName} modifié dans ${input.meal || row.meal}.` };
       }
       const toolCallId = options.toolCallId; if (!toolCallId) return { ok: false, message: "Identifiant d’action IA manquant : l’ajout est refusé pour éviter un doublon." };
-      const components = input.components ?? [];
-      const meta = components.length ? ({ ai_components: components, ai_aggregated: true } as Json) : null;
-      // The active Supabase project exposes insert_coach_ai_food_idempotent (v1).
-      // Its idempotency key prevents duplicate tool-call replays; never merge or
-      // delete another food_log row when a new meal is added.
-      const { data, error } = await (client as any).rpc("insert_coach_ai_food_idempotent", { p_user_id: userId, p_conversation_id: conversationId, p_tool_call_id: toolCallId, p_name: input.name, p_meal: input.meal, p_kcal: input.kcal, p_protein_g: input.protein_g, p_carbs_g: input.carbs_g, p_fat_g: input.fat_g, p_fiber_g: input.fiber_g, p_sugar_g: input.sugar_g, p_sodium_mg: input.sodium_mg, p_grams: input.grams });
-      const inserted = Array.isArray(data) ? data[0] : data;
-      if (error || !inserted?.id) { await logAction(client, userId, conversationId, "coach", "add_food", "Ajout nutrition", { ...input, toolCallId }, "failed"); console.error("[ai-tool] RPC add_food failed", error?.message ?? "missing row"); return { ok: false, message: "Erreur de base de données : l’ajout Nutrition n’a pas été enregistré." }; }
-      let metadataWarning = "";
-      if (meta) {
-        const { error: metadataError } = await client.from("food_log").update({ meta }).eq("id", inserted.id).eq("user_id", userId);
-        if (metadataError) {
-          metadataWarning = " La composition détaillée n’a pas pu être conservée.";
-          await logAction(client, userId, conversationId, "coach", "add_food_meta", "Composition Nutrition non sauvegardée", { food_log_id: inserted.id, toolCallId }, "failed");
-          console.error("[ai-tool] add_food metadata failed", metadataError.message);
-        }
+      const name = input.name.trim();
+      const meal = input.meal.trim();
+      if (!name || !meal || !Number.isFinite(input.grams) || input.grams < 0) {
+        return { ok: false, message: "Nom, repas ou quantité invalide : aucun aliment n’a été enregistré." };
       }
-      try { await mirrorAiFoodToNutritionState(client, userId, { id: inserted.id, log_date: String(inserted.log_date ?? day), name: input.name, meal: input.meal, kcal: input.kcal, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, fiber_g: input.fiber_g, sugar_g: input.sugar_g, sodium_mg: input.sodium_mg, grams: input.grams }); } catch (syncError) { await logAction(client, userId, conversationId, "coach", "add_food_sync", "Synchronisation Nutrition", { ...input, food_log_id: inserted.id, toolCallId }, "failed"); console.error("[ai-tool] sync Nutrition", syncError instanceof Error ? syncError.message : "unknown"); return { ok: false, message: "Aliment enregistré côté serveur, mais la synchronisation Nutrition a échoué." }; }
-      const successMessage = inserted.inserted === false ? `${input.name} était déjà ajouté à ce message IA` : `${input.name} ajouté au journal Nutrition`; await logAction(client, userId, conversationId, "coach", "add_food", successMessage, { ...input, food_log_id: inserted.id, toolCallId, idempotent: inserted.inserted === false }, "executed"); return { ok: true, message: successMessage + metadataWarning };
+      const components = input.components ?? [];
+      // Keep the source value compatible with the live food_log constraint.
+      // The AI origin and composition live in metadata, protected by the same
+      // user-scoped RLS as the food row.
+      const meta = {
+        ai_origin: "coach_ai",
+        ai_conversation_id: conversationId,
+        ...(components.length ? { ai_components: components, ai_aggregated: true } : {}),
+      } as Json;
+      // A stable row UUID is the idempotency key. PostgREST's INSERT ... ON
+      // CONFLICT DO NOTHING works with normal authenticated RLS and does not
+      // depend on the privileged ai_tool_idempotency table or an unapplied RPC.
+      const foodId = deterministicCoachFoodId(userId, conversationId, toolCallId);
+      const { data: insertedRow, error: insertError } = await client.from("food_log").upsert({
+        id: foodId,
+        user_id: userId,
+        log_date: day,
+        name: name + " (" + Math.round(input.grams) + " g)",
+        meal,
+        kcal: input.kcal,
+        protein_g: input.protein_g,
+        carbs_g: input.carbs_g,
+        fat_g: input.fat_g,
+        fiber_g: input.fiber_g,
+        sugar_g: input.sugar_g,
+        sodium_mg: input.sodium_mg,
+        source: "manual",
+        meta,
+      }, { onConflict: "id", ignoreDuplicates: true }).select("id,log_date").maybeSingle();
+      if (insertError) {
+        await logAction(client, userId, conversationId, "coach", "add_food", "Ajout nutrition", { ...input, toolCallId }, "failed");
+        console.error("[ai-tool] idempotent food_log insert failed", insertError.message);
+        return { ok: false, message: "Erreur de base de données : l’ajout Nutrition n’a pas été enregistré." };
+      }
+      let inserted = insertedRow ? { ...insertedRow, inserted: true } : null;
+      if (!inserted) {
+        const { data: existingRow, error: existingError } = await client.from("food_log")
+          .select("id,log_date")
+          .eq("id", foodId)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (existingError || !existingRow) {
+          await logAction(client, userId, conversationId, "coach", "add_food", "Ajout nutrition", { ...input, toolCallId }, "failed");
+          console.error("[ai-tool] idempotent food_log lookup failed", existingError?.message ?? "missing row");
+          return { ok: false, message: "L’ajout Nutrition n’a pas pu être confirmé dans le journal." };
+        }
+        inserted = { ...existingRow, inserted: false };
+      }
+      try { await mirrorAiFoodToNutritionState(client, userId, { id: inserted.id, log_date: String(inserted.log_date ?? day), name, meal, kcal: input.kcal, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, fiber_g: input.fiber_g, sugar_g: input.sugar_g, sodium_mg: input.sodium_mg, grams: input.grams }); } catch (syncError) { await logAction(client, userId, conversationId, "coach", "add_food_sync", "Synchronisation Nutrition", { ...input, food_log_id: inserted.id, toolCallId }, "failed"); console.error("[ai-tool] sync Nutrition", syncError instanceof Error ? syncError.message : "unknown"); return { ok: false, message: "Aliment enregistré côté serveur, mais la synchronisation Nutrition a échoué." }; }
+      const successMessage = inserted.inserted === false ? `${name} était déjà ajouté à ce message IA` : `${name} ajouté au journal Nutrition`; await logAction(client, userId, conversationId, "coach", "add_food", successMessage, { ...input, food_log_id: inserted.id, toolCallId, idempotent: inserted.inserted === false }, "executed"); return { ok: true, message: successMessage };
     }) }),
     add_health_sample: tool({ description: "Enregistrer une mesure de santé comme le poids ou la masse grasse.", inputSchema: z.object({ type: z.string(), value: z.number() }), execute: withToolLogging("add_health_sample", async (input) => { if (!permissions.profile) return { ok: false, message: "Permission Profil désactivée." };
       const { data: healthConsent } = await client.from("consent_records").select("consent_type,granted").in("consent_type", ["health_data", "health_cloud_sync"]).order("created_at", { ascending: false });
@@ -145,7 +201,7 @@ export async function handleAiChat(request: Request) {
   const startedAt = Date.now(); try {
     let body: ChatBody; try { body = (await request.json()) as ChatBody; } catch { return fail(400, "invalid_json", "Requête illisible : le message n’a pas pu être transmis."); }
     if (!Array.isArray(body.messages) || body.messages.length === 0) fail(400, "no_messages", "Aucun message à envoyer."); if (typeof body.conversationId !== "string") fail(400, "no_conversation", "Conversation introuvable : ouvrez ou créez une conversation."); if (body.agentType !== "coach" && body.agentType !== "build") fail(400, "bad_agent", "Assistant inconnu.");
-    const messages = body.messages as UIMessage[]; const agentType = body.agentType; const ephemeral = body.ephemeral === true; const nutritionLogMode = body.nutritionLogMode === true && agentType === "coach"; const conversationId = body.conversationId; const newest = messages[messages.length - 1]; if (newest && textOf(newest).length > MAX_TEXT_CHARS) fail(413, "message_too_long", `Message trop long : réduisez-le sous ${Math.round(MAX_TEXT_CHARS / 1000)} 000 caractères.`);
+    const messages = body.messages as UIMessage[]; const agentType = body.agentType; const ephemeral = body.ephemeral === true; const nutritionLogMode = body.nutritionLogMode === true && agentType === "coach"; const conversationId = body.conversationId; const localDate = normalizeChatLocalDate(body.localDate) ?? new Date().toISOString().slice(0, 10); const newest = messages[messages.length - 1]; if (newest && textOf(newest).length > MAX_TEXT_CHARS) fail(413, "message_too_long", `Message trop long : réduisez-le sous ${Math.round(MAX_TEXT_CHARS / 1000)} 000 caractères.`);
     const { client, userId } = await authenticatedClient(request);
     const { data: aiConsent, error: aiConsentError } = await client
       .from("consent_records")
@@ -191,7 +247,7 @@ export async function handleAiChat(request: Request) {
     const [dataContext, summary] = await Promise.all([agentType === "coach" ? contextForCoach(client, userId, preferences.permissions) : Promise.resolve({}), !ephemeral && preferences.memory_level !== "none" ? rollingSummary(client, userId, conversationId, runtime.gateway, runtime.model) : Promise.resolve("")]);
     const tools = agentType === "coach"
       ? {
-          ...coachTools(client, userId, conversationId, preferences.permissions, messages),
+          ...coachTools(client, userId, conversationId, preferences.permissions, messages, localDate),
           ...canonicalSportTools(client, userId, preferences.permissions.sport, async (actionType, label, payload, status) => {
             await logAction(client, userId, conversationId, "coach", actionType, label, payload, status);
           }),
