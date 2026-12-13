@@ -43,11 +43,6 @@ export async function hasCurrentAiProcessingConsent(client: ConsentClient, userI
 
 
 /**
- * Nutrition cloud RPCs must respect the current sync_cloud decision. This
- * option is stored in the versioned legal-consent snapshot (unlike the
- * granular AI-processing and health consent records).
- */
-/**
  * Health samples are available only when both current granular health
  * permissions are explicitly granted. Old legal/policy versions never qualify.
  */
@@ -69,6 +64,10 @@ export async function hasCurrentHealthSyncConsent(client: ConsentClient, userId:
   return latest.get("health_data") === true && latest.get("health_cloud_sync") === true;
 }
 
+/**
+ * Nutrition cloud RPCs must respect the current sync_cloud decision. This
+ * option is stored in the versioned legal-consent snapshot.
+ */
 export async function hasCurrentCloudSyncConsent(client: ConsentClient, userId: string): Promise<boolean> {
   const { data: legal, error } = await client
     .from("legal_consent")
