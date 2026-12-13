@@ -442,6 +442,8 @@ includes(sportStateHardening, "FROM PUBLIC, anon, authenticated");
 const userStateCas = read("supabase/migrations/20261213220000_user_state_compare_and_swap.sql");
 includes(userStateCas, "SET search_path = ''");
 includes(userStateCas, "updated_at = p_expected_updated_at");
+includes(userStateCas, "pg_catalog.btrim(p_key)");
+includes(userStateCas, "pg_catalog.jsonb_build_object");
 includes(userStateCas, "ON CONFLICT (user_id, key) DO NOTHING");
 includes(userStateCas, "jsonb_build_object('accepted', accepted, 'updated_at', committed_at)");
 

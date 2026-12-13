@@ -22,11 +22,11 @@ BEGIN
     RAISE EXCEPTION 'user_state owner mismatch' USING ERRCODE = '42501';
   END IF;
 
-  IF p_key IS NULL OR length(btrim(p_key)) = 0 THEN
+  IF p_key IS NULL OR pg_catalog.length(pg_catalog.btrim(p_key)) = 0 THEN
     RAISE EXCEPTION 'user_state key is required' USING ERRCODE = '22023';
   END IF;
 
-  IF p_updated_by IS NULL OR length(btrim(p_updated_by)) = 0 THEN
+  IF p_updated_by IS NULL OR pg_catalog.length(pg_catalog.btrim(p_updated_by)) = 0 THEN
     RAISE EXCEPTION 'user_state updated_by is required' USING ERRCODE = '22023';
   END IF;
 
@@ -82,7 +82,7 @@ BEGIN
     RAISE EXCEPTION 'user_state compare-and-swap did not return a current version';
   END IF;
 
-  RETURN jsonb_build_object('accepted', accepted, 'updated_at', committed_at);
+  RETURN pg_catalog.jsonb_build_object('accepted', accepted, 'updated_at', committed_at);
 END;
 $function$;
 
