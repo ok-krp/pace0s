@@ -106,6 +106,12 @@ includes(read("src/routes/nutrition.tsx"), "subscribeNutritionFoodLogChanges");
 // Profile, Health and Development must not open public Realtime channels.
 includes(read("src/hooks/use-profile-realtime.ts"), "createPrivateRealtimeChannel");
 includes(read("src/hooks/use-health.tsx"), "createPrivateRealtimeChannel(channelName)");
+const developmentRoute = read("src/routes/development.tsx");
+assert.match(
+  developmentRoute,
+  /setInterval\(\(\) => \{[\s\S]*load\(false\)[\s\S]*\}, 60_000\)/,
+  "Development tasks must reconcile periodically while their table is absent from the realtime publication",
+);
 includes(read("scripts/health-e2ee-realtime-contract-test.mjs"), "createPrivateRealtimeChannel");
 
 // BLE watch measurements must use the same client-side E2EE contract as
