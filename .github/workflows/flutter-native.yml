@@ -199,6 +199,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # subosito/flutter-action extracts the SDK with `unzip`; the hosted
+      # Windows image does not expose that executable on PATH by default.
+      - name: Install unzip for Flutter SDK extraction
+        shell: pwsh
+        run: choco install unzip -y --no-progress
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
