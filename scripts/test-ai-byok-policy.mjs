@@ -19,7 +19,8 @@ assert.match(provider, /Pace IA Cloud n’est pas configurée sur cet environnem
 assert.doesNotMatch(provider, /localStorage/, "BYOK secrets must not use localStorage");
 assert.doesNotMatch(chat, /GEMINI_API_KEY/, "chat handler must not bypass provider selection with a hard-coded Gemini key");
 assert.match(chat, /getAiRuntimeConfig/, "chat handler must resolve its provider at runtime");
-assert.match(chat, /runtime\.source === "byok"/, "chat handler must distinguish BYOK from Pace AI");
+assert.match(provider, /source: "byok" as const/, "runtime configuration must identify BYOK as its selected source");
+assert.match(chat, /runtime\.gateway\(runtime\.model\)/, "chat handler must execute the gateway selected by the runtime configuration");
 assert.match(settings, /Ma propre clé API/, "BYOK UI option missing");
 assert.match(settings, /Tester la connexion/, "connection test UI missing");
 assert.match(settings, /Supprimer la clé/, "key deletion UI missing");
