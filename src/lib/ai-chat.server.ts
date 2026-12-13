@@ -7,6 +7,7 @@ import { getPreferencesServer } from "./ai-history.server";
 import type { AgentType, AiPermissions } from "./ai-history.types";
 import { getAiRuntimeConfig, type AiGateway, PROVIDER_LABELS } from "./ai-provider.server";
 import { canonicalSportTools } from "./sport-ai-tools";
+import { hasCurrentCloudSyncConsent } from "./ai-consent.server";
 
 type Client = SupabaseClient<Database>;
 type ChatBody = { messages?: unknown; conversationId?: unknown; agentType?: unknown; ephemeral?: unknown; nutritionLogMode?: unknown; localDate?: unknown };
@@ -107,6 +108,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       
       if (!permissions.nutrition) return { ok: false, message: "Permission Nutrition désactivée." };
       const operation = input.operation ?? "add";
+      if (operation === "add" && !(await hasCurrentCloudSyncConsent(client, userId))) return { ok: false, message: "Consentement « Synchronisation entre appareils » requis pour enregistrer un repas dans le journal cloud." };
       const day = localDate;
       if (operation === "move" || operation === "replace" || operation === "remove_ingredients" || operation === "delete") {
         if (!input.target_id) return { ok: false, message: "Entrée Nutrition cible introuvable : l'action est refusée pour éviter une mauvaise modification." };
@@ -127,8 +129,9 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       const toolCallId = options.toolCallId; if (!toolCallId) return { ok: false, message: "Identifiant d’action IA manquant : l’ajout est refusé pour éviter un doublon." };
       const name = input.name.trim();
       const meal = input.meal.trim();
-      if (!name || !meal || !Number.isFinite(input.grams) || input.grams < 0) {
-        return { ok: false, message: "Nom, repas ou quantité invalide : aucun aliment n’a été enregistré." };
+      const nutrientValues = [input.kcal, input.protein_g, input.carbs_g, input.fat_g, input.fiber_g, input.sugar_g, input.sodium_mg];
+      if (!name || !meal || !Number.isFinite(input.grams) || input.grams <= 0 || nutrientValues.some((value) => !Number.isFinite(value) || value < 0)) {
+        return { ok: false, message: "Nom, repas, quantité ou valeurs nutritionnelles invalides : aucun aliment n’a été enregistré." };
       }
       const components = input.components ?? [];
       // Keep the source value compatible with the live food_log constraint.
