@@ -108,6 +108,10 @@ async function writeUserState(
 }
 function recomputeNutritionTotals(itemsByDay: Record<string, Array<Record<string, unknown>>>) { const totals: Record<string, { kcal: number; p: number; c: number; f: number }> = {}; for (const [day, list] of Object.entries(itemsByDay)) { const total = { kcal: 0, p: 0, c: 0, f: 0 }; for (const item of list) { total.kcal += Number(item.kcal ?? 0); total.p += Number(item.p ?? 0); total.c += Number(item.c ?? 0); total.f += Number(item.f ?? 0); } totals[day] = total; } return totals; }
 async function syncNutritionStateFromDb(client: Client, userId: string, day: string) {
+  const isFoodLogUuid = (id: unknown) =>
+    typeof id === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+
   const readCanonicalDay = async () => {
     const { data, error } = await client.from("food_log")
       .select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,created_at")
@@ -138,23 +142,39 @@ async function syncNutritionStateFromDb(client: Client, userId: string, day: str
     readUserState(client, userId, "pace.nutrition.items"),
     readCanonicalDay(),
   ]);
-  const itemsByDay = { ...asDayMap(current?.value), [day]: canonicalDay };
-  const reconcileItems = async (latestValue: unknown) => ({
-    ...asDayMap(latestValue),
-    // Refresh from the canonical table on every conflict. Preserve other dates
-    // from the newest snapshot instead of replaying an older full-state object.
-    [day]: await readCanonicalDay(),
-  });
-  await writeUserState(client, userId, "pace.nutrition.items", itemsByDay, reconcileItems);
+  const mergeCanonicalDay = async (latestValue: unknown) => {
+    const latestDays = asDayMap(latestValue);
+    const previousDay = latestDays[day] ?? [];
+    const legacyRows = previousDay.filter((item) => !isFoodLogUuid(item.id));
+    const canonicalRows = await readCanonicalDay();
+    const canonicalIds = new Set(canonicalRows.map((item) => String(item.id)));
+    return {
+      ...latestDays,
+      // food_log owns UUID-backed meals. Keep older native snapshots whose IDs
+      // predate the UUID-backed food_log contract, without resurrecting duplicates.
+      [day]: [
+        ...canonicalRows,
+        ...legacyRows.filter((item) => !canonicalIds.has(String(item.id))),
+      ],
+    };
+  };
 
+  const itemsByDay = await mergeCanonicalDay(current?.value);
+  await writeUserState(client, userId, "pace.nutrition.items", itemsByDay, mergeCanonicalDay);
+
+  // Base totals on the latest accepted item projection, not the snapshot read
+  // before a possible concurrent AI write. Totals for other dates remain intact.
+  const latestItems = await readUserState(client, userId, "pace.nutrition.items");
+  const latestItemsByDay = asDayMap(latestItems?.value);
+  const initialTotals = recomputeNutritionTotals(latestItemsByDay);
   const totalsForDay = (items: Array<Record<string, unknown>>) =>
     recomputeNutritionTotals({ [day]: items })[day];
-  const initialTotals = recomputeNutritionTotals(itemsByDay);
   await writeUserState(client, userId, "pace.nutrition.totals", initialTotals, async (latestValue) => {
     const latestTotals = latestValue && typeof latestValue === "object" && !Array.isArray(latestValue)
       ? { ...(latestValue as Record<string, unknown>) }
       : {};
-    latestTotals[day] = totalsForDay(await readCanonicalDay());
+    const latestDayItems = await mergeCanonicalDay(latestItems?.value);
+    latestTotals[day] = totalsForDay(latestDayItems[day] ?? []);
     return latestTotals;
   });
 }
