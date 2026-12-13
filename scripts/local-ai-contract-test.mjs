@@ -44,6 +44,8 @@ assert.match(ollamaSetup, /OLLAMA_HOST.*0\.0\.0\.0:11434/);
 assert.match(ollamaSetup, /-Profile Private -RemoteAddress LocalSubnet/);
 assert.match(ollamaSetup, /Ollama n'a pas d'authentification API intégrée/);
 assert.match(ollamaSetup, /Never configure router port forwarding/);
+assert.match(ollamaSetup, /Where-Object \{ \$_ -and \$_ -ne "\*" \}/);
+assert.match(ollamaSetup, /GetEnvironmentVariable\("OLLAMA_HOST", "User"\) -eq "0\.0\.0\.0:11434"/);
 assert.match(settings, /IP_PRIVEE_DU_PC:11434/);
 assert.match(settings, /-AllowLan/);
 assert.match(local, /localhost/);
