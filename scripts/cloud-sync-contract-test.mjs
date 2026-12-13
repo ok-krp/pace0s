@@ -219,6 +219,13 @@ includes(sport, "onSaveProgram={saveProgramFromUi}");
 includes(sport, "onDeleteProgram={deleteProgramFromUi}");
 includes(sport, "onSaveExercise={saveExerciseFromUi}");
 includes(sport, "onDeleteExercise={deleteExerciseFromUi}");
+includes(sport, "const localSnapshot = progs.find((item) => item.id === program.id)");
+includes(sport, "remoteItemsComparable");
+includes(sport, "Cette séance a été modifiée sur un autre appareil");
+includes(sport, "const localSnapshot = exs.find((item) => item.id === exercise.id)");
+includes(sport, "const snapshotMatches = !!localSnapshot");
+includes(sport, "Cet exercice a été modifié sur un autre appareil");
+
 
 // Planned sessions are the primary Sport navigation; each active routine gets
 // a stable detail tab, while the overview exposes counts, workload and actions.
