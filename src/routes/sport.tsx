@@ -1079,13 +1079,13 @@ function SportPage() {
           if (revision !== cloudSaveRevisionRef.current) return;
           setCloudSaveState("saving");
           setCloudSaveError("");
-          await persistCloudSession(snapshot, exs, true);
+          return await persistCloudSession(snapshot, exs, true);
         });
       cloudSaveQueueRef.current = operation;
-      void operation.then(() => {
+      void operation.then((cloudSaved) => {
         if (revision !== cloudSaveRevisionRef.current) return;
         autosaveErrorRef.current = null;
-        setCloudSaveState("saved");
+        setCloudSaveState(cloudSaved ? "saved" : "idle");
         setCloudSaveError("");
       }).catch((error) => {
         if (revision !== cloudSaveRevisionRef.current) return;
@@ -1109,8 +1109,8 @@ function SportPage() {
       if (!navigator.onLine || !active) return;
       setCloudSaveState("saving");
       setCloudSaveError("");
-      void enqueueCloudSessionSave(active, exs, true).then(() => {
-        setCloudSaveState("saved");
+      void enqueueCloudSessionSave(active, exs, true).then((cloudSaved) => {
+        setCloudSaveState(cloudSaved ? "saved" : "idle");
         setCloudSaveError("");
         autosaveErrorRef.current = null;
       }).catch((error) => {
