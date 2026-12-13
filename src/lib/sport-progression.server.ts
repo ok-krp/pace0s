@@ -6,6 +6,7 @@ import type { Json } from "@/integrations/supabase/types";
 const inputSchema = z.object({
   sessionId: z.string().uuid(),
   exerciseIds: z.array(z.string().uuid()).min(1).max(100),
+  localOnly: z.boolean().optional().default(false),
 });
 
 type ProgressionTarget = {
@@ -152,6 +153,29 @@ export async function generateSportProgressionServer(context: { supabase: any; u
       .filter((target): target is ProgressionTarget => Boolean(target));
 
     if (!fallback.length) return { targets: [], source: "none" as const };
+
+    // The local Ollama preference lives in browser localStorage and is
+    // deliberately not account-wide. The authenticated client passes this
+    // explicit hint so this server function never tries Vercel AI Gateway
+    // while the user has selected device-local processing.
+    if (data.localOnly) {
+      for (const target of fallback) {
+        const { error } = await context.supabase.from("sport_progression_targets").upsert({
+          user_id: context.userId,
+          exercise_id: target.exerciseId,
+          target_sets: target.targetSets,
+          target_reps: target.targetReps,
+          target_weight: target.targetWeight,
+          strategy: target.strategy,
+          rationale: target.rationale,
+          based_on_session_id: target.basedOnSessionId,
+          generated_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }, { onConflict: "user_id,exercise_id" });
+        if (error) throw new Error("Impossible d’enregistrer la progression Sport locale.");
+      }
+      return { targets: fallback, source: "fallback" as const };
+    }
 
     try {
       const runtime = await getAiRuntimeConfig(context.supabase, context.userId, "coach");
