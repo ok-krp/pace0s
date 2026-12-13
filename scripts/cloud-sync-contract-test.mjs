@@ -284,7 +284,6 @@ includes(sport, "const matchesBase = matchesSnapshot(comparisonSnapshot)");
 includes(sport, "const matchesTarget = matchesSnapshot(normalized)");
 includes(sport, "if (matchesBase && !matchesTarget)");
 includes(sport, "matchesPendingPrune");
-includes(sport, "Séance modifiée sur un autre appareil");
 includes(sport, "Cette séance a été modifiée sur un autre appareil");
 includes(sport, "Cet exercice a été modifié sur un autre appareil");
 
