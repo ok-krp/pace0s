@@ -323,11 +323,18 @@ includes(sportAiTools, "position: Number(lastItem?.position ?? -1) + 1", "AI pro
 includes(sportAiTools, "position: Number(lastExercise?.position ?? -1) + 1", "AI workout exercise inserts must allocate the next free position");
 includes(sportAiTools, "for (let attempt = 0; attempt < 3; attempt += 1)", "AI inserts must retry bounded unique-position races");
 includes(sportAiTools, "new Set(positions).size !== positions.length", "AI program creation must reject duplicate explicit positions");
+includes(sportAiTools, "const exerciseIds = [...new Set(input.items.map((item: any) => item.exerciseId))]", "AI program creation must gather all referenced exercise IDs");
+includes(sportAiTools, '.select("id").eq("user_id", userId).in("id", exerciseIds)', "AI program creation must reject exercises owned by another account");
+includes(sportAiTools, "if (duplicateItem) { item = duplicateItem", "program exercise inserts must re-check duplicate pairs inside the retry loop");
+includes(sportAiTools, "if (concurrentExercise) { data = concurrentExercise", "workout exercise inserts must re-check duplicate pairs inside the retry loop");
+includes(sportAiTools, 'onConflict: "workout_exercise_id,set_number"', "AI workout set writes must atomically upsert the unique exercise/set pair");
 const aiStartWorkoutIndex = sportAiTools.indexOf("const startWorkout = tool");
 const aiAddWorkoutExerciseIndex = sportAiTools.indexOf("const addWorkoutExercise = tool", aiStartWorkoutIndex);
 const aiStartWorkout = sportAiTools.slice(aiStartWorkoutIndex, aiAddWorkoutExerciseIndex);
 const temporaryWorkoutMigration = read("supabase/migrations/20260912182000_make_ai_workout_sessions_temporary.sql");
 includes(aiStartWorkout, "is_temporary: false", "AI-created workouts must remain durable after finish");
+includes(aiStartWorkout, ".eq(\"user_id\", userId)", "AI workout creation must verify the selected program belongs to the active account");
+includes(aiStartWorkout, "programId: programId", "AI workout must only persist a verified account-owned program");
 includes(temporaryWorkoutMigration, "if new.is_temporary and new.ended_at is not null", "temporary AI preview sessions are deleted on finish; durable sessions must explicitly opt out");
 includes(sport, "}, 60_000);");
 excludes(sport, "}, 15000);");
