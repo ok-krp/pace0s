@@ -4,7 +4,7 @@ import type { PaceDatabase } from "./pace-database";
 
 function createSupabaseClient() {
   // Browser-safe Supabase configuration: publishable keys are intended for public clients.
-  // Prefer Vite env vars when configured, with the PaceOS project values as a production-safe fallback.
+  // Use only explicitly configured browser-safe Supabase endpoint and publishable-key variables.
   const SUPABASE_URL =
     import.meta.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const SUPABASE_PUBLISHABLE_KEY =
