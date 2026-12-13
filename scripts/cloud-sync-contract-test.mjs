@@ -43,6 +43,7 @@ includes(appSidebar, "<BottomNav");
 includes(appStyles, "height: 100dvh !important");
 includes(appStyles, "background: var(--background) !important");
 includes(appStyles, ".pace-mobile-drawer-backdrop");
+includes(appStyles, "padding-bottom: max(0.5rem, env(safe-area-inset-bottom))");
 
 // Local writes are event-driven. Remote writes are applied without re-enqueueing them.
 includes(storage, "pace.local.write");
