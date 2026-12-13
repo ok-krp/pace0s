@@ -76,9 +76,88 @@ async function contextForCoach(client: Client, userId: string, permissions: AiPe
 async function logAction(client: Client, userId: string, conversationId: string, agentType: AgentType, actionType: string, label: string, payload: unknown, status: "executed" | "failed") { try { await client.from("ai_action_log").insert({ user_id: userId, conversation_id: conversationId, agent_type: agentType, action_type: actionType, label, payload: payload as Json, status, executed_at: status === "executed" ? new Date().toISOString() : null }); } catch (error) { console.error("[ai-chat] logAction impossible", { actionType, error: error instanceof Error ? error.message : "unknown" }); } }
 function withToolLogging<Input, Output extends { ok: boolean; message: string }>(name: string, execute: (input: Input, options: ToolExecutionOptions<unknown>) => Promise<Output>) { return async (input: Input, options: ToolExecutionOptions<unknown>) => { const startedAt = Date.now(); console.info("[ai-tool] appelé", { name, toolCallId: options.toolCallId }); try { const output = await execute(input, options); console.info("[ai-tool] terminé", { name, toolCallId: options.toolCallId, ms: Date.now() - startedAt, ok: output.ok }); return output; } catch (error) { const message = error instanceof Error ? error.message : "Erreur inattendue"; console.error("[ai-tool] échec inattendu", { name, toolCallId: options.toolCallId, ms: Date.now() - startedAt, error: message }); return { ok: false, message: `Action interrompue par une erreur inattendue : ${message}` } as Output; } }; }
 async function readUserState(client: Client, userId: string, key: string): Promise<{ id?: string; value: unknown } | null> { const { data, error } = await client.from("user_state").select("id,value").eq("user_id", userId).eq("key", key).maybeSingle(); if (error) throw error; return data ? { id: data.id, value: data.value } : null; }
-async function writeUserState(client: Client, userId: string, key: string, value: unknown) { const { error } = await (client as any).rpc("upsert_user_state_if_newer", { p_user_id: userId, p_key: key, p_value: value as Json, p_updated_at: new Date().toISOString(), p_updated_by: "coach_ai" }); if (error) throw error; }
+async function writeUserState(
+  client: Client,
+  userId: string,
+  key: string,
+  value: unknown,
+  reconcile?: (latestValue: unknown) => unknown | Promise<unknown>,
+) {
+  let candidate = value;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const { data, error } = await (client as any).rpc("upsert_user_state_if_newer", {
+      p_user_id: userId,
+      p_key: key,
+      p_value: candidate as Json,
+      p_updated_at: new Date().toISOString(),
+      p_updated_by: "coach_ai",
+    });
+    if (error) throw error;
+    const accepted = !!data && typeof data === "object" &&
+      (data as { accepted?: unknown }).accepted === true;
+    if (accepted) return;
+
+    const latest = await readUserState(client, userId, key);
+    if (JSON.stringify(latest?.value ?? null) === JSON.stringify(candidate)) return;
+    if (!reconcile) {
+      throw new Error(`Écriture concurrente refusée pour ${key}; le changement n’a pas été confirmé.`);
+    }
+    candidate = await reconcile(latest?.value);
+  }
+  throw new Error(`Écriture concurrente non résolue pour ${key} après plusieurs tentatives.`);
+}
 function recomputeNutritionTotals(itemsByDay: Record<string, Array<Record<string, unknown>>>) { const totals: Record<string, { kcal: number; p: number; c: number; f: number }> = {}; for (const [day, list] of Object.entries(itemsByDay)) { const total = { kcal: 0, p: 0, c: 0, f: 0 }; for (const item of list) { total.kcal += Number(item.kcal ?? 0); total.p += Number(item.p ?? 0); total.c += Number(item.c ?? 0); total.f += Number(item.f ?? 0); } totals[day] = total; } return totals; }
-async function syncNutritionStateFromDb(client: Client, userId: string, day: string) { const { data, error } = await client.from("food_log").select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,created_at").eq("user_id", userId).eq("log_date", day).order("created_at"); if (error) throw error; const current = await readUserState(client, userId, "pace.nutrition.items"); const raw = current?.value; const itemsByDay: Record<string, Array<Record<string, unknown>>> = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, Array<Record<string, unknown>>>) } : {}; itemsByDay[day] = (data ?? []).map((row) => ({ id: row.id, name: row.name, meal: row.meal, kcal: Number(row.kcal ?? 0), p: Number(row.protein_g ?? 0), c: Number(row.carbs_g ?? 0), f: Number(row.fat_g ?? 0), fiber: Number(row.fiber_g ?? 0), sugar: Number(row.sugar_g ?? 0), sodium: Number(row.sodium_mg ?? 0), qty: 1 })); await writeUserState(client, userId, "pace.nutrition.items", itemsByDay); await writeUserState(client, userId, "pace.nutrition.totals", recomputeNutritionTotals(itemsByDay)); }
+async function syncNutritionStateFromDb(client: Client, userId: string, day: string) {
+  const readCanonicalDay = async () => {
+    const { data, error } = await client.from("food_log")
+      .select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,created_at")
+      .eq("user_id", userId)
+      .eq("log_date", day)
+      .order("created_at");
+    if (error) throw error;
+    return (data ?? []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      meal: row.meal,
+      kcal: Number(row.kcal ?? 0),
+      p: Number(row.protein_g ?? 0),
+      c: Number(row.carbs_g ?? 0),
+      f: Number(row.fat_g ?? 0),
+      fiber: Number(row.fiber_g ?? 0),
+      sugar: Number(row.sugar_g ?? 0),
+      sodium: Number(row.sodium_mg ?? 0),
+      qty: 1,
+    }));
+  };
+  const asDayMap = (value: unknown): Record<string, Array<Record<string, unknown>>> =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? { ...(value as Record<string, Array<Record<string, unknown>>>) }
+      : {};
+
+  const [current, canonicalDay] = await Promise.all([
+    readUserState(client, userId, "pace.nutrition.items"),
+    readCanonicalDay(),
+  ]);
+  const itemsByDay = { ...asDayMap(current?.value), [day]: canonicalDay };
+  const reconcileItems = async (latestValue: unknown) => ({
+    ...asDayMap(latestValue),
+    // Refresh from the canonical table on every conflict. Preserve other dates
+    // from the newest snapshot instead of replaying an older full-state object.
+    [day]: await readCanonicalDay(),
+  });
+  await writeUserState(client, userId, "pace.nutrition.items", itemsByDay, reconcileItems);
+
+  const totalsForDay = (items: Array<Record<string, unknown>>) =>
+    recomputeNutritionTotals({ [day]: items })[day];
+  const initialTotals = recomputeNutritionTotals(itemsByDay);
+  await writeUserState(client, userId, "pace.nutrition.totals", initialTotals, async (latestValue) => {
+    const latestTotals = latestValue && typeof latestValue === "object" && !Array.isArray(latestValue)
+      ? { ...(latestValue as Record<string, unknown>) }
+      : {};
+    latestTotals[day] = totalsForDay(await readCanonicalDay());
+    return latestTotals;
+  });
+}
 async function mirrorAiFoodToNutritionState(client: Client, userId: string, input: { id: string; log_date: string; name: string; meal: string; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number; sugar_g: number; sodium_mg: number; grams: number }) { await syncNutritionStateFromDb(client, userId, input.log_date); }
 async function createSportExercise(client: Client, userId: string, input: SportExercise) { const current = await readUserState(client, userId, "pace.sport.exercises"); const list = Array.isArray(current?.value) ? current!.value as SportExercise[] : []; if (list.some((x) => x.id === input.id || x.name.trim().toLowerCase() === input.name.trim().toLowerCase())) return { created: false, id: list.find((x) => x.name.trim().toLowerCase() === input.name.trim().toLowerCase())?.id ?? input.id }; await writeUserState(client, userId, "pace.sport.exercises", [...list, input]); return { created: true, id: input.id }; }
 function coachTools(client: Client, userId: string, conversationId: string, permissions: AiPermissions, requestMessages: readonly unknown[], localDate: string) {
