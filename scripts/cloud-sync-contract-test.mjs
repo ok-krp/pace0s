@@ -432,5 +432,5 @@ const sportStateHardening = readFileSync(
 includes(sportStateHardening, "set search_path = ''");
 includes(sportStateHardening, "auth.uid() <> v_user");
 includes(sportStateHardening, "where public.sport_workout_sessions.user_id = v_user");
-includes(sportStateHardening, "where id = sess_id and user_id = v_user");
+includes(sportStateHardening, "WHERE id = sess_id and user_id = v_user");
 includes(sportStateHardening, "FROM PUBLIC, anon, authenticated");
