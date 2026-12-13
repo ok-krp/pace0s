@@ -47,6 +47,28 @@ export async function hasCurrentAiProcessingConsent(client: ConsentClient, userI
  * option is stored in the versioned legal-consent snapshot (unlike the
  * granular AI-processing and health consent records).
  */
+/**
+ * Health samples are available only when both current granular health
+ * permissions are explicitly granted. Old legal/policy versions never qualify.
+ */
+export async function hasCurrentHealthSyncConsent(client: ConsentClient, userId: string): Promise<boolean> {
+  const { data, error } = await client
+    .from("consent_records")
+    .select("consent_type,granted")
+    .eq("user_id", userId)
+    .in("consent_type", ["health_data", "health_cloud_sync"])
+    .eq("legal_version", LEGAL_VERSIONS.eula)
+    .eq("policy_version", LEGAL_VERSIONS.privacy)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error("Impossible de vérifier le consentement santé.");
+  const latest = new Map<string, boolean>();
+  for (const row of data ?? []) {
+    if (!latest.has(row.consent_type)) latest.set(row.consent_type, row.granted === true);
+  }
+  return latest.get("health_data") === true && latest.get("health_cloud_sync") === true;
+}
+
 export async function hasCurrentCloudSyncConsent(client: ConsentClient, userId: string): Promise<boolean> {
   const { data: legal, error } = await client
     .from("legal_consent")
