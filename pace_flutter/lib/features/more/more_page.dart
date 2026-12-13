@@ -361,9 +361,6 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
         granted: value,
         legalVersion: PaceComplianceService.currentLegalVersion,
         policyVersion: PaceComplianceService.currentPolicyVersion,
-        healthVersion: PaceComplianceService.currentHealthVersion,
-        aiVersion: PaceComplianceService.currentAiVersion,
-        syncVersion: PaceComplianceService.currentSyncVersion,
       );
       if (!mounted ||
           widget.auth.currentUser?.id != userId ||
