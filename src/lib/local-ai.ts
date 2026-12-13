@@ -193,8 +193,11 @@ export async function testLocalAiConnection(): Promise<{
   }
 }
 
-export async function generateLocalAi(messages: LocalAiMessage[]): Promise<string> {
-  if (!isLocalAiEnabled()) throw new Error("Le mode IA locale n’est pas activé.");
+export async function generateLocalAi(
+  messages: LocalAiMessage[],
+  agent: LocalAiAgent = "coach",
+): Promise<string> {
+  if (!isLocalAiEnabled(agent)) throw new Error("Le mode IA locale n’est pas activé pour cet agent.");
   const { model } = getLocalAiSettings();
   const result = await requestOllama<OllamaChatResponse>(
     "/api/chat",
@@ -298,6 +301,7 @@ export async function generateLocalBuildTask(
   request: string,
   previousContext = "",
 ): Promise<LocalBuildTask> {
+  if (!isLocalAiEnabled("build")) throw new Error("Active d’abord BUILD IA local dans Paramètres → Intelligence artificielle.");
   const clean = request.trim();
   if (clean.length < 5 || clean.length > 4_000) {
     throw new Error("La demande de tâche doit contenir entre 5 et 4 000 caractères.");
