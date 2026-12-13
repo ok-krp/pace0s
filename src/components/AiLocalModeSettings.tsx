@@ -59,7 +59,6 @@ export function AiLocalModeSettings() {
       }
       setLocalAiEnabled(enabled, "coach");
       setCoachLocal(enabled);
-      setLocalAiEnabled(enabled);
       toast.success(enabled ? "Coach IA local activé." : "Coach IA local désactivé.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Impossible de modifier le mode IA");
