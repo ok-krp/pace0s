@@ -254,6 +254,9 @@ export function useHealthToday() {
           scheduleRefresh,
         );
         void nextChannel.subscribe();
+      } catch (error) {
+        console.warn("[health] private Realtime subscription unavailable", error instanceof Error ? error.message : error);
+        stopRealtime();
       } finally {
         connecting = false;
       }
@@ -266,12 +269,18 @@ export function useHealthToday() {
 
     void subscribeRealtime();
     window.addEventListener("pace.legal.changed", onLegalChanged);
+    const fallbackTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && isLegalCategoryAllowed("sync_cloud")) {
+        void refresh();
+      }
+    }, 60_000);
 
     return () => {
       cancelled = true;
       window.removeEventListener("pace.health.changed", handler);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("pace.legal.changed", onLegalChanged);
+      window.clearInterval(fallbackTimer);
       if (refreshTimer) clearTimeout(refreshTimer);
       stopRealtime();
     };
