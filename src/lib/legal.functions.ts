@@ -49,6 +49,8 @@ export const getLegalConsentStatus = createServerFn({ method: "GET" })
       context.supabase
         .from("consent_records")
         .select("consent_type,granted,created_at")
+        .eq("legal_version", LEGAL_VERSIONS.eula)
+        .eq("policy_version", LEGAL_VERSIONS.privacy)
         .order("created_at", { ascending: false }),
     ]);
 
