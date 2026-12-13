@@ -13,6 +13,9 @@ assert.match(chat, /from\("food_log"\)\.upsert\([\s\S]*?ignoreDuplicates: true/)
 assert.match(chat, /source: "manual"/);
 assert.match(chat, /ai_origin: "coach_ai"/);
 assert.match(chat, /hasCurrentCloudSyncConsent\(client, userId\)/);
+assert.match(chat, /input\.grams <= 0/);
+assert.match(chat, /ai_conversation_id: conversationId/);
+assert.match(chat, /ignoreDuplicates: true/);
 assert.doesNotMatch(chat, /rpc\("insert_coach_ai_food_idempotent"/);
 assert.match(chat, /normalizeChatLocalDate\(body\.localDate\)/);
 assert.match(dailyChat, /nutritionLogMode: true, localDate: day/);
