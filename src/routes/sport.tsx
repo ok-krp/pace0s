@@ -482,6 +482,34 @@ function SportPage() {
   const deleteExerciseFromUi = useCallback(async (exercise: Exercise) => {
     const references = progs.filter((program) => program.items.some((item) => item.exerciseId === exercise.id));
     if (references.length) throw new Error("Cet exercice est utilisé dans " + references.map((program) => program.name).join(", ") + ". Retire-le d’abord de ces séances.");
+    const historicalReferences = sessions.filter((session) => session.exercises.some((item) => item.exerciseId === exercise.id));
+    if (historicalReferences.length) {
+      throw new Error("Cet exercice apparaît dans l’historique de " + historicalReferences.length + " séance(s). Il ne peut pas être supprimé sans perdre les références de cet historique.");
+    }
+    if (isLegalCategoryAllowed("sync_cloud")) {
+      if (!navigator.onLine) {
+        throw new Error("Connecte-toi pour vérifier que cet exercice n’est plus utilisé dans un programme ou l’historique avant de le supprimer.");
+      }
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!auth.user) throw new Error("Session utilisateur indisponible.");
+      await requireCurrentSportCloudConsent(auth.user.id);
+      const [
+        { data: programReferences, error: programReferencesError },
+        { data: workoutReferences, error: workoutReferencesError },
+      ] = await Promise.all([
+        supabase.from("sport_program_items").select("program_id").eq("exercise_id", exercise.id).limit(1),
+        supabase.from("sport_workout_exercises").select("session_id").eq("exercise_id", exercise.id).limit(1),
+      ]);
+      if (programReferencesError) throw programReferencesError;
+      if (workoutReferencesError) throw workoutReferencesError;
+      if (programReferences?.length) {
+        throw new Error("Cet exercice est encore utilisé dans un programme enregistré sur un autre appareil. Retire-le d’abord de ce programme.");
+      }
+      if (workoutReferences?.length) {
+        throw new Error("Cet exercice est encore référencé par l’historique d’entraînement synchronisé et ne peut pas être supprimé.");
+      }
+    }
     setExs((previous) => previous.filter((item) => item.id !== exercise.id));
     if (!isLegalCategoryAllowed("sync_cloud")) {
       toast.success("Exercice supprimé sur cet appareil.");
@@ -491,11 +519,11 @@ function SportPage() {
       const synchronized = await enqueueSportOperation({ kind: "delete_exercise", exerciseId: exercise.id });
       toast.success(synchronized ? "Exercice supprimé et synchronisé." : "Exercice supprimé localement ; synchronisation en attente.");
     } catch (error) {
-      toast.error("Exercice supprimé localement, synchronisation en attente.", {
+      toast.error("Exercice conservé localement ; synchronisation en attente.", {
         description: error instanceof Error ? error.message : "La file locale n’a pas pu être enregistrée.",
       });
     }
-  }, [enqueueSportOperation, progs, setExs]);
+  }, [enqueueSportOperation, progs, sessions, setExs]);
 
   const saveProgramFromUi = useCallback(async (program: Program) => {
     const baseSnapshot = progs.find((item) => item.id === program.id) ?? null;
