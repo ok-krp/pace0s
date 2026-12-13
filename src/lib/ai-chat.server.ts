@@ -133,10 +133,19 @@ async function syncNutritionStateFromDb(client: Client, userId: string, day: str
       qty: 1,
     }));
   };
-  const asDayMap = (value: unknown): Record<string, Array<Record<string, unknown>>> =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? { ...(value as Record<string, Array<Record<string, unknown>>>) }
-      : {};
+  const asDayMap = (value: unknown): Record<string, Array<Record<string, unknown>>> => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([date, rawItems]) => [
+        date,
+        Array.isArray(rawItems)
+          ? rawItems.filter((item): item is Record<string, unknown> =>
+              !!item && typeof item === "object" && !Array.isArray(item)
+            )
+          : [],
+      ]),
+    );
+  };
 
   const [current, canonicalDay] = await Promise.all([
     readUserState(client, userId, "pace.nutrition.items"),
