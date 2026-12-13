@@ -27,7 +27,7 @@ assert.match(chat, /input\.exercises\.some\(\(exercise\) => !ownedExerciseIds\.h
 assert.match(chat, /programsState = await readUserState\(client, userId, "pace\.sport\.programs"\)/, "Coach session creation must verify program ownership");
 assert.match(chat, /"pace\.sport\.sessions", input,[\s\S]*true/);
 
-assert.match(chat, /async function syncNutritionStateFromDb[\s\S]*readCanonicalDay[\s\S]*reconcileItems[\s\S]*latestTotals\[day\]/, "Nutrition projection retries must preserve the latest other-day state and re-read canonical food_log");
+assert.match(chat, /async function syncNutritionStateFromDb[\s\S]*readCanonicalDay[\s\S]*mergeCanonicalDay[\s\S]*latestTotals\[day\]/, "Nutrition projection retries must preserve the latest other-day state and re-read canonical food_log");
 assert.match(chat, /Écriture concurrente refusée pour/);
 assert.match(chat, /const isFoodLogUuid = \(id: unknown\)/);
 assert.match(chat, /Object\.entries\(value as Record<string, unknown>\)\.map\(\(\[date, rawItems\]\)/, "Nutrition mirror must validate untrusted user_state day values before iterating");
