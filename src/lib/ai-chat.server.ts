@@ -148,13 +148,20 @@ async function syncNutritionStateFromDb(client: Client, userId: string, day: str
     const legacyRows = previousDay.filter((item) => !isFoodLogUuid(item.id));
     const canonicalRows = await readCanonicalDay();
     const canonicalIds = new Set(canonicalRows.map((item) => String(item.id)));
+    const pendingRows = previousDay.filter((item) =>
+      isFoodLogUuid(item.id) &&
+      item.pendingFoodLog === true &&
+      !canonicalIds.has(String(item.id))
+    );
     return {
       ...latestDays,
-      // food_log owns UUID-backed meals. Keep older native snapshots whose IDs
-      // predate the UUID-backed food_log contract, without resurrecting duplicates.
+      // food_log owns persisted UUID-backed meals. Keep older native IDs and
+      // UUID-backed local intents that are still pending an offline upload.
+      // An existing canonical row always wins over a duplicate pending copy.
       [day]: [
         ...canonicalRows,
         ...legacyRows.filter((item) => !canonicalIds.has(String(item.id))),
+        ...pendingRows,
       ],
     };
   };
