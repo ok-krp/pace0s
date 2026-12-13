@@ -17,6 +17,7 @@ assert.match(nutritionPhoto, /"jfif"/);
 assert.match(nutritionPhoto, /"svg"/);
 assert.match(nutritionPhoto, /createImageBitmap/);
 assert.match(optimizer, /new Image\(\)/);
+assert.match(optimizer, /destination-over[\s\S]*?fillStyle = "#fff"[\s\S]*?canvasToBlob\(canvas, "image\/jpeg"/, "WebP fallback must composite transparency onto white before JPEG encoding");
 
 // The visible validation limit must agree with the 50 MiB pre-optimization cap.
 assert.match(nutritionPhoto, /MAX_NUTRITION_PHOTO_BYTES = 50 \* 1024 \* 1024/);
