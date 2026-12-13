@@ -259,13 +259,21 @@ function SportPage() {
   }, [persistProgramToCloud, setProgs]);
 
   const deleteProgramFromUi = useCallback(async (programId: string) => {
-    if (isLegalCategoryAllowed("sync_cloud")) {
+    const cloudAllowed = isLegalCategoryAllowed("sync_cloud");
+    if (cloudAllowed) {
       const { data, error } = await supabase.rpc("sport_delete_program", { p_id: programId });
       if (error) throw error;
-      if (data !== true) throw new Error("Supabase n’a pas confirmé la suppression de la séance.");
+      if (data !== true) {
+        const { data: remaining, error: lookupError } = await supabase.from("sport_programs")
+          .select("id")
+          .eq("id", programId)
+          .maybeSingle();
+        if (lookupError) throw lookupError;
+        if (remaining) throw new Error("Supabase n’a pas confirmé la suppression de la séance.");
+      }
     }
     setProgs((previous) => previous.filter((item) => item.id !== programId));
-    toast.success(isLegalCategoryAllowed("sync_cloud") ? "Séance supprimée et synchronisée." : "Séance supprimée sur cet appareil.");
+    toast.success(cloudAllowed ? "Séance supprimée et synchronisée." : "Séance supprimée sur cet appareil.");
   }, [setProgs]);
 
   const loadCloudSportHistory = useCallback(async () => {
@@ -551,6 +559,9 @@ function SportPage() {
     availableExercises: Exercise[],
     isTemporary = false,
   ) => {
+    if (!isLegalCategoryAllowed("sync_cloud")) {
+      throw new Error("Consentement « Synchronisation entre appareils » requis pour enregistrer une séance dans le cloud.");
+    }
     const { data: userData, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
     if (!userData.user) throw new Error("Aucun utilisateur Supabase connecté.");
@@ -621,7 +632,20 @@ function SportPage() {
         .eq("id", programId)
         .maybeSingle();
       if (programError) throw programError;
-      if (!program) programId = null;
+      if (!program) {
+        // Legacy routines may have been stored only in user_state. Normalize
+        // their parent and ordered items before linking the workout session.
+        const localProgram = progs.find((item) => item.id === programId);
+        if (localProgram) await persistProgramToCloud(localProgram);
+        const { data: confirmedProgram, error: confirmProgramError } = await supabase
+          .from("sport_programs")
+          .select("id")
+          .eq("user_id", userId)
+          .eq("id", programId)
+          .maybeSingle();
+        if (confirmProgramError) throw confirmProgramError;
+        if (!confirmedProgram) programId = null;
+      }
     }
 
     const { data: savedSession, error: sessionError } = await supabase
@@ -759,7 +783,7 @@ function SportPage() {
       }
       throw error;
     }
-  }, []);
+  }, [persistProgramToCloud, progs]);
 
   // Older completed workouts may still exist only in this device's local state.
   // Never upload them silently: localStorage is not account-scoped, so the user
