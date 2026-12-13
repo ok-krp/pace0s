@@ -7,10 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { getAiPreferences, getAiProviderSettings as loadAiProviderSettings, saveAiPreferences, saveAiProviderSettingsFn, deleteAiProviderKeyFn, testAiProviderFn, listAiProviderModelsFn, BUILD_ADMIN_EMAIL } from "@/lib/ai-history.functions";
-import { getAiLocalSources, saveAiLocalSource } from "@/lib/ai-local-preferences.functions";
 import { DEFAULT_AI_PERMISSIONS, type AiPreferences, type AiProvider, type AiProviderSettings, type AgentType, type MemoryLevel } from "@/lib/ai-history.types";
 import { useAuth } from "@/hooks/use-auth";
-import { getLocalAiProfile, localAiSupported, setLocalAiEnabled, testLocalAiConnection } from "@/lib/local-ai";
+import { getLocalAiProfile, isLocalAiEnabled, localAiSupported, setLocalAiEnabled, testLocalAiConnection } from "@/lib/local-ai";
 
 const PERMISSION_LABELS = { profile: "Profil & objectifs", nutrition: "Nutrition", sport: "Sport", sleep: "Sommeil", water: "Hydratation", habits: "Habitudes", calendar: "Calendrier", work: "Travail", finance: "Finance" } as const;
 const PROVIDERS: Array<{ id: AiProvider; label: string }> = [{ id: "openai", label: "OpenAI" }, { id: "anthropic", label: "Anthropic" }, { id: "gemini", label: "Google Gemini" }, { id: "openrouter", label: "OpenRouter" }, { id: "custom", label: "API personnalisée" }];
@@ -31,8 +30,6 @@ export function AiSettings() {
   const deleteKey = useServerFn(deleteAiProviderKeyFn);
   const testProvider = useServerFn(testAiProviderFn);
   const listModels = useServerFn(listAiProviderModelsFn);
-  const loadLocal = useServerFn(getAiLocalSources);
-  const saveLocal = useServerFn(saveAiLocalSource);
   const [value, setValue] = useState<AiPreferences>({ memory_level: "limited", permissions: DEFAULT_AI_PERMISSIONS, confirm_actions: true });
   const [providers, setProviders] = useState<AiProviderSettings>(emptyProviderSettings());
   const [keys, setKeys] = useState<Record<AgentType, string>>({ coach: "", build: "" });
@@ -43,18 +40,18 @@ export function AiSettings() {
   const [modelOptions, setModelOptions] = useState<Record<AgentType, Array<{ id: string; name: string }>>>({ coach: [], build: [] });
 
   const refresh = async () => {
-    const [prefs, config, local] = await Promise.all([loadPreferences(), loadProviders(), loadLocal()]);
+    const [prefs, config] = await Promise.all([loadPreferences(), loadProviders()]);
     setValue(prefs);
+    // Ollama is bound to this device's loopback interface. Its enablement
+    // must not be stored in the account-wide ai_preferences row.
     setProviders({
       ...config,
-      coach: { ...config.coach, source: local.coach ? "local" : config.coach.source },
-      build: { ...config.build, source: local.build ? "local" : config.build.source },
+      coach: { ...config.coach, source: isLocalAiEnabled("coach") ? "local" : config.coach.source },
+      build: { ...config.build, source: isLocalAiEnabled("build") ? "local" : config.build.source },
     });
-    setLocalAiEnabled(local.coach);
-    setLocalAiEnabled(local.build, "build");
   };
 
-  useEffect(() => { void refresh().catch(() => toast.error("Impossible de charger les préférences IA")); }, [loadPreferences, loadProviders, loadLocal]);
+  useEffect(() => { void refresh().catch(() => toast.error("Impossible de charger les préférences IA")); }, [loadPreferences, loadProviders]);
 
   const updateAgent = (agentType: AgentType, patch: Partial<AiProviderSettings["coach"]>) => {
     if (patch.source === "local") {
@@ -81,7 +78,6 @@ export function AiSettings() {
         if (!localAiSupported()) throw new Error("Ce navigateur ne peut pas contacter le modèle local.");
         const localTest = await testLocalAiConnection();
         if (!localTest.ok) throw new Error(localTest.message);
-        await saveLocal({ data: { agentType, enabled: true } });
         setLocalAiEnabled(true, agentType);
       } else {
         await saveProvider({ data: { agentType, source: config.source, provider: config.provider, model: config.model, baseUrl: config.source === "byok" && config.provider === "custom" ? config.baseUrl || null : null, apiKey: config.source === "byok" ? keys[agentType] || null : null } });
