@@ -23,6 +23,7 @@ assert.doesNotMatch(chat, /\\\\\\\\d\{4\}-\\\\\\\\d\{2\}-\\\\\\\\d\{2\}/, "serve
 assert.match(dailyChat, /nutritionLogMode: true, localDate: day/);
 assert.match(generalChat, /const localDate = todayKey\(\)/);
 assert.match(generalChat, /body: \{ conversationId, agentType, ephemeral, localDate \}/);
+assert.match(generalChat, /localDate: todayKey\(\)/, "each chat request must refresh its local calendar date");
 assert.match(chat, /contextForCoach\(client, userId, preferences\.permissions, localDate\)/);
 assert.match(chat, /const today = localDate/);
 assert.match(chat, /if \(!\(await hasCurrentCloudSyncConsent\(client, userId\)\)\)/);
