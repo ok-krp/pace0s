@@ -143,6 +143,46 @@ function SportPage() {
       .maybeSingle();
     if (lookupError) throw lookupError;
     if (existingProgram) {
+      const localSnapshot = progs.find((item) => item.id === program.id);
+      if (!localSnapshot) {
+        throw new Error("Cette séance n’est plus présente dans l’état local. Actualise la page avant de la modifier.");
+      }
+      const { data: remoteItems, error: remoteItemsError } = await supabase.from("sport_program_items")
+        .select("exercise_id,position,sets,reps,weight,rest_sec")
+        .eq("program_id", program.id)
+        .order("position", { ascending: true });
+      if (remoteItemsError) throw remoteItemsError;
+      const remoteParentMatches =
+        String(existingProgram.name ?? "") === localSnapshot.name &&
+        String(existingProgram.emoji ?? "") === String(localSnapshot.emoji ?? "🏋️") &&
+        JSON.stringify(existingProgram.days ?? []) === JSON.stringify(localSnapshot.days ?? []);
+      const localItems = localSnapshot.items.map((item, position) => ({
+        exercise_id: item.exerciseId,
+        position,
+        sets: item.sets,
+        reps: item.reps,
+        weight: item.weight ?? null,
+        rest_sec: item.restSec ?? null,
+      }));
+      const remoteItemsComparable = (remoteItems ?? []).map((item) => ({
+        exercise_id: String(item.exercise_id),
+        position: Number(item.position),
+        sets: Number(item.sets),
+        reps: Number(item.reps),
+        weight: item.weight == null ? null : Number(item.weight),
+        rest_sec: item.rest_sec == null ? null : Number(item.rest_sec),
+      }));
+      const localItemsComparable = localItems.map((item) => ({
+        exercise_id: item.exercise_id,
+        position: item.position,
+        sets: item.sets,
+        reps: item.reps,
+        weight: item.weight,
+        rest_sec: item.rest_sec,
+      }));
+      if (!remoteParentMatches || JSON.stringify(remoteItemsComparable) !== JSON.stringify(localItemsComparable)) {
+        throw new Error("Cette séance a été modifiée sur un autre appareil. Actualise la page pour récupérer la dernière version avant de l’enregistrer.");
+      }
       const { data: updated, error: updateError } = await supabase.rpc("sport_update_program", {
         p_id: program.id,
         p_name: cleanName,
@@ -187,7 +227,7 @@ function SportPage() {
       if (clearItemsError) throw clearItemsError;
     }
     return true;
-  }, [exs]);
+  }, [exs, progs]);
 
   const saveExerciseFromUi = useCallback(async (exercise: Exercise) => {
     const cleanName = exercise.name.trim();
