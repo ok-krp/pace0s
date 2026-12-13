@@ -147,7 +147,7 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
           latest[type] = row['granted'] == true;
         }
       }
-      if (!mounted) return;
+      if (!mounted || client.auth.currentUser?.id != user.id) return;
       setState(() {
         _healthConsent = latest['health_data'] ?? false;
         _healthCloudConsent = latest['health_cloud_sync'] ?? false;
