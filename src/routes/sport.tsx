@@ -14,7 +14,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
-import { isLegalCategoryAllowed } from "@/lib/legal";
+import { isLegalCategoryAllowed, LEGAL_VERSIONS } from "@/lib/legal";
 import { generateSportProgression } from "@/lib/sport-progression.functions";
 import { isLocalAiEnabled } from "@/lib/local-ai";
 import { enqueueSportNormalizedOperation, readSportNormalizedOutbox, removeSportNormalizedOperation, type SportNormalizedOperation } from "@/lib/sport-normalized-outbox";
@@ -29,17 +29,18 @@ type ProgramItem = { exerciseId: string; sets: number; reps: number; weight?: nu
 type Program = { id: string; name: string; emoji: string; days: number[]; items: ProgramItem[]; isArchived?: boolean };
 async function requireCurrentSportCloudConsent(userId: string): Promise<void> {
   const { data, error } = await supabase.from("legal_consent")
-    .select("options")
+    .select("opts")
     .eq("user_id", userId)
-    .order("updated_at", { ascending: false })
-    .order("created_at", { ascending: false })
+    .eq("eula_version", LEGAL_VERSIONS.eula)
+    .eq("privacy_version", LEGAL_VERSIONS.privacy)
+    .order("consented_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (error) throw error;
-  const options = data?.options && typeof data.options === "object"
-    ? data.options as Record<string, unknown>
+  const opts = data?.opts && typeof data.opts === "object"
+    ? data.opts as Record<string, unknown>
     : {};
-  if (options.sync_cloud !== true) {
+  if (opts.sync_cloud !== true) {
     throw new Error("Le consentement « Synchronisation entre appareils » n’est plus actif sur ce compte. La modification reste locale.");
   }
 }
