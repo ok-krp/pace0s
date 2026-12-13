@@ -353,7 +353,7 @@ const aiStartWorkout = sportAiTools.slice(aiStartWorkoutIndex, aiAddWorkoutExerc
 const temporaryWorkoutMigration = read("supabase/migrations/20260912182000_make_ai_workout_sessions_temporary.sql");
 includes(aiStartWorkout, "is_temporary: false", "AI-created workouts must remain durable after finish");
 includes(aiStartWorkout, ".eq(\"user_id\", userId)", "AI workout creation must verify the selected program belongs to the active account");
-includes(aiStartWorkout, "programId: programId", "AI workout must only persist a verified account-owned program");
+includes(aiStartWorkout, "program_id: programId", "AI workout must only persist a verified account-owned program");
 includes(temporaryWorkoutMigration, "if new.is_temporary and new.ended_at is not null", "temporary AI preview sessions are deleted on finish; durable sessions must explicitly opt out");
 includes(sport, "}, 60_000);");
 excludes(sport, "}, 15000);");
