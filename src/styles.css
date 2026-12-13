@@ -572,8 +572,30 @@
   height: 0;
 }
 .pace-mobile-drawer {
-  isolation: isolate;
-  color: var(--foreground);
+  position: fixed !important;
+  inset: 0 auto 0 0 !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  min-height: 0 !important;
+  box-sizing: border-box !important;
+  isolation: isolate !important;
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+  color: var(--foreground) !important;
+  background: var(--background) !important;
+  border-right: 1px solid var(--border);
+  box-shadow: 16px 0 48px rgb(0 0 0 / 0.24);
+}
+
+.pace-mobile-drawer__inner {
+  min-height: 0 !important;
+  height: 100% !important;
+  flex: 1 1 auto !important;
+}
+
+.pace-mobile-drawer-backdrop {
+  background: rgb(0 0 0 / 0.46);
+  touch-action: manipulation;
 }
 
 /* Symmetric workspace and vertical dashboard centering on desktop only. */
