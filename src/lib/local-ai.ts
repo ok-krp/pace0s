@@ -128,7 +128,11 @@ async function requestOllama<T>(path: string, init: RequestInit, timeoutMs: numb
       throw new Error("Le modèle local met trop de temps à répondre. Vérifie Ollama et réessaie.");
     }
     if (error instanceof TypeError) {
-      throw new Error("Ollama est inaccessible depuis ce navigateur. Lance Ollama, puis autorise l’origine Pace dans OLLAMA_ORIGINS.");
+      const hostname = new URL(baseUrl).hostname;
+      if (getOllamaTargetAddressSpace(hostname) === "local") {
+        throw new Error("Ollama est inaccessible sur le réseau local. Vérifie que le PC et le téléphone sont sur le même Wi-Fi privé, que le script a été lancé avec -AllowLan, que le pare-feu Privé autorise TCP 11434/LocalSubnet et que le navigateur a autorisé « Accès au réseau local » pour Pace.");
+      }
+      throw new Error("Ollama est inaccessible sur cet appareil. Lance Ollama sur le PC, puis autorise l’origine Pace dans OLLAMA_ORIGINS.");
     }
     throw error;
   } finally {
