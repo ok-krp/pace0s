@@ -21,6 +21,7 @@ jobs:
       # during integrity extraction even though npm registry integrity matches.
       # Use npm for CI installation; application runtime/build remains unchanged.
       - run: npm install --no-audit --no-fund
+      - run: npm run test:local-ai
       - run: npm run build
       - run: npm run typecheck
       - run: npm run lint
