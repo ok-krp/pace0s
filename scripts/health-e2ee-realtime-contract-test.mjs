@@ -15,8 +15,9 @@ assert.match(source, /isLegalCategoryAllowed\("sync_cloud"\)/, "health realtime 
 assert.ok(callbackRegistration > channelSetup, "health E2EE postgres_changes callback must be registered after channel creation");
 assert.ok(subscribe > callbackRegistration, "health E2EE channel must subscribe only after postgres_changes callbacks are registered");
 
-assert.match(source, /supabase\.getChannels\(\)\.find/);
 assert.match(source, /await supabase\.removeChannel\(existing\)/);
+
+assert.match(source, /supabase\.removeChannel\(current\)/);
 
 console.log("health E2EE realtime contract: PASS");
 
