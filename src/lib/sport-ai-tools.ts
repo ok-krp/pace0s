@@ -219,15 +219,29 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
   const programItem = tool({ description: "Ajouter un exercice à un programme Sport, ou le retirer avec operation=remove.", inputSchema: programItemSchema,
     execute: guard("program_item", async (input) => {
       if (input.operation === "remove") {
-        const { error } = await client.from("sport_program_items").delete().eq("program_id", input.programId).eq("exercise_id", input.exerciseId);
+        const { data: ownedProgram, error: programError } = await client.from("sport_programs")
+          .select("id").eq("id", input.programId).eq("user_id", userId).maybeSingle();
+        if (programError) return { ok: false, message: "Impossible de vérifier le propriétaire du programme." };
+        if (!ownedProgram) return { ok: false, message: "Programme introuvable ou non autorisé." };
+        const { data: ownedExercise, error: exerciseError } = await client.from("sport_exercises")
+          .select("id").eq("id", input.exerciseId).eq("user_id", userId).maybeSingle();
+        if (exerciseError) return { ok: false, message: "Impossible de vérifier le propriétaire de l’exercice." };
+        if (!ownedExercise) return { ok: false, message: "Exercice introuvable ou non autorisé." };
+        const { error } = await client.from("sport_program_items").delete()
+          .eq("program_id", input.programId).eq("exercise_id", input.exerciseId);
         if (error) { await logAction("remove_exercise_from_program", "Échec retrait exercice", input, "failed"); return { ok: false, message: "Retrait de l’exercice impossible." }; }
         await syncProgramSnapshot(input.programId);
         await logAction("remove_exercise_from_program", "Exercice retiré du programme", input, "executed"); return { ok: true, message: "Exercice retiré du programme." };
       }
-      const { data: program } = await client.from("sport_programs").select("id").eq("id", input.programId).eq("user_id", userId).maybeSingle();
-      const { data: exercise } = await client.from("sport_exercises").select("id").eq("id", input.exerciseId).eq("user_id", userId).maybeSingle();
+      const { data: program, error: programError } = await client.from("sport_programs")
+        .select("id").eq("id", input.programId).eq("user_id", userId).maybeSingle();
+      const { data: exercise, error: exerciseError } = await client.from("sport_exercises")
+        .select("id").eq("id", input.exerciseId).eq("user_id", userId).maybeSingle();
+      if (programError || exerciseError) return { ok: false, message: "Impossible de vérifier le programme ou l’exercice." };
       if (!program || !exercise) return { ok: false, message: "Programme ou exercice introuvable." };
-      const { data: existing } = await client.from("sport_program_items").select("id").eq("program_id", input.programId).eq("exercise_id", input.exerciseId).maybeSingle();
+      const { data: existing, error: existingError } = await client.from("sport_program_items")
+        .select("id").eq("program_id", input.programId).eq("exercise_id", input.exerciseId).maybeSingle();
+      if (existingError) return { ok: false, message: "Impossible de vérifier si l’exercice est déjà dans ce programme." };
       if (existing) { await syncProgramSnapshot(input.programId); return { ok: true, id: existing.id, message: "Exercice déjà présent dans le programme." }; }
       let item: { id: string } | null = null;
       let insertError: { code?: string } | null = null;
@@ -290,10 +304,15 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
 
   const addWorkoutExercise = tool({ description: "Ajouter un exercice à une séance Sport persistée.", inputSchema: z.object({ sessionId: z.string().uuid(), exerciseId: z.string().uuid(), note: z.string().optional(), position: z.number().int().nonnegative().optional() }),
     execute: guard("add_workout_exercise", async (input) => {
-      const { data: session } = await client.from("sport_workout_sessions").select("id").eq("id", input.sessionId).eq("user_id", userId).maybeSingle();
-      const { data: exercise } = await client.from("sport_exercises").select("id").eq("id", input.exerciseId).eq("user_id", userId).maybeSingle();
+      const { data: session, error: sessionError } = await client.from("sport_workout_sessions")
+        .select("id").eq("id", input.sessionId).eq("user_id", userId).maybeSingle();
+      const { data: exercise, error: exerciseError } = await client.from("sport_exercises")
+        .select("id").eq("id", input.exerciseId).eq("user_id", userId).maybeSingle();
+      if (sessionError || exerciseError) return { ok: false, message: "Impossible de vérifier la séance ou l’exercice." };
       if (!session || !exercise) return { ok: false, message: "Séance ou exercice introuvable." };
-      const { data: existing } = await client.from("sport_workout_exercises").select("id").eq("session_id", input.sessionId).eq("exercise_id", input.exerciseId).maybeSingle();
+      const { data: existing, error: existingError } = await client.from("sport_workout_exercises")
+        .select("id").eq("session_id", input.sessionId).eq("exercise_id", input.exerciseId).maybeSingle();
+      if (existingError) return { ok: false, message: "Impossible de vérifier si l’exercice est déjà dans cette séance." };
       if (existing) return { ok: true, id: existing.id, message: "Exercice déjà présent dans la séance." };
       let data: { id: string } | null = null;
       let insertError: { code?: string } | null = null;
@@ -328,11 +347,17 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
 
   const addWorkoutSet = tool({ description: "Ajouter ou modifier une série dans une séance Sport.", inputSchema: z.object({ workoutExerciseId: z.string().uuid(), setNumber: z.number().int().positive(), weight: z.number().nonnegative(), reps: z.number().int().positive(), done: z.boolean().optional() }),
     execute: guard("add_workout_set", async (input) => {
-      const { data: workoutExercise } = await client.from("sport_workout_exercises").select("id,session_id").eq("id", input.workoutExerciseId).maybeSingle();
+      const { data: workoutExercise, error: workoutExerciseError } = await client.from("sport_workout_exercises")
+        .select("id,session_id").eq("id", input.workoutExerciseId).maybeSingle();
+      if (workoutExerciseError) return { ok: false, message: "Impossible de vérifier l’exercice de séance." };
       if (!workoutExercise) return { ok: false, message: "Exercice de séance introuvable." };
-      const { data: session } = await client.from("sport_workout_sessions").select("id").eq("id", workoutExercise.session_id).eq("user_id", userId).maybeSingle();
+      const { data: session, error: sessionError } = await client.from("sport_workout_sessions")
+        .select("id").eq("id", workoutExercise.session_id).eq("user_id", userId).maybeSingle();
+      if (sessionError) return { ok: false, message: "Impossible de vérifier le propriétaire de la séance." };
       if (!session) return { ok: false, message: "Séance introuvable ou non autorisée." };
-      const { data: existing } = await client.from("sport_workout_sets").select("id").eq("workout_exercise_id", input.workoutExerciseId).eq("set_number", input.setNumber).maybeSingle();
+      const { data: existing, error: existingError } = await client.from("sport_workout_sets")
+        .select("id").eq("workout_exercise_id", input.workoutExerciseId).eq("set_number", input.setNumber).maybeSingle();
+      if (existingError) return { ok: false, message: "Impossible de vérifier si cette série existe déjà." };
       if (existing) {
         const { error } = await client.from("sport_workout_sets").update({ weight: input.weight, reps: input.reps, done: input.done ?? true }).eq("id", existing.id);
         if (error) return { ok: false, message: "Mise à jour de la série impossible." };
