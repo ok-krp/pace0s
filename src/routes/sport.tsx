@@ -27,6 +27,11 @@ export const Route = createFileRoute("/sport")({
 type Exercise = { id: string; name: string; muscle: string; equipment?: string; notes?: string; defaultSets?: number; defaultReps?: number; defaultWeight?: number; restSec?: number };
 type ProgramItem = { exerciseId: string; sets: number; reps: number; weight?: number; restSec?: number };
 type Program = { id: string; name: string; emoji: string; days: number[]; items: ProgramItem[]; isArchived?: boolean };
+type SportNormalizedOperationInput =
+  | { kind: "save_program"; program: Program; baseSnapshot: Program | null }
+  | { kind: "delete_program"; programId: string }
+  | { kind: "save_exercise"; exercise: Exercise; baseSnapshot: Exercise | null }
+  | { kind: "delete_exercise"; exerciseId: string };
 type SessionSet = { reps: number; weight: number; done: boolean };
 type SessionExercise = { exerciseId: string; sets: SessionSet[]; note?: string };
 type WorkoutSession = { id: string; date: string; programId?: string; name: string; startedAt: number; endedAt?: number; durationMin?: number; exercises: SessionExercise[]; notes?: string; isTemporary?: boolean; updatedAt?: string; cloudSynced?: boolean };
@@ -233,6 +238,179 @@ function SportPage() {
     }
     return true;
   }, [exs, progs]);
+
+  const persistExerciseToCloud = useCallback(async (exercise: Exercise, expectedBaseSnapshot?: Exercise | null) => {
+    if (!isLegalCategoryAllowed("sync_cloud")) return false;
+    const cleanName = exercise.name.trim();
+    const cleanMuscle = exercise.muscle.trim();
+    if (!cleanName || !cleanMuscle) throw new Error("Le nom et le groupe musculaire sont obligatoires.");
+    const normalized: Exercise = { ...exercise, name: cleanName, muscle: cleanMuscle };
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    if (!auth.user) throw new Error("Session utilisateur indisponible.");
+    const { data: existing, error: lookupError } = await supabase.from("sport_exercises")
+      .select("id,name,muscle,equipment,notes,default_sets,default_reps,default_weight,rest_sec")
+      .eq("user_id", auth.user.id)
+      .eq("id", exercise.id)
+      .maybeSingle();
+    if (lookupError) throw lookupError;
+    if (existing) {
+      const localSnapshot = expectedBaseSnapshot === undefined
+        ? exs.find((item) => item.id === exercise.id) ?? null
+        : expectedBaseSnapshot;
+      const comparisonSnapshot = localSnapshot ?? normalized;
+      const optionalText = (value: string | null | undefined) => value?.trim() || null;
+      const optionalNumber = (value: number | null | undefined) => value == null ? null : Number(value);
+      const snapshotMatches =
+        String(existing.name ?? "").trim() === comparisonSnapshot.name.trim() &&
+        String(existing.muscle ?? "").trim() === comparisonSnapshot.muscle.trim() &&
+        optionalText(existing.equipment) === optionalText(comparisonSnapshot.equipment) &&
+        optionalText(existing.notes) === optionalText(comparisonSnapshot.notes) &&
+        optionalNumber(existing.default_sets) === optionalNumber(comparisonSnapshot.defaultSets) &&
+        optionalNumber(existing.default_reps) === optionalNumber(comparisonSnapshot.defaultReps) &&
+        optionalNumber(existing.default_weight) === optionalNumber(comparisonSnapshot.defaultWeight) &&
+        optionalNumber(existing.rest_sec) === optionalNumber(comparisonSnapshot.restSec);
+      if (!snapshotMatches) {
+        throw new Error("Cet exercice a été modifié sur un autre appareil. Actualise la page pour récupérer la dernière version avant de l’enregistrer.");
+      }
+      const { data, error } = await supabase.rpc("sport_update_exercise", {
+        p_id: exercise.id,
+        p_name: normalized.name,
+        p_muscle: normalized.muscle,
+        p_equipment: normalized.equipment ?? undefined,
+        p_notes: normalized.notes ?? undefined,
+        p_default_sets: normalized.defaultSets ?? undefined,
+        p_default_reps: normalized.defaultReps ?? undefined,
+        p_default_weight: normalized.defaultWeight ?? undefined,
+        p_rest_sec: normalized.restSec ?? undefined,
+      });
+      if (error) throw error;
+      if (data !== true) throw new Error("Supabase n’a pas confirmé la mise à jour de l’exercice.");
+    } else {
+      const { error } = await supabase.from("sport_exercises").upsert({
+        id: normalized.id,
+        user_id: auth.user.id,
+        name: normalized.name,
+        muscle: normalized.muscle,
+        equipment: normalized.equipment ?? null,
+        notes: normalized.notes ?? null,
+        default_sets: normalized.defaultSets ?? null,
+        default_reps: normalized.defaultReps ?? null,
+        default_weight: normalized.defaultWeight ?? null,
+        rest_sec: normalized.restSec ?? null,
+      }, { onConflict: "id" });
+      if (error) throw error;
+    }
+    return true;
+  }, [exs]);
+
+  const deleteProgramFromCloud = useCallback(async (programId: string) => {
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    if (!auth.user) throw new Error("Session utilisateur indisponible.");
+    const { data, error } = await supabase.rpc("sport_delete_program", { p_id: programId });
+    if (error) throw error;
+    if (data !== true) {
+      const { data: remaining, error: lookupError } = await supabase.from("sport_programs")
+        .select("id").eq("user_id", auth.user.id).eq("id", programId).maybeSingle();
+      if (lookupError) throw lookupError;
+      if (remaining) throw new Error("Supabase n’a pas confirmé la suppression de la séance.");
+    }
+  }, []);
+
+  const deleteExerciseFromCloud = useCallback(async (exerciseId: string) => {
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    if (!auth.user) throw new Error("Session utilisateur indisponible.");
+    const { data, error } = await supabase.rpc("sport_delete_exercise", { p_id: exerciseId });
+    if (error) throw error;
+    if (data !== true) {
+      const { data: remaining, error: lookupError } = await supabase.from("sport_exercises")
+        .select("id").eq("user_id", auth.user.id).eq("id", exerciseId).maybeSingle();
+      if (lookupError) throw lookupError;
+      if (remaining) throw new Error("Supabase n’a pas confirmé la suppression de l’exercice.");
+    }
+  }, []);
+
+  const flushSportNormalizedOutbox = useCallback(async (requestedUserId?: string): Promise<boolean> => {
+    if (sportOutboxFlushingRef.current || !navigator.onLine || !isLegalCategoryAllowed("sync_cloud")) return false;
+    sportOutboxFlushingRef.current = true;
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const userId = sessionData.session?.user.id;
+      if (!userId || (requestedUserId && requestedUserId !== userId)) return false;
+      const queue = readSportNormalizedOutbox(userId);
+      for (const operation of queue) {
+        if (!navigator.onLine || !isLegalCategoryAllowed("sync_cloud")) return false;
+        const { data: currentSession, error: currentSessionError } = await supabase.auth.getSession();
+        if (currentSessionError) throw currentSessionError;
+        if (currentSession.session?.user.id !== userId) return false;
+        try {
+          switch (operation.kind) {
+            case "save_program":
+              await persistProgramToCloud(operation.program as Program, operation.baseSnapshot as Program | null);
+              break;
+            case "delete_program":
+              await deleteProgramFromCloud(operation.programId);
+              break;
+            case "save_exercise":
+              await persistExerciseToCloud(operation.exercise as Exercise, operation.baseSnapshot as Exercise | null);
+              break;
+            case "delete_exercise":
+              await deleteExerciseFromCloud(operation.exerciseId);
+              break;
+          }
+        } catch (error) {
+          console.warn("[sport] normalized outbox item remains pending", {
+            kind: operation.kind,
+            reason: error instanceof Error ? error.message : "unknown",
+          });
+          return false;
+        }
+        removeSportNormalizedOperation(userId, operation.id);
+      }
+      return true;
+    } catch (error) {
+      console.warn("[sport] normalized outbox flush failed", error instanceof Error ? error.message : "unknown");
+      return false;
+    } finally {
+      sportOutboxFlushingRef.current = false;
+    }
+  }, [deleteExerciseFromCloud, deleteProgramFromCloud, persistExerciseToCloud, persistProgramToCloud]);
+
+  const enqueueSportOperation = useCallback(async (operation: SportNormalizedOperationInput): Promise<boolean> => {
+    const { data: sessionData, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const userId = sessionData.session?.user.id;
+    if (!userId) return false;
+    enqueueSportNormalizedOperation(userId, {
+      ...operation,
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+    } as SportNormalizedOperation);
+    return flushSportNormalizedOutbox(userId);
+  }, [flushSportNormalizedOutbox]);
+
+  useEffect(() => {
+    const flush = () => { void flushSportNormalizedOutbox(); };
+    const onVisible = () => { if (document.visibilityState === "visible") flush(); };
+    const auth = supabase.auth.onAuthStateChange(() => { queueMicrotask(flush); });
+    window.addEventListener("online", flush);
+    window.addEventListener("pageshow", flush);
+    window.addEventListener("pace.legal.changed", flush);
+    window.addEventListener("pace.account.scope.changed", flush);
+    document.addEventListener("visibilitychange", onVisible);
+    flush();
+    return () => {
+      auth.data.subscription.unsubscribe();
+      window.removeEventListener("online", flush);
+      window.removeEventListener("pageshow", flush);
+      window.removeEventListener("pace.legal.changed", flush);
+      window.removeEventListener("pace.account.scope.changed", flush);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [flushSportNormalizedOutbox]);
 
   const saveExerciseFromUi = useCallback(async (exercise: Exercise) => {
     const cleanName = exercise.name.trim();
