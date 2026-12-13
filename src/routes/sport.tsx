@@ -265,37 +265,43 @@ function SportPage() {
       .maybeSingle();
     if (lookupError) throw lookupError;
     if (existing) {
-      const localSnapshot = expectedBaseSnapshot === undefined
+      const baseSnapshot = expectedBaseSnapshot === undefined
         ? exs.find((item) => item.id === exercise.id) ?? null
         : expectedBaseSnapshot;
-      const comparisonSnapshot = localSnapshot ?? normalized;
+      const comparisonSnapshot = baseSnapshot ?? normalized;
       const optionalText = (value: string | null | undefined) => value?.trim() || null;
       const optionalNumber = (value: number | null | undefined) => value == null ? null : Number(value);
-      const snapshotMatches =
-        String(existing.name ?? "").trim() === comparisonSnapshot.name.trim() &&
-        String(existing.muscle ?? "").trim() === comparisonSnapshot.muscle.trim() &&
-        optionalText(existing.equipment) === optionalText(comparisonSnapshot.equipment) &&
-        optionalText(existing.notes) === optionalText(comparisonSnapshot.notes) &&
-        optionalNumber(existing.default_sets) === optionalNumber(comparisonSnapshot.defaultSets) &&
-        optionalNumber(existing.default_reps) === optionalNumber(comparisonSnapshot.defaultReps) &&
-        optionalNumber(existing.default_weight) === optionalNumber(comparisonSnapshot.defaultWeight) &&
-        optionalNumber(existing.rest_sec) === optionalNumber(comparisonSnapshot.restSec);
-      if (!snapshotMatches) {
+      const matchesSnapshot = (snapshot: Exercise) =>
+        String(existing.name ?? "").trim() === snapshot.name.trim() &&
+        String(existing.muscle ?? "").trim() === snapshot.muscle.trim() &&
+        optionalText(existing.equipment) === optionalText(snapshot.equipment) &&
+        optionalText(existing.notes) === optionalText(snapshot.notes) &&
+        optionalNumber(existing.default_sets) === optionalNumber(snapshot.defaultSets) &&
+        optionalNumber(existing.default_reps) === optionalNumber(snapshot.defaultReps) &&
+        optionalNumber(existing.default_weight) === optionalNumber(snapshot.defaultWeight) &&
+        optionalNumber(existing.rest_sec) === optionalNumber(snapshot.restSec);
+      const matchesBase = matchesSnapshot(comparisonSnapshot);
+      const matchesTarget = matchesSnapshot(normalized);
+      if (!matchesBase && !matchesTarget) {
         throw new Error("Cet exercice a été modifié sur un autre appareil. Actualise la page pour récupérer la dernière version avant de l’enregistrer.");
       }
-      const { data, error } = await supabase.rpc("sport_update_exercise", {
-        p_id: exercise.id,
-        p_name: normalized.name,
-        p_muscle: normalized.muscle,
-        p_equipment: normalized.equipment ?? undefined,
-        p_notes: normalized.notes ?? undefined,
-        p_default_sets: normalized.defaultSets ?? undefined,
-        p_default_reps: normalized.defaultReps ?? undefined,
-        p_default_weight: normalized.defaultWeight ?? undefined,
-        p_rest_sec: normalized.restSec ?? undefined,
-      });
-      if (error) throw error;
-      if (data !== true) throw new Error("Supabase n’a pas confirmé la mise à jour de l’exercice.");
+      // A retry after a successful RPC is already complete; never mistake its
+      // own target state for a concurrent edit and never update it twice.
+      if (matchesBase && !matchesTarget) {
+        const { data, error } = await supabase.rpc("sport_update_exercise", {
+          p_id: exercise.id,
+          p_name: normalized.name,
+          p_muscle: normalized.muscle,
+          p_equipment: normalized.equipment ?? undefined,
+          p_notes: normalized.notes ?? undefined,
+          p_default_sets: normalized.defaultSets ?? undefined,
+          p_default_reps: normalized.defaultReps ?? undefined,
+          p_default_weight: normalized.defaultWeight ?? undefined,
+          p_rest_sec: normalized.restSec ?? undefined,
+        });
+        if (error) throw error;
+        if (data !== true) throw new Error("Supabase n’a pas confirmé la mise à jour de l’exercice.");
+      }
     } else {
       const { error } = await supabase.from("sport_exercises").upsert({
         id: normalized.id,
