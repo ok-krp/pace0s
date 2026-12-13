@@ -137,6 +137,8 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
           .from('consent_records')
           .select('consent_type,granted,created_at')
           .eq('user_id', user.id)
+          .eq('legal_version', PaceComplianceService.currentLegalVersion)
+          .eq('policy_version', PaceComplianceService.currentPolicyVersion)
           .order('created_at', ascending: false);
       final latest = <String, bool>{};
       for (final row in rows) {
@@ -162,8 +164,8 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
       await service.recordConsent(
         consentType: type,
         granted: value,
-        legalVersion: '2026-09-20',
-        policyVersion: '2026-09-20',
+        legalVersion: PaceComplianceService.currentLegalVersion,
+        policyVersion: PaceComplianceService.currentPolicyVersion,
       );
       if (!mounted) return;
       setState(() {
