@@ -17,6 +17,9 @@ const appSidebar = read("src/components/AppSidebar.tsx");
 const appStyles = read("src/styles.css");
 const nutritionAi = read("src/lib/nutrition-ai.functions.ts");
 const aiProviderServer = read("src/lib/ai-provider.server.ts");
+const aiChatServer = read("src/lib/ai-chat.server.ts");
+const aiConsentServer = read("src/lib/ai-consent.server.ts");
+const healthFunctions = read("src/lib/health.functions.ts");
 const nutritionAdviceStart = nutritionAi.indexOf("export const nutritionAdvice");
 const nutritionAdvice = nutritionAi.slice(nutritionAdviceStart);
 
@@ -365,5 +368,15 @@ includes(aiProviderServer, '&& byokStorageAvailable)', "BYOK metadata reads must
 // Missing browser Supabase configuration must fail clearly; never fall back to an inactive legacy project.
 excludes(supabaseClient, "cduyjejftorfuxuwhbqt", "Browser Supabase client must not silently target the inactive legacy project");
 includes(supabaseClient, "if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY)", "Browser Supabase client must validate explicit endpoint and publishable key");
+
+// Sensitive AI and E2EE health paths must use the current versioned consent decision.
+includes(aiChatServer, "hasCurrentAiProcessingConsent(client, userId)");
+excludes(aiChatServer.slice(aiChatServer.indexOf("export async function handleAiChat")), '.from("consent_records")', "Coach chat must not fall back after a current AI denial");
+includes(aiChatServer, "hasCurrentHealthSyncConsent(client, userId)");
+includes(healthFunctions, "hasCurrentHealthSyncConsent(context.supabase, context.userId)");
+includes(aiConsentServer, '.eq("legal_version", LEGAL_VERSIONS.eula)');
+includes(aiConsentServer, '.eq("policy_version", LEGAL_VERSIONS.privacy)');
+includes(aiConsentServer, 'latest.get("health_data") === true && latest.get("health_cloud_sync") === true');
+excludes(healthFunctions, '.from("consent_records").select("granted")', "E2EE health reads and writes must use the shared current-version consent resolver");
 
 console.log("cloud-sync-contract-test: PASS");
