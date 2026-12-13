@@ -200,6 +200,26 @@ includes(sport, "cloudSynced: true", "remote workouts must be marked as cloud-ow
 includes(sport, "!session.cloudSynced && !session.updatedAt", "remote deletes must remove cloud-owned local snapshots while preserving local-only sessions");
 includes(sport, "confirmedTouch");
 includes(sport, "retryActiveSave");
+// Explicit routine/exercise CRUD must keep normalized Supabase rows and the
+// canonical local user_state snapshot aligned; no destructive write on load.
+includes(sport, "const persistProgramToCloud = useCallback");
+includes(sport, 'from("sport_programs")');
+includes(sport, 'from("sport_program_items")');
+includes(sport, 'onConflict: "program_id,position"');
+includes(sport, '.gte("position", program.items.length)');
+includes(sport, 'rpc("sport_update_program"');
+includes(sport, 'rpc("sport_delete_program"');
+includes(sport, "const saveExerciseFromUi = useCallback");
+includes(sport, 'rpc("sport_update_exercise"');
+includes(sport, 'rpc("sport_delete_exercise"');
+includes(sport, "const references = progs.filter");
+includes(sport, "await persistProgramToCloud(localProgram)");
+includes(sport, "Consentement « Synchronisation entre appareils » requis pour enregistrer une séance dans le cloud.");
+includes(sport, "onSaveProgram={saveProgramFromUi}");
+includes(sport, "onDeleteProgram={deleteProgramFromUi}");
+includes(sport, "onSaveExercise={saveExerciseFromUi}");
+includes(sport, "onDeleteExercise={deleteExerciseFromUi}");
+
 // Planned sessions are the primary Sport navigation; each active routine gets
 // a stable detail tab, while the overview exposes counts, workload and actions.
 includes(sport, 'useState("sessions")');
