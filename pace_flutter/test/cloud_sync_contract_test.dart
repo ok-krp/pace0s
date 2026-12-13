@@ -25,6 +25,13 @@ void main() {
         isFalse,
       );
       expect(
+        PaceComplianceService.legalConsentOptionGranted(
+          {'sync_cloud': false, 'health_cloud_sync': true},
+          'sync_cloud',
+        ),
+        isFalse,
+      );
+      expect(
         PaceComplianceService.legalConsentOptionGranted(null, 'sync_cloud'),
         isFalse,
       );
