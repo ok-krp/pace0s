@@ -598,6 +598,10 @@
   touch-action: manipulation;
 }
 
+.pace-mobile-drawer .pace-sidebar-bottom-nav {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
 /* Symmetric workspace and vertical dashboard centering on desktop only. */
 @media (min-width: 1280px) {
   .pace-main-content {
