@@ -53,7 +53,7 @@ type SportNormalizedOperationInput =
   | { kind: "save_workout_session"; session: WorkoutSession; availableExercises: Exercise[] };
 type SessionSet = { reps: number; weight: number; done: boolean };
 type SessionExercise = { exerciseId: string; sets: SessionSet[]; note?: string };
-type WorkoutSession = { id: string; date: string; programId?: string; name: string; startedAt: number; endedAt?: number; durationMin?: number; exercises: SessionExercise[]; notes?: string; isTemporary?: boolean; updatedAt?: string; cloudSynced?: boolean };
+type WorkoutSession = { id: string; date: string; programId?: string; name: string; startedAt: number; endedAt?: number; durationMin?: number; exercises: SessionExercise[]; notes?: string; isTemporary?: boolean; updatedAt?: string; cloudSynced?: boolean; ownerUserId?: string };
 type ProgressionTarget = { exerciseId: string; targetSets: number; targetReps: number; targetWeight: number; strategy: string; rationale: string; basedOnSessionId: string };
 const MUSCLES = ["Pectoraux", "Dos", "Épaules", "Biceps", "Triceps", "Jambes", "Quadriceps", "Ischios", "Fessiers", "Mollets", "Abdos", "Cardio", "Autre"];
 const DAYS_LABELS = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
@@ -874,6 +874,9 @@ function SportPage() {
     const { data: userData, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
     if (!userData.user) throw new Error("Aucun utilisateur Supabase connecté.");
+    if (session.ownerUserId && session.ownerUserId !== userData.user.id) {
+      throw new Error("Cette séance appartient à un autre compte. Change de compte ou importe-la manuellement après vérification.");
+    }
 
     const userId = userData.user.id;
     await requireCurrentSportCloudConsent(userId);
@@ -1161,7 +1164,9 @@ function SportPage() {
     const { data: sessionData, error } = await supabase.auth.getSession();
     if (error) throw error;
     const userId = sessionData.session?.user.id;
-    if (!userId) return { queued: false, synchronized: false };
+    if (!userId || !session.ownerUserId || session.ownerUserId !== userId) {
+      return { queued: false, synchronized: false };
+    }
 
     enqueueSportNormalizedOperation(userId, {
       id: crypto.randomUUID(),
@@ -1244,13 +1249,23 @@ function SportPage() {
   }, [active, cloudSaveState, exs, enqueueCloudSessionSave]);
 
   const todayPrograms = progs.filter((p) => !p.isArchived && p.days.includes(todayDow));
-  const startSession = (program?: Program) => {
+  const startSession = async (program?: Program) => {
+    let ownerUserId: string | undefined;
+    try {
+      const { data: sessionData, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      ownerUserId = sessionData.session?.user.id;
+    } catch (error) {
+      // Local workouts remain available when Auth cannot be read; they are
+      // deliberately excluded from automatic cross-account upload retries.
+      console.warn("[sport] impossible de déterminer le propriétaire de la séance", error);
+    }
     const exercises: SessionExercise[] = program ? program.items.map((it) => {
       const last = lastPerformance(it.exerciseId);
       const source = last?.sets?.length ? last.sets : Array.from({ length: it.sets }, () => ({ reps: it.reps, weight: it.weight ?? 0, done: false }));
       return { exerciseId: it.exerciseId, sets: source.map((set) => ({ reps: set.reps, weight: set.weight, done: false })) };
     }) : [];
-    const s: WorkoutSession = { id: crypto.randomUUID(), date: todayKey(), programId: program?.id, name: program?.name ?? "Séance libre", startedAt: Date.now(), exercises, isTemporary: true };
+    const s: WorkoutSession = { id: crypto.randomUUID(), date: todayKey(), programId: program?.id, name: program?.name ?? "Séance libre", startedAt: Date.now(), exercises, isTemporary: true, ownerUserId };
     setActive(s);
     setCloudSaveState("saving");
     setCloudSaveError("");
