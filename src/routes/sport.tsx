@@ -190,12 +190,12 @@ function SportPage() {
           p_id: exercise.id,
           p_name: normalized.name,
           p_muscle: normalized.muscle,
-          p_equipment: normalized.equipment ?? null,
-          p_notes: normalized.notes ?? null,
-          p_default_sets: normalized.defaultSets ?? null,
-          p_default_reps: normalized.defaultReps ?? null,
-          p_default_weight: normalized.defaultWeight ?? null,
-          p_rest_sec: normalized.restSec ?? null,
+          p_equipment: normalized.equipment ?? undefined,
+          p_notes: normalized.notes ?? undefined,
+          p_default_sets: normalized.defaultSets ?? undefined,
+          p_default_reps: normalized.defaultReps ?? undefined,
+          p_default_weight: normalized.defaultWeight ?? undefined,
+          p_rest_sec: normalized.restSec ?? undefined,
         });
         if (error) throw error;
         if (data !== true) throw new Error("Supabase n’a pas confirmé la mise à jour de l’exercice.");
