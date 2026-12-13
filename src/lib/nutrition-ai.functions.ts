@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { generateText, gateway } from "ai";
+import { generateText } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { hasCurrentAiProcessingConsent } from "./ai-consent.server";
@@ -16,14 +16,13 @@ const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite"] as const;
 
 function getGeminiModel(model = AI_MODEL) {
   const normalizedModel = model.startsWith("google/") ? model.slice(7) : model;
-
-  // Vercel deployments authenticate to AI Gateway with the deployment OIDC
-  // token. This avoids distributing Google API keys to Preview deployments.
-  if (process.env.VERCEL) return gateway("google/" + normalizedModel);
-
-  // Local development may still use a developer-managed Gemini API key.
+  // Use the server-side Google API key directly in every environment. Do not
+  // route Nutrition through Vercel AI Gateway, which requires a separate
+  // billing setup and is intentionally unavailable to isolated Preview builds.
   const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) throw new Error("L’IA Pace n’est pas configurée sur le serveur.");
+  if (!key || /(?:placeholder|replace[_ -]?me|your[_ -]?(?:api|key)|change[_ -]?me|example)/i.test(key)) {
+    throw new Error("L’IA Nutrition Cloud n’est pas configurée sur cet environnement. Active Ollama local sur cet appareil ou configure une clé Gemini valide côté serveur.");
+  }
   return createGoogleGenerativeAI({ apiKey: key })(normalizedModel);
 }
 
