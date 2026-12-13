@@ -37,6 +37,16 @@ assert.match(local, /type LocalAiAgent = "coach" \| "build"/);
 assert.match(local, /getLocalAiProfile\(agent: LocalAiAgent = "coach"\)/);
 assert.ok(aiSettings.includes("setLocalAiEnabled(true, agentType)"));
 assert.ok(aiSettings.includes("setLocalAiEnabled(false, agentType)"));
+assert.match(aiSettings, /isLocalAiEnabled\("coach"\)/);
+assert.match(aiSettings, /isLocalAiEnabled\("build"\)/);
+assert.doesNotMatch(aiSettings, /getAiLocalSources|saveAiLocalSource/);
+assert.match(settings, /isLocalAiEnabled\("coach"\)/);
+assert.doesNotMatch(settings, /getAiLocalSources|saveAiLocalSource/);
+assert.match(settings, /PaceOrigin/);
+// Provider settings must not require the privileged Supabase key when no
+// active agent is configured for BYOK; local/Pace mode uses the user client.
+assert.match(provider, /prefs\?\.coach_ai_source === "byok" \|\| prefs\?\.build_ai_source === "byok"/);
+
 assert.ok(coachRoute.includes("Si le profil est Coach") && coachRoute.includes("BUILD IA"));
 assert.match(coachRoute, /Si le profil est Coach[\s\S]*BUILD IA/);
 assert.match(coachRoute, /Cette demande nécessite une action ou une lecture des données Pace/);
