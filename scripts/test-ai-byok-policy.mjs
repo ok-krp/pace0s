@@ -12,6 +12,9 @@ for (const name of ["openai", "anthropic", "gemini", "openrouter", "custom"]) {
 assert.match(provider, /aes-256-gcm/, "BYOK secrets must use authenticated encryption");
 assert.match(provider, /encrypted_api_key/, "encrypted secret column missing");
 assert.match(provider, /supabaseAdmin/, "BYOK secrets must use the server-only Supabase admin client");
+assert.match(provider, /SUPABASE_SECRET_KEY \|\| process\.env\.SUPABASE_SERVICE_ROLE_KEY/, "BYOK must guard privileged access when Preview has no server secret");
+assert.match(provider, /backend serveur dédié/, "BYOK must fail with an explicit isolation explanation in Preview");
+assert.match(provider, /placeholder\|replace\[_ -\]\?me/, "Pace IA must reject placeholder Gemini credentials before making provider calls");
 assert.doesNotMatch(provider, /localStorage/, "BYOK secrets must not use localStorage");
 assert.doesNotMatch(chat, /GEMINI_API_KEY/, "chat handler must not bypass provider selection with a hard-coded Gemini key");
 assert.match(chat, /getAiRuntimeConfig/, "chat handler must resolve its provider at runtime");
