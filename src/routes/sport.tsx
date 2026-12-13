@@ -150,23 +150,26 @@ function SportPage() {
       .maybeSingle();
     if (lookupError) throw lookupError;
     if (existingProgram) {
-      const localSnapshot = expectedBaseSnapshot === undefined
+      const baseSnapshot = expectedBaseSnapshot === undefined
         ? progs.find((item) => item.id === program.id) ?? null
         : expectedBaseSnapshot;
-      // When replaying a create operation after an ambiguous response, the
-      // submitted value itself is the expected snapshot. Any different row is
-      // treated as a conflict rather than overwritten.
-      const comparisonSnapshot = localSnapshot ?? program;
+      const baseProgram = baseSnapshot ?? program;
+      const parentMatches = (candidate: Program) =>
+        String(existingProgram.name ?? "").trim() === candidate.name.trim() &&
+        String(existingProgram.emoji ?? "") === String(candidate.emoji ?? "🏋️") &&
+        JSON.stringify(existingProgram.days ?? []) === JSON.stringify(candidate.days ?? []);
+      const remoteMatchesBase = parentMatches(baseProgram);
+      const remoteMatchesTarget = parentMatches(program);
+      if (!remoteMatchesBase && !remoteMatchesTarget) {
+        throw new Error("Cette séance a été modifiée sur un autre appareil. Actualise la page pour récupérer la dernière version avant de l’enregistrer.");
+      }
+
       const { data: remoteItems, error: remoteItemsError } = await supabase.from("sport_program_items")
         .select("exercise_id,position,sets,reps,weight,rest_sec")
         .eq("program_id", program.id)
         .order("position", { ascending: true });
       if (remoteItemsError) throw remoteItemsError;
-      const remoteParentMatches =
-        String(existingProgram.name ?? "").trim() === comparisonSnapshot.name.trim() &&
-        String(existingProgram.emoji ?? "") === String(comparisonSnapshot.emoji ?? "🏋️") &&
-        JSON.stringify(existingProgram.days ?? []) === JSON.stringify(comparisonSnapshot.days ?? []);
-      const localItems = comparisonSnapshot.items.map((item, position) => ({
+      const normalizeItems = (items: ProgramItem[]) => items.map((item, position) => ({
         exercise_id: item.exerciseId,
         position,
         sets: item.sets,
@@ -182,25 +185,32 @@ function SportPage() {
         weight: item.weight == null ? null : Number(item.weight),
         rest_sec: item.rest_sec == null ? null : Number(item.rest_sec),
       }));
-      const localItemsComparable = localItems.map((item) => ({
-        exercise_id: item.exercise_id,
-        position: item.position,
-        sets: item.sets,
-        reps: item.reps,
-        weight: item.weight,
-        rest_sec: item.rest_sec,
-      }));
-      if (!remoteParentMatches || JSON.stringify(remoteItemsComparable) !== JSON.stringify(localItemsComparable)) {
-        throw new Error("Cette séance a été modifiée sur un autre appareil. Actualise la page pour récupérer la dernière version avant de l’enregistrer.");
+      const baseItemsComparable = normalizeItems(baseSnapshot?.items ?? []);
+      const targetItemsComparable = normalizeItems(program.items);
+      const sameItems = (left: typeof remoteItemsComparable, right: typeof remoteItemsComparable) =>
+        JSON.stringify(left) === JSON.stringify(right);
+      const matchesBaseItems = sameItems(remoteItemsComparable, baseItemsComparable);
+      const matchesTargetItems = sameItems(remoteItemsComparable, targetItemsComparable);
+      const matchesPendingPrune = targetItemsComparable.length < baseItemsComparable.length &&
+        sameItems(remoteItemsComparable.slice(0, targetItemsComparable.length), targetItemsComparable) &&
+        sameItems(remoteItemsComparable.slice(targetItemsComparable.length), baseItemsComparable.slice(targetItemsComparable.length));
+      if (!matchesBaseItems && !matchesTargetItems && !matchesPendingPrune) {
+        throw new Error("Les exercices de cette séance ont été modifiés sur un autre appareil. Actualise la page avant de réessayer.");
       }
-      const { data: updated, error: updateError } = await supabase.rpc("sport_update_program", {
-        p_id: program.id,
-        p_name: cleanName,
-        p_emoji: program.emoji || "🏋️",
-        p_days: program.days,
-      });
-      if (updateError) throw updateError;
-      if (updated !== true) throw new Error("Supabase n’a pas confirmé la mise à jour de la séance.");
+
+      // An earlier attempt may already have updated the parent and then
+      // failed while writing/pruning child rows. Replaying the same target is
+      // idempotent; only update the parent while it still matches the base.
+      if (remoteMatchesBase && !remoteMatchesTarget) {
+        const { data: updated, error: updateError } = await supabase.rpc("sport_update_program", {
+          p_id: program.id,
+          p_name: cleanName,
+          p_emoji: program.emoji || "🏋️",
+          p_days: program.days,
+        });
+        if (updateError) throw updateError;
+        if (updated !== true) throw new Error("Supabase n’a pas confirmé la mise à jour de la séance.");
+      }
     } else {
       const { error: createError } = await supabase.from("sport_programs").upsert({
         id: program.id,
