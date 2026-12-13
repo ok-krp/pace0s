@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
 
-const url = process.env.SUPABASE_URL ?? "https://cduyjejftorfuxuwhbqt.supabase.co";
+const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const email = process.env.E2E_TEST_EMAIL;
 const password = process.env.E2E_TEST_PASSWORD;
 
-if (!key || !email || !password) {
-  throw new Error("Missing SUPABASE_PUBLISHABLE_KEY, E2E_TEST_EMAIL or E2E_TEST_PASSWORD.");
+if (!url || !key || !email || !password) {
+  throw new Error(
+    "Missing SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, E2E_TEST_EMAIL or E2E_TEST_PASSWORD. " +
+    "The target project must be selected explicitly; no legacy project fallback is allowed.",
+  );
 }
 
 const makeClient = () => createClient(url, key, {
@@ -27,31 +30,38 @@ const userA = await signIn(a, "device A");
 const userB = await signIn(b, "device B");
 assert.equal(userA, userB, "A and B must authenticate the same account");
 
-const keyName = "pace.e2e.auth-sync." + Date.now();
-const channelA = a.channel("e2e-a-" + userA);
-const channelB = b.channel("e2e-b-" + userB);
+const keyName = "pace.e2e.auth-sync." + crypto.randomUUID();
+const topic = "pace-user-state:" + userA;
+const channelOptions = { config: { private: true } };
+const channelA = a.channel(topic, channelOptions);
+const channelB = b.channel(topic, channelOptions);
 
 function subscribed(channel, label) {
   return new Promise((resolve, reject) => {
-    channel.subscribe((status) => {
-      if (status === "SUBSCRIBED") resolve();
-      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") reject(new Error(label + " Realtime: " + status));
+    const timer = setTimeout(() => reject(new Error(label + " Realtime subscribe timeout")), 15000);
+    channel.subscribe((status, error) => {
+      if (status === "SUBSCRIBED") {
+        clearTimeout(timer);
+        resolve();
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        clearTimeout(timer);
+        reject(new Error(label + " private Realtime subscription failed: " + (error?.message ?? status)));
+      }
     });
   });
 }
 
-function waitFor(channel, marker, timeoutMs = 15000) {
+function waitForKey(channel, expectedKey, label, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Realtime timeout: " + marker)), timeoutMs);
-    channel.on("postgres_changes", {
-      event: "*",
-      schema: "public",
-      table: "user_state",
-      filter: "user_id=eq." + userA,
-    }, (payload) => {
-      if (payload?.new?.key === keyName && payload?.new?.value?.marker === marker) {
+    const timer = setTimeout(
+      () => reject(new Error(label + " did not receive user_state_changed for " + expectedKey)),
+      timeoutMs,
+    );
+    channel.on("broadcast", { event: "user_state_changed" }, (message) => {
+      const payload = message?.payload ?? message;
+      if (payload?.key === expectedKey) {
         clearTimeout(timer);
-        resolve(payload.new);
+        resolve(payload);
       }
     });
   });
@@ -69,29 +79,37 @@ async function write(client, marker) {
   assert.equal(data?.accepted, true, "write " + marker + " was rejected");
 }
 
-await Promise.all([subscribed(channelA, "A"), subscribed(channelB, "B")]);
-
-try {
-  const seenByB = waitFor(channelB, "device-a");
-  await write(a, "device-a");
-  await seenByB;
-
-  const seenByA = waitFor(channelA, "device-b");
-  await write(b, "device-b");
-  await seenByA;
-
-  const { data, error } = await a.from("user_state")
+async function readCanonical(client, expectedMarker) {
+  const { data, error } = await client.from("user_state")
     .select("key,value,updated_by")
     .eq("user_id", userA)
     .eq("key", keyName)
-    .limit(1);
+    .maybeSingle();
   if (error) throw error;
-  assert.equal(data?.[0]?.value?.marker, "device-b");
-  assert.equal(data?.[0]?.updated_by, "device-b");
+  assert.equal(data?.value?.marker, expectedMarker);
+  assert.equal(data?.updated_by, expectedMarker);
+}
 
-  console.log("real-auth-multi-device-test: PASS");
+try {
+  // Register listeners before joining, and join the exact same private topic
+  // used by the production client and the database trigger.
+  const seenByB = waitForKey(channelB, keyName, "device B");
+  const seenByA = waitForKey(channelA, keyName, "device A");
+  await Promise.all([subscribed(channelA, "A"), subscribed(channelB, "B")]);
+
+  await write(a, "device-a");
+  await seenByB;
+  await readCanonical(b, "device-a");
+
+  const secondEventByA = waitForKey(channelA, keyName, "device A second write");
+  await write(b, "device-b");
+  await secondEventByA;
+  await readCanonical(a, "device-b");
+
+  console.log("real-auth-multi-device-test: PASS (two Auth sessions, private Broadcast, canonical readback)");
 } finally {
   await Promise.allSettled([
+    a.from("user_state").delete().eq("user_id", userA).eq("key", keyName),
     a.removeChannel(channelA),
     b.removeChannel(channelB),
     a.auth.signOut(),
