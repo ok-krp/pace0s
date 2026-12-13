@@ -342,37 +342,9 @@ function SportPage() {
     };
   }, [loadCloudSportHistory]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const hydrateSportState = async () => {
-      const { data: userData } = await supabase.auth.getUser();
-      if (cancelled || !userData.user) return;
-      const { data, error } = await supabase
-        .from("user_state")
-        .select("key,value")
-        .eq("user_id", userData.user.id)
-        .in("key", ["pace.sport.exercises", "pace.sport.programs"]);
-      if (cancelled || error || !data) return;
-      for (const row of data as Array<{ key: string; value: unknown }>) {
-        if (row.key === "pace.sport.exercises" && Array.isArray(row.value)) {
-          setExs((current) => {
-            const byId = new Map(current.map((item) => [item.id, item]));
-            for (const item of row.value as Exercise[]) if (item?.id) byId.set(item.id, item);
-            return [...byId.values()];
-          });
-        }
-        if (row.key === "pace.sport.programs" && Array.isArray(row.value)) {
-          setProgs((current) => {
-            const byId = new Map(current.map((item) => [item.id, item]));
-            for (const item of row.value as Program[]) if (item?.id) byId.set(item.id, item);
-            return [...byId.values()];
-          });
-        }
-      }
-    };
-    void hydrateSportState();
-    return () => { cancelled = true; };
-  }, [setExs, setProgs]);
+  // Exercises and programs are canonical user_state domains. The global
+  // cloud-sync engine hydrates them with conflict handling and full-snapshot
+  // replacement; a second route-level merge would resurrect remote deletions.
 
   const lastPerformance = useCallback((exerciseId: string) => {
     const previous = sessions.filter((session) => session.exercises.some((item) => item.exerciseId === exerciseId)).sort((a, b) => b.date.localeCompare(a.date))[0];
