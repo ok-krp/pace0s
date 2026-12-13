@@ -324,6 +324,13 @@ includes(sportAiTools, "position: Number(lastExercise?.position ?? -1) + 1", "AI
 includes(sportAiTools, "for (let attempt = 0; attempt < 3; attempt += 1)", "AI inserts must retry bounded unique-position races");
 includes(sportAiTools, "new Set(positions).size !== positions.length", "AI program creation must reject duplicate explicit positions");
 includes(sportAiTools, "const exerciseIds = [...new Set(input.items.map((item: any) => item.exerciseId))]", "AI program creation must gather all referenced exercise IDs");
+includes(sportAiTools, "if (exerciseIds.some((exerciseId: string) => !ownedIds.has(exerciseId)))", "AI program creation must reject exercises owned by another user");
+includes(sportAiTools, "if (programError || exerciseError) return", "program item mutations must fail closed on ownership lookup errors");
+includes(sportAiTools, "if (existingError) return", "program item mutations must fail closed on duplicate lookup errors");
+includes(sportAiTools, "if (sessionError || exerciseError) return", "workout exercise mutations must fail closed on ownership lookup errors");
+includes(sportAiTools, "if (workoutExerciseError) return", "workout set mutations must fail closed when the parent lookup errors");
+includes(sportAiTools, "if (sessionError) return", "workout set mutations must fail closed when session ownership lookup errors");
+includes(sportAiTools, 'onConflict: "workout_exercise_id,set_number"', "AI workout set writes must atomically upsert the unique exercise/set pair");
 includes(sportAiTools, '.select("id").eq("user_id", userId).in("id", exerciseIds)', "AI program creation must reject exercises owned by another account");
 includes(sportAiTools, "if (duplicateItem) { item = duplicateItem", "program exercise inserts must re-check duplicate pairs inside the retry loop");
 includes(sportAiTools, "if (concurrentExercise) { data = concurrentExercise", "workout exercise inserts must re-check duplicate pairs inside the retry loop");
