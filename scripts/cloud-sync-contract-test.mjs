@@ -172,6 +172,8 @@ excludes(sport, 'from("user_state")', "Sport must not merge stale user_state sna
 excludes(sport, "hydrateSportState");
 const sportAiTools = read("src/lib/sport-ai-tools.ts");
 includes(sportAiTools, "mutateSportStateArray");
+includes(sportAiTools, 'rpc("upsert_user_state_if_newer"');
+includes(sportAiTools, 'p_updated_by: "coach_ai"');
 includes(sportAiTools, "syncExerciseSnapshot");
 includes(sportAiTools, "syncProgramSnapshot");
 includes(sportAiTools, "touchWorkoutSession(workoutExercise.session_id)");
