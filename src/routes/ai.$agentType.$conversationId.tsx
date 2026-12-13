@@ -90,6 +90,7 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
   const [localBuildTask, setLocalBuildTask] = useState<LocalBuildTask | null>(null);
   const [localProcessing, setLocalProcessing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const localDate = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const transport = useMemo(() => new DefaultChatTransport({
     api: "/api/ai-chat",
     fetch: async (url, init) => {
@@ -120,8 +121,8 @@ function ChatWorkspace({ agentType, conversationId, initialMessages, title, ephe
       } finally { clearTimeout(timeout); }
     },
     prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30) } }),
-    body: { conversationId, agentType, ephemeral, localDate: new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) },
-  }), [agentType, conversationId, ephemeral]);
+    body: { conversationId, agentType, ephemeral, localDate },
+  }), [agentType, conversationId, ephemeral, localDate]);
   const sendAutomaticallyWhen = useMemo(() => ({ messages }: { messages: UIMessage[] }) => {
     const last = messages.at(-1);
     if (!last || last.role !== "assistant") return false;
