@@ -40,7 +40,7 @@
     "@ai-sdk/openai-compatible": "^3.0.100",
     "@ai-sdk/react": "^4.0.196",
     "@huggingface/transformers": "4.3.2",
-    "@hookform/resolvers": "^5.2.2",
+    "@hookform/resolvers": "^7.0.13",
     "@radix-ui/react-accordion": "^1.3.4",
     "@radix-ui/react-alert-dialog": "^1.2.4",
     "@radix-ui/react-aspect-ratio": "^1.2.3",
