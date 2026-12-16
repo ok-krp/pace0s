@@ -93,7 +93,7 @@ BEGIN
     RAISE EXCEPTION 'Expected 7 Sport broadcast triggers, got %', v_trigger_count;
   END IF;
 
-  SELECT p.prosecdef, p.proconfig, p.proacl
+  SELECT p.prosecdef, p.proconfig, p.proacl, p.proowner
   INTO v_function
   FROM pg_catalog.pg_proc AS p
   WHERE p.oid = 'pace_private.broadcast_sport_data_changed()'::regprocedure;
