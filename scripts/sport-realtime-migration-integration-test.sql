@@ -136,8 +136,8 @@ BEGIN
   INSERT INTO public.sport_workout_sets(id, workout_exercise_id)
   VALUES ('70000000-0000-4000-8000-000000000070', '60000000-0000-4000-8000-000000000060');
 
-  IF (SELECT pg_catalog.count(*) FROM realtime.sent_messages) <> 8 THEN
-    RAISE EXCEPTION 'Expected 8 insert notifications (two direct-owner rows per selected table plus child rows), got %',
+  IF (SELECT pg_catalog.count(*) FROM realtime.sent_messages) <> 11 THEN
+    RAISE EXCEPTION 'Expected 11 insert notifications across all normalized Sport tables, got %',
       (SELECT pg_catalog.count(*) FROM realtime.sent_messages);
   END IF;
   IF EXISTS (
@@ -152,15 +152,34 @@ BEGIN
     RAISE EXCEPTION 'Broadcast payload must be private and contain only table, id and operation metadata';
   END IF;
   IF EXISTS (
-    SELECT 1 FROM realtime.sent_messages
-    WHERE (payload->>'table' IN ('sport_exercises', 'sport_programs', 'sport_workout_sessions', 'sport_progression_targets')
-           AND topic NOT IN ('pace-user-state:' || v_user_a::text, 'pace-user-state:' || v_user_b::text))
-       OR (payload->>'table' IN ('sport_program_items', 'sport_workout_exercises', 'sport_workout_sets')
-           AND topic <> 'pace-user-state:' || v_user_a::text)
+    WITH expected(table_name, record_id, owner_id) AS (
+      VALUES
+        ('sport_exercises', '10000000-0000-4000-8000-000000000010'::uuid, v_user_a),
+        ('sport_exercises', '10000000-0000-4000-8000-000000000011'::uuid, v_user_b),
+        ('sport_programs', '20000000-0000-4000-8000-000000000020'::uuid, v_user_a),
+        ('sport_programs', '20000000-0000-4000-8000-000000000021'::uuid, v_user_b),
+        ('sport_workout_sessions', '30000000-0000-4000-8000-000000000030'::uuid, v_user_a),
+        ('sport_workout_sessions', '30000000-0000-4000-8000-000000000031'::uuid, v_user_b),
+        ('sport_progression_targets', '40000000-0000-4000-8000-000000000040'::uuid, v_user_a),
+        ('sport_program_items', '50000000-0000-4000-8000-000000000050'::uuid, v_user_a),
+        ('sport_workout_exercises', '60000000-0000-4000-8000-000000000060'::uuid, v_user_a),
+        ('sport_workout_exercises', '60000000-0000-4000-8000-000000000061'::uuid, v_user_b),
+        ('sport_workout_sets', '70000000-0000-4000-8000-000000000070'::uuid, v_user_a)
+    )
+    SELECT 1
+    FROM expected AS e
+    WHERE (
+      SELECT pg_catalog.count(*)
+      FROM realtime.sent_messages AS m
+      WHERE m.payload->>'table' = e.table_name
+        AND m.payload->>'id' = e.record_id::text
+        AND m.topic = 'pace-user-state:' || e.owner_id::text
+        AND m.event_name = 'sport_data_changed'
+        AND m.is_private IS TRUE
+    ) <> 1
   ) THEN
-    RAISE EXCEPTION 'INSERT notification was sent to an unexpected account topic';
+    RAISE EXCEPTION 'Each INSERT must notify exactly the account that owns its normalized row';
   END IF;
-
   -- Moving child rows between parents owned by different accounts notifies both.
   TRUNCATE realtime.sent_messages;
   UPDATE public.sport_program_items
