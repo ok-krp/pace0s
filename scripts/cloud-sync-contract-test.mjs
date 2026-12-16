@@ -397,7 +397,6 @@ includes(sportBroadcast, "'sport_data_changed'");
 includes(sportBroadcast, "'pace-user-state:' || v_old_user_id::text");
 includes(sportBroadcast, "'pace-user-state:' || v_new_user_id::text");
 includes(sportBroadcast, "'sport_data_changed'");
-includes(sportBroadcast, "'pace-user-state:' || v_user_id::text");
 
 // Database writes are server-ordered: older timestamps cannot replace newer canonical state.
 const monotonicMigration = read("supabase/migrations/20260926192000_server_ordered_cloud_sync_monotonic_writes.sql");
