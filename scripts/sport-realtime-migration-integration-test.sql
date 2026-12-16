@@ -141,13 +141,13 @@ BEGIN
       (SELECT pg_catalog.count(*) FROM realtime.sent_messages);
   END IF;
   IF EXISTS (
-    SELECT 1 FROM realtime.sent_messages
-    WHERE event_name <> 'sport_data_changed'
+    SELECT 1 FROM realtime.sent_messages AS m
+    WHERE m.event_name <> 'sport_data_changed'
        OR is_private IS DISTINCT FROM true
-       OR pg_catalog.jsonb_object_length(payload) <> 3
-       OR NOT (payload ? 'table' AND payload ? 'id' AND payload ? 'operation')
-       OR payload ? 'user_id'
-       OR payload ? 'workout'
+       OR (SELECT pg_catalog.count(*) FROM pg_catalog.jsonb_object_keys(m.payload)) <> 3
+       OR NOT (m.payload ? 'table' AND m.payload ? 'id' AND m.payload ? 'operation')
+       OR m.payload ? 'user_id'
+       OR m.payload ? 'workout'
   ) THEN
     RAISE EXCEPTION 'Broadcast payload must be private and contain only table, id and operation metadata';
   END IF;
