@@ -195,19 +195,6 @@ BEGIN
   END IF;
 
   TRUNCATE realtime.sent_messages;
-  UPDATE public.sport_workout_exercises
-  SET session_id = '30000000-0000-4000-8000-000000000031'
-  WHERE id = '60000000-0000-4000-8000-000000000060';
-  SELECT pg_catalog.array_agg(topic ORDER BY topic) INTO v_topics
-  FROM realtime.sent_messages;
-  IF v_topics IS DISTINCT FROM ARRAY[
-    'pace-user-state:' || v_user_a::text,
-    'pace-user-state:' || v_user_b::text
-  ] THEN
-    RAISE EXCEPTION 'Workout exercise owner transfer should notify both accounts, got %', v_topics;
-  END IF;
-
-  TRUNCATE realtime.sent_messages;
   UPDATE public.sport_workout_sets
   SET workout_exercise_id = '60000000-0000-4000-8000-000000000061'
   WHERE id = '70000000-0000-4000-8000-000000000070';
@@ -218,6 +205,19 @@ BEGIN
     'pace-user-state:' || v_user_b::text
   ] THEN
     RAISE EXCEPTION 'Workout set owner transfer should notify both accounts, got %', v_topics;
+  END IF;
+
+  TRUNCATE realtime.sent_messages;
+  UPDATE public.sport_workout_exercises
+  SET session_id = '30000000-0000-4000-8000-000000000031'
+  WHERE id = '60000000-0000-4000-8000-000000000060';
+  SELECT pg_catalog.array_agg(topic ORDER BY topic) INTO v_topics
+  FROM realtime.sent_messages;
+  IF v_topics IS DISTINCT FROM ARRAY[
+    'pace-user-state:' || v_user_a::text,
+    'pace-user-state:' || v_user_b::text
+  ] THEN
+    RAISE EXCEPTION 'Workout exercise owner transfer should notify both accounts, got %', v_topics;
   END IF;
 
   -- DELETE uses the OLD parent chain and remains account-scoped.
