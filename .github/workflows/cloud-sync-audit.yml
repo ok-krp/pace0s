@@ -28,11 +28,31 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: paceos_sync_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d paceos_sync_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Test Sport Realtime migration on disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          psql -h localhost -U postgres -d paceos_sync_test -v ON_ERROR_STOP=1 -f scripts/sport-realtime-migration-integration-test.sql
       - run: npm install --no-audit --no-fund
       - run: npm run test:sync
       # TanStack Router generates src/routeTree.gen.ts during the Vite build.
