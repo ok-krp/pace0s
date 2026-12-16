@@ -370,8 +370,32 @@ includes(userStateHardening, "realtime.topic() = 'pace-user-state:'");
 includes(sportBroadcast, "SECURITY DEFINER");
 includes(sportBroadcast, "SET search_path = ''");
 includes(sportBroadcast, "REVOKE ALL ON FUNCTION pace_private.broadcast_sport_data_changed()");
-includes(sportBroadcast, "AFTER INSERT OR UPDATE OR DELETE ON public.sport_workout_sessions");
-includes(sportBroadcast, "AFTER INSERT OR UPDATE OR DELETE ON public.sport_progression_targets");
+const sportBroadcastTables = [
+  "sport_workout_sessions",
+  "sport_progression_targets",
+  "sport_exercises",
+  "sport_programs",
+  "sport_program_items",
+  "sport_workout_exercises",
+  "sport_workout_sets",
+];
+for (const table of sportBroadcastTables) {
+  includes(
+    sportBroadcast,
+    `AFTER INSERT OR UPDATE OR DELETE ON public.${table}`,
+    `normalized Sport changes must broadcast from ${table}`,
+  );
+}
+includes(sportBroadcast, "WHEN 'sport_program_items' THEN");
+includes(sportBroadcast, "FROM public.sport_programs AS p");
+includes(sportBroadcast, "WHEN 'sport_workout_exercises' THEN");
+includes(sportBroadcast, "FROM public.sport_workout_sessions AS s");
+includes(sportBroadcast, "WHEN 'sport_workout_sets' THEN");
+includes(sportBroadcast, "FROM public.sport_workout_exercises AS we");
+includes(sportBroadcast, "v_new_user_id IS DISTINCT FROM v_old_user_id");
+includes(sportBroadcast, "'sport_data_changed'");
+includes(sportBroadcast, "'pace-user-state:' || v_old_user_id::text");
+includes(sportBroadcast, "'pace-user-state:' || v_new_user_id::text");
 includes(sportBroadcast, "'sport_data_changed'");
 includes(sportBroadcast, "'pace-user-state:' || v_user_id::text");
 
