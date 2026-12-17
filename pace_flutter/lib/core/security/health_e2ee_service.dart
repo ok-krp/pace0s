@@ -8,6 +8,7 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 import '../platform/health_adapter.dart';
 import 'health_aes_key_wrap.dart';
 import 'health_e2ee_storage_keys.dart';
+import 'health_p256.dart';
 
 class HealthE2eeService {
   HealthE2eeService({required this.client, FlutterSecureStorage? secureStorage})
@@ -30,7 +31,6 @@ class HealthE2eeService {
   Future<void>? _legacyMigration;
   bool _legacyDeviceRevoked = false;
   final AesGcm _aes = AesGcm.with256bits();
-  final Ecdh _ecdh = Ecdh.p256(length: 32);
   final Hmac _hmac = Hmac.sha256();
 
   String _userId() {
@@ -475,7 +475,9 @@ class HealthE2eeService {
       );
     }
 
-    final pair = await _ecdh.newKeyPair();
+    final pair = await HealthP256.generateKeyPair(
+      debugLabel: 'Pace health E2EE device key',
+    );
     final data = await pair.extract();
     await _secureStorage.write(
       key: _storageKey(_deviceKey),
@@ -486,12 +488,18 @@ class HealthE2eeService {
   }
 
   Future<SecretKey> _sharedSecret(Map<String, dynamic> publicKey) async {
-    final remote = EcPublicKey(
-      x: _b64UrlDecode(publicKey['x'] as String),
-      y: _b64UrlDecode(publicKey['y'] as String),
-      type: KeyPairType.p256,
+    final localPair = await _deviceKeyPair();
+    final localData = await localPair.extract();
+    if (localData is! EcKeyPairData) {
+      throw StateError('La clé privée Santé locale est invalide.');
+    }
+
+    final shared = HealthP256.sharedSecret(
+      localKeyPair: localData,
+      remoteX: _b64UrlDecode(publicKey['x'] as String),
+      remoteY: _b64UrlDecode(publicKey['y'] as String),
     );
-    return _ecdh.sharedSecretKey(keyPair: await _deviceKeyPair(), remotePublicKey: remote);
+    return SecretKeyData(shared);
   }
 
   Future<void> _unwrapGcmEnvelope({
