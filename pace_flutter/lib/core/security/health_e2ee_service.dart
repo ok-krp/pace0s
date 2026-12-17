@@ -391,6 +391,10 @@ class HealthE2eeService {
     required Map<String, dynamic> targetPublicKey,
   }) async {
     final senderDeviceId = await ensureRegisteredDevice();
+    // Never mint a new master key after a second device has been enrolled.
+    // The existing source device must already possess the account key or have
+    // initialized it while it was the sole active Health device.
+    await ensureInitialized();
     final version = await currentKeyVersion();
     final shared = await _sharedSecret(targetPublicKey);
     final kek = await shared.extractBytes();
