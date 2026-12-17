@@ -61,11 +61,19 @@ class HealthE2eePairing {
     _userId();
     return result as String;
   }
+  /// The canonical SQL RPC returns void (PostgREST `null`) on success.
+  /// Accept `true` as a compatibility response from older test doubles, but
+  /// never interpret the canonical `null` response as a failed pairing.
+  static bool isJoinRpcSuccess(Object? response) =>
+      response == null || response == true;
+
   Future<void> joinSession({required String sessionId, required String secret, required String recipientDeviceId, required Map<String,dynamic> ephemeralPublicKey}) async {
     _userId();
-    final joined = await client.rpc('join_pairing_session', params: {'p_session_id':sessionId,'p_secret_plaintext':secret,'p_recipient_device_id':recipientDeviceId,'p_ephemeral_pub':ephemeralPublicKey});
+    final result = await client.rpc('join_pairing_session', params: {'p_session_id':sessionId,'p_secret_plaintext':secret,'p_recipient_device_id':recipientDeviceId,'p_ephemeral_pub':ephemeralPublicKey});
     _userId();
-    if (joined != true) throw StateError('Invalid pairing secret or session locked.');
+    if (!isJoinRpcSuccess(result)) {
+      throw StateError('Invalid pairing secret or session locked.');
+    }
   }
   Future<Map<String,dynamic>?> getSession(String sessionId) async {
     _userId();
