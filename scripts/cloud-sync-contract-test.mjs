@@ -220,6 +220,17 @@ includes(sport, "cloudSynced: true", "remote workouts must be marked as cloud-ow
 includes(sport, "!session.cloudSynced && !session.updatedAt", "remote deletes must remove cloud-owned local snapshots while preserving local-only sessions");
 includes(sport, "confirmedTouch");
 includes(sport, "retryActiveSave");
+
+// AI-created normalized workouts must also update the canonical user_state
+// snapshot consumed by native Flutter, after all child rows are durable.
+const sportAiTools = read("src/lib/sport-ai-tools.ts");
+includes(sportAiTools, '"pace.sport.sessions"');
+includes(sportAiTools, "const syncWorkoutSnapshot = async");
+includes(sportAiTools, "await syncWorkoutSnapshot(id)");
+includes(sportAiTools, "await syncWorkoutSnapshot(sessionId)");
+includes(sportAiTools, "await syncWorkoutSnapshot(input.id)");
+includes(sportAiTools, "p_updated_by: \"coach_ai\"");
+
 // Explicit routine/exercise CRUD must keep normalized Supabase rows and the
 // canonical local user_state snapshot aligned; no destructive write on load.
 includes(sport, "const persistProgramToCloud = useCallback");
