@@ -19,10 +19,10 @@
     "test:local-ai": "node scripts/local-ai-contract-test.mjs"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.10",
-    "@ai-sdk/google": "^4.0.49",
-    "@ai-sdk/openai": "^4.0.27",
-    "@ai-sdk/openai-compatible": "^3.0.6",
+    "@ai-sdk/anthropic": "4.0.56",
+    "@ai-sdk/google": "4.0.74",
+    "@ai-sdk/openai": "4.0.69",
+    "@ai-sdk/openai-compatible": "3.0.51",
     "@ai-sdk/react": "4.0.108",
     "@huggingface/transformers": "4.2.0",
     "@hookform/resolvers": "^5.2.2",
