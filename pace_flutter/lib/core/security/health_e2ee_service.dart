@@ -189,7 +189,7 @@ class HealthE2eeService {
 
     final publicKey = await devicePublicKey();
     _userId();
-    final row = await client.from('health_e2ee_devices').insert({}
+    final row = await client.from('health_e2ee_devices').insert({
       'user_id': owner,
       'device_name': deviceName,
       'public_key': publicKey,

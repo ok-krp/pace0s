@@ -516,13 +516,13 @@ includes(flutterHealthRegister, "Associez ce nouvel appareil à la clé Santé e
 includes(flutterHealthRegister, ".isFilter('revoked_at', null)", "Only an active existing Health device blocks first-device registration");
 includes(flutterHealthPage, "_healthCloudErrorMessage", "Native Health must surface an actionable E2EE pairing/provisioning error");
 includes(flutterHealthPage, "_cloudSyncMessage", "Native Health must display the cloud pairing status beside local measurements");
-includes(webHealthSources, "Ce navigateur doit être associé à la clé Santé existante", "Web Apple Health must not hide a missing E2EE pairing behind a generic upload error");
 includes(flutterHealthPairing, "HealthE2eeStorageKeys.pairing(", "Pairing secrets and ephemeral keys must be account scoped");
 const webHealthCrypto = read("src/lib/health.crypto.ts");
 const webHealthKeyManagement = read("src/lib/health.key-management.ts");
 const webHealthDedupe = read("src/lib/health.dedupe.ts");
 const webHealthMigration = read("src/lib/health.migration.ts");
 const webHealthSources = read("src/components/HealthSourcesSection.tsx");
+includes(webHealthSources, "Ce navigateur doit être associé à la clé Santé existante", "Web Apple Health must not hide a missing E2EE pairing behind a generic upload error");
 includes(webHealthCrypto, "scopedStoreId(id, userId)", "Browser E2EE key storage must be scoped to the Supabase account");
 includes(webHealthCrypto, "migrateLegacyStoreIfOwned", "Legacy browser keys may migrate only after device ownership is verified");
 includes(webHealthCrypto, "Legacy Health E2EE keys exist without a verifiable device ID", "Ambiguous legacy browser secrets must never be silently discarded or replaced");
