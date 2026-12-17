@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { ChevronLeft, ChevronRight, Moon, Droplets, Apple, Repeat, Scale, Pencil, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Moon, Droplets, Apple, Repeat, Scale, Pencil, X, CalendarDays, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/Stat";
 import { useLocalState } from "@/lib/storage";
 import { formatSleepDuration } from "@/lib/sleep-format";
@@ -16,6 +16,7 @@ type NutItem = { id: string; name: string; meal: string; kcal: number; p: number
 type Habit = { id: string; name: string; emoji: string };
 type Sleep = { hours?: number; quality?: number; start?: string; end?: string };
 type Weight = { w?: number; muscle?: number; fat?: number };
+type CalendarEvent = { id: string; title: string; date: string };
 
 function CalendarPage() {
   const { d: dParam } = Route.useSearch();
@@ -29,6 +30,7 @@ function CalendarPage() {
   const [nutrition] = useLocalState<Record<string, { kcal?: number; p?: number; c?: number; f?: number }>>("pace.nutrition.totals", {});
   const [nutItems] = useLocalState<Record<string, NutItem[]>>("pace.nutrition.items", {});
   const [weights] = useLocalState<Record<string, Weight>>("pace.weight", {});
+  const [events, setEvents] = useLocalState<CalendarEvent[]>("pace.calendar.events", []);
 
   const year = cursor.getFullYear(), month = cursor.getMonth();
   const first = new Date(year, month, 1), startWeekday = (first.getDay() + 6) % 7, daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -36,7 +38,14 @@ function CalendarPage() {
   for (let i = 0; i < startWeekday; i++) cells.push(null);
   for (let i = 1; i <= daysInMonth; i++) cells.push(new Date(year, month, i).toISOString().slice(0, 10));
   const monthName = cursor.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
-  const dayActivity = (d: string) => Number((sleep[d]?.hours ?? 0) > 0) + Number((water[d] ?? 0) > 0) + Number((routines[d] ?? []).length > 0) + Number((nutrition[d]?.kcal ?? 0) > 0);
+  const eventsByDay = new Map<string, CalendarEvent[]>();
+  for (const event of events) {
+    if (!event || typeof event.id !== "string" || typeof event.date !== "string") continue;
+    const dayEvents = eventsByDay.get(event.date) ?? [];
+    dayEvents.push(event);
+    eventsByDay.set(event.date, dayEvents);
+  }
+  const dayActivity = (d: string) => Number((sleep[d]?.hours ?? 0) > 0) + Number((water[d] ?? 0) > 0) + Number((routines[d] ?? []).length > 0) + Number((nutrition[d]?.kcal ?? 0) > 0) + Number((eventsByDay.get(d) ?? []).length > 0);
 
   return <div>
     <PageHeader title="Calendrier" subtitle="Tout ce que vous avez vécu, jour par jour." />
@@ -45,16 +54,42 @@ function CalendarPage() {
       <div className="grid grid-cols-7 gap-1.5 text-[11px] text-muted-foreground mb-2">{["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map(d => <div key={d} className="text-center">{d}</div>)}</div>
       <div className="grid grid-cols-7 gap-1.5">{cells.map((d, i) => { if (!d) return <div key={i}/>; const a = dayActivity(d), today = d === new Date().toISOString().slice(0, 10), num = parseInt(d.slice(8, 10)); return <button key={i} onClick={() => setSelected(d)} className={`aspect-square rounded-xl flex flex-col items-center justify-center gap-1 transition-all border ${selected === d ? "border-primary bg-primary/5" : today ? "border-primary/40" : "border-transparent hover:bg-muted"}`}><div className="text-sm font-medium">{num}</div>{a > 0 && <div className="flex gap-0.5">{Array.from({ length: a }).map((_, j) => <div key={j} className="size-1 rounded-full bg-primary"/>)}</div>}</button>; })}</div>
     </div>
-    {selected && <DayDetails key={selected} date={selected} sleep={sleep[selected]} water={water[selected]} nutTotal={nutrition[selected]} nutList={nutItems[selected] ?? []} routineIds={routines[selected] ?? []} habits={habits} weight={weights[selected]} />}
+    {selected && <DayDetails
+      key={selected}
+      date={selected}
+      sleep={sleep[selected]}
+      water={water[selected]}
+      nutTotal={nutrition[selected]}
+      nutList={nutItems[selected] ?? []}
+      routineIds={routines[selected] ?? []}
+      habits={habits}
+      weight={weights[selected]}
+      events={eventsByDay.get(selected) ?? []}
+      onAddEvent={(title) => setEvents((current) => [...current, { id: crypto.randomUUID(), title, date: selected }])}
+      onDeleteEvent={(id) => setEvents((current) => current.filter((event) => event.id !== id))}
+    />}
   </div>;
 }
 
-function DayDetails({ date, sleep, water, nutTotal, nutList, routineIds, habits, weight }: { date: string; sleep?: Sleep; water?: number; nutTotal?: { kcal?: number; p?: number; c?: number; f?: number }; nutList: NutItem[]; routineIds: string[]; habits: Habit[]; weight?: Weight }) {
+function DayDetails({ date, sleep, water, nutTotal, nutList, routineIds, habits, weight, events, onAddEvent, onDeleteEvent }: {
+  date: string;
+  sleep?: Sleep;
+  water?: number;
+  nutTotal?: { kcal?: number; p?: number; c?: number; f?: number };
+  nutList: NutItem[];
+  routineIds: string[];
+  habits: Habit[];
+  weight?: Weight;
+  events: CalendarEvent[];
+  onAddEvent: (title: string) => void;
+  onDeleteEvent: (id: string) => void;
+}) {
   const [edit, setEdit] = useState(false);
   const [sleepState, setSleep] = useState<Sleep>(sleep ?? {});
   const [waterState, setWater] = useState(water ?? 0);
   const [nutritionState, setNutrition] = useState(nutTotal ?? {});
   const [weightState, setWeight] = useState(weight ?? {});
+  const [eventTitle, setEventTitle] = useState("");
   const [sleepData, setSleepData] = useLocalState<Record<string, Sleep>>("pace.sleep", {});
   const [waterData, setWaterData] = useLocalState<Record<string, number>>("pace.water", {});
   const [nutritionData, setNutritionData] = useLocalState<Record<string, { kcal?: number; p?: number; c?: number; f?: number }>>("pace.nutrition.totals", {});
@@ -76,7 +111,11 @@ function DayDetails({ date, sleep, water, nutTotal, nutList, routineIds, habits,
       <AccordionItem value="sleep"><AccordionTrigger><div className="flex items-center gap-2"><Moon className="size-4"/> Sommeil</div></AccordionTrigger><AccordionContent>{edit ? <div className="grid sm:grid-cols-3 gap-2"><Input type="number" min="0" step="0.25" value={sleepState.hours ?? ""} placeholder="Durée en heures" onChange={e=>patchNumber(e.target.value,"hours",setSleep,sleepState,commitSleep)}/><Input type="time" value={sleepState.start ?? ""} onChange={e=>{const n={...sleepState,start:e.target.value||undefined};setSleep(n);commitSleep(n)}}/><Input type="time" value={sleepState.end ?? ""} onChange={e=>{const n={...sleepState,end:e.target.value||undefined};setSleep(n);commitSleep(n)}}/></div> : sleep?.hours ? <div className="text-sm space-y-1"><div>Durée : <b>{formatSleepDuration(sleep.hours)}</b></div>{sleep.start&&sleep.end&&<div className="text-muted-foreground">De {sleep.start} à {sleep.end}</div>}{sleep.quality&&<div className="text-muted-foreground">Qualité : {sleep.quality}/10</div>}</div>:<div className="text-xs text-muted-foreground italic px-2">Aucune nuit enregistrée.</div>}</AccordionContent></AccordionItem>
       <AccordionItem value="water"><AccordionTrigger><div className="flex items-center gap-2"><Droplets className="size-4"/> Hydratation</div></AccordionTrigger><AccordionContent>{edit?<Input type="number" min="0" value={waterState||""} onChange={e=>{const v=e.target.value===""?0:Number(e.target.value);setWater(v);commitWater(v)}} placeholder="ml"/>:water?<div className="text-sm">{water} ml — <span className="text-muted-foreground">{(water/1000).toFixed(2)} L</span></div>:<div className="text-xs text-muted-foreground italic px-2">Aucune entrée.</div>}</AccordionContent></AccordionItem>
       <AccordionItem value="routine"><AccordionTrigger><div className="flex items-center gap-2"><Repeat className="size-4"/> Routine ({habitsDone.length})</div></AccordionTrigger><AccordionContent>{habitsDone.length===0?<div className="text-xs text-muted-foreground italic px-2">Aucune habitude validée.</div>:<ul className="flex flex-wrap gap-2">{habitsDone.map(h=><li key={h.id} className="rounded-full bg-muted px-3 py-1 text-xs">{h.emoji} {h.name}</li>)}</ul>}</AccordionContent></AccordionItem>
-      <AccordionItem value="weight"><AccordionTrigger><div className="flex items-center gap-2"><Scale className="size-4"/> Corps</div></AccordionTrigger><AccordionContent>{edit?<div className="grid sm:grid-cols-3 gap-2"><Input type="number" min="0" step="0.1" value={weightState.w??""} placeholder="Poids kg" onChange={e=>patchNumber(e.target.value,"w",setWeight,weightState,commitWeight)}/><Input type="number" min="0" step="0.1" value={weightState.muscle??""} placeholder="Muscle %" onChange={e=>patchNumber(e.target.value,"muscle",setWeight,weightState,commitWeight)}/><Input type="number" min="0" step="0.1" value={weightState.fat??""} placeholder="Graisse %" onChange={e=>patchNumber(e.target.value,"fat",setWeight,weightState,commitWeight)}/></div>:weight&&(weight.w!==undefined||weight.muscle!==undefined||weight.fat!==undefined)?<div className="text-sm space-y-1">{weight.w!==undefined&&<div>Poids : <b>{weight.w} kg</b></div>}{weight.muscle!==undefined&&<div className="text-muted-foreground">Muscle : {weight.muscle} %</div>}{weight.fat!==undefined&&<div className="text-muted-foreground">Graisse : {weight.fat} %</div>}</div>:<div className="text-xs text-muted-foreground italic px-2">Aucune mesure.</div>}</AccordionContent></AccordionItem>
+      <AccordionItem value="events"><AccordionTrigger><div className="flex items-center gap-2"><CalendarDays className="size-4"/> Évènements ({events.length})</div></AccordionTrigger><AccordionContent>
+         {events.length===0?<div className="text-xs text-muted-foreground italic px-2">Aucun évènement.</div>:<ul className="space-y-2">{events.map(event=><li key={event.id} className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 truncate">{event.title}</span>{edit&&<Button type="button" variant="ghost" size="icon" onClick={()=>onDeleteEvent(event.id)} aria-label="Supprimer l’évènement"><Trash2 className="size-3.5"/></Button>}</li>)}</ul>}
+         {edit&&<div className="mt-3 flex gap-2"><Input value={eventTitle} onChange={e=>setEventTitle(e.target.value)} placeholder="Nouvel évènement"/><Button type="button" size="sm" disabled={!eventTitle.trim()} onClick={()=>{const title=eventTitle.trim();if(!title)return;onAddEvent(title);setEventTitle("");}}>Ajouter</Button></div>}
+       </AccordionContent></AccordionItem>
+<AccordionItem value="weight"><AccordionTrigger><div className="flex items-center gap-2"><Scale className="size-4"/> Corps</div></AccordionTrigger><AccordionContent>{edit?<div className="grid sm:grid-cols-3 gap-2"><Input type="number" min="0" step="0.1" value={weightState.w??""} placeholder="Poids kg" onChange={e=>patchNumber(e.target.value,"w",setWeight,weightState,commitWeight)}/><Input type="number" min="0" step="0.1" value={weightState.muscle??""} placeholder="Muscle %" onChange={e=>patchNumber(e.target.value,"muscle",setWeight,weightState,commitWeight)}/><Input type="number" min="0" step="0.1" value={weightState.fat??""} placeholder="Graisse %" onChange={e=>patchNumber(e.target.value,"fat",setWeight,weightState,commitWeight)}/></div>:weight&&(weight.w!==undefined||weight.muscle!==undefined||weight.fat!==undefined)?<div className="text-sm space-y-1">{weight.w!==undefined&&<div>Poids : <b>{weight.w} kg</b></div>}{weight.muscle!==undefined&&<div className="text-muted-foreground">Muscle : {weight.muscle} %</div>}{weight.fat!==undefined&&<div className="text-muted-foreground">Graisse : {weight.fat} %</div>}</div>:<div className="text-xs text-muted-foreground italic px-2">Aucune mesure.</div>}</AccordionContent></AccordionItem>
     </Accordion>
     {edit && <div className="mt-4 flex justify-end"><Button variant="ghost" size="sm" onClick={()=>setEdit(false)} className="gap-2"><X className="size-3.5"/>Fermer</Button></div>}
   </div>;
