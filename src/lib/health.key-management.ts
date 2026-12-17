@@ -4,11 +4,11 @@ import {
   createHealthRecoveryEnvelope,
   getCurrentHealthKeyVersion,
   getHealthDevicePublicKey,
+  getHealthDedupeRootKey,
   getRegisteredHealthDeviceId,
   setCurrentHealthKeyVersion,
   setRegisteredHealthDeviceId,
   unwrapHealthMasterKeyFromDevice,
-  wrapHealthMasterKeyForDevice,
   wrapHealthKeyBundleForDevice,
   unwrapHealthKeyBundleFromDevice,
 } from "@/lib/health.crypto";
@@ -89,6 +89,54 @@ export async function registerCurrentHealthDevice(deviceName: string) {
   }
 }
 
+export async function registerHealthDeviceForPairing(deviceName: string) {
+  const { data: auth, error: authError } = await supabase.auth.getSession();
+  if (authError || !auth.session?.user) {
+    throw new Error("Connectez-vous pour préparer cet appareil Santé.");
+  }
+  const userId = auth.session.user.id;
+  const existingId = await getRegisteredHealthDeviceId();
+  const publicKey = await getHealthDevicePublicKey();
+  const { devices: rawDevices } = await listHealthE2eeDevices();
+  const devices = rawDevices as Array<{
+    id: string;
+    public_key: JsonWebKey;
+    revoked_at: string | null;
+  }>;
+
+  const currentAuth = await supabase.auth.getSession();
+  if (currentAuth.error || currentAuth.data.session?.user.id !== userId) {
+    throw new Error("Le compte a changé pendant la préparation de cet appareil Santé.");
+  }
+
+  if (existingId) {
+    const registered = devices.find((device) => device.id === existingId);
+    if (!registered || registered.revoked_at !== null) {
+      throw new Error("L’appareil Santé local est absent du compte ou a été révoqué. Une récupération est nécessaire.");
+    }
+    if (
+      registered.public_key.kty !== publicKey.kty ||
+      registered.public_key.crv !== publicKey.crv ||
+      registered.public_key.x !== publicKey.x ||
+      registered.public_key.y !== publicKey.y
+    ) {
+      throw new Error("La clé privée locale ne correspond plus à l’appareil Santé enregistré.");
+    }
+    return { id: existingId, publicKey };
+  }
+
+  const device = await registerHealthE2eeDevice({
+    data: { device_name: deviceName, public_key: publicKey },
+  });
+  const afterRegister = await supabase.auth.getSession();
+  if (afterRegister.error || afterRegister.data.session?.user.id !== userId) {
+    throw new Error("Le compte a changé pendant l’enregistrement de cet appareil Santé.");
+  }
+  await setRegisteredHealthDeviceId(device.id);
+  registeredDeviceCache.set(userId, { id: device.id, validatedAt: Date.now() });
+  return { id: device.id, publicKey };
+}
+
 export async function createHealthRecoveryKey(): Promise<string> {
   const version = await getCurrentHealthKeyVersion();
   const recovery = await createHealthRecoveryEnvelope(version);
@@ -97,17 +145,18 @@ export async function createHealthRecoveryKey(): Promise<string> {
 }
 
 export async function pairNewHealthDevice(targetDeviceId: string, targetPublicKey: JsonWebKey): Promise<void> {
-  const senderDeviceId = await getRegisteredHealthDeviceId();
-  if (!senderDeviceId) throw new Error("Current device is not registered for E2EE pairing.");
+  const sender = await registerCurrentHealthDevice("Pace Web");
   const version = await getCurrentHealthKeyVersion();
-  const wrapped = await wrapHealthMasterKeyForDevice(targetPublicKey, version);
+  await createHealthMasterKey(version);
+  await getHealthDedupeRootKey();
+  const wrapped = await wrapHealthKeyBundleForDevice(targetPublicKey, version);
   await createHealthE2eeEnvelope({
     data: {
       device_id: targetDeviceId,
-      sender_device_id: senderDeviceId,
-      envelope: wrapped.envelope,
+      sender_device_id: sender.id,
+      envelope: JSON.stringify(wrapped),
       nonce: null,
-      algorithm: wrapped.algorithm,
+      algorithm: "ECDH-P256/AES-256-KW/KEY-BUNDLE-V1",
       key_version: version,
     },
   });
@@ -121,6 +170,7 @@ export async function acceptHealthDevicePairing(deviceId: string): Promise<numbe
   const devices = rawDevices as Array<{ id: string; public_key: JsonWebKey; revoked_at: string | null }>;
   const byId = new Map(devices.map((device) => [device.id, device]));
   let highestVersion = await getCurrentHealthKeyVersion();
+  let accepted = false;
 
   for (const envelope of envelopes) {
     const sender = byId.get(envelope.sender_device_id);
@@ -140,8 +190,12 @@ export async function acceptHealthDevicePairing(deviceId: string): Promise<numbe
       continue;
     }
     highestVersion = Math.max(highestVersion, envelope.key_version);
+    accepted = true;
   }
 
+  if (!accepted) {
+    throw new Error("Aucune enveloppe de clé Santé valide n’a pu être récupérée pour cet appareil.");
+  }
   await setCurrentHealthKeyVersion(highestVersion);
   return highestVersion;
 }

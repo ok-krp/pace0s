@@ -3,7 +3,12 @@ import { Activity, Apple, CheckCircle2, ExternalLink, HeartPulse, Smartphone } f
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { insertEncryptedHealthSamples } from "@/lib/health.functions";
-import { registerCurrentHealthDevice } from "@/lib/health.key-management";
+import {
+  acceptHealthDevicePairing,
+  pairNewHealthDevice,
+  registerCurrentHealthDevice,
+  registerHealthDeviceForPairing,
+} from "@/lib/health.key-management";
 import { encryptHealthPayload } from "@/lib/health.crypto";
 import type { NativeHealthConnect } from "@/lib/health-connect-bridge";
 import { toast } from "sonner";
@@ -23,6 +28,9 @@ export function HealthSourcesSection() {
   const [appleSyncing, setAppleSyncing] = useState(false);
   const [healthConsent, setHealthConsent] = useState(false);
   const [cloudHealthConsent, setCloudHealthConsent] = useState(false);
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const [pairingCode, setPairingCode] = useState("");
+  const [targetPairingCode, setTargetPairingCode] = useState("");
   const platform = useMemo(() => (isAndroid() ? "android" : isIOS() ? "ios" : "web"), []);
   useEffect(() => {
     let active = true;
@@ -48,6 +56,76 @@ export function HealthSourcesSection() {
     return () => { active = false; };
   }, []);
   useEffect(() => { setHealthConnectAvailable(!!window.PaceHealthConnect); setHealthKitBridgeAvailable(!!window.webkit?.messageHandlers?.paceHealthKit); const previous = window.PaceAppleHealth?._receive; window.PaceAppleHealth = { _receive: async (payload) => { if (!payload?.ok) { setAppleSyncing(false); toast.error(payload?.error || "Impossible de synchroniser Apple Santé"); return; } const samples = (payload.samples ?? []).filter((sample) => Number.isFinite(sample.value) && sample.ts && sample.type && sample.source === "apple_health"); try { if (samples.length) await registerCurrentHealthDevice("Pace Web"); let inserted = 0; for (let i = 0; i < samples.length; i += 500) { const chunk = samples.slice(i, i + 500); const encrypted = await Promise.all(chunk.map(async (sample) => { const encrypted = await encryptHealthPayload(sample); return { ...encrypted, algorithm: "AES-256-GCM" as const, key_version: 1 }; })); const result = await insert({ data: { records: encrypted } }); inserted += result.inserted; } toast.success(`${inserted} données Apple Santé synchronisées`); } catch (error) { const message = error instanceof Error ? error.message.toLowerCase() : ""; toast.error(message.includes("pair") || message.includes("recovery") || message.includes("provision") ? "Ce navigateur doit être associé à la clé Santé existante avant de synchroniser les données." : "Les données Apple Santé ont été lues mais n'ont pas pu être synchronisées vers Pace."); } finally { setAppleSyncing(false); } }, }; return () => { if (previous) window.PaceAppleHealth = { _receive: previous }; else delete window.PaceAppleHealth; }; }, [insert]);
+  const requirePairingConsent = () => {
+    if (!healthConsent || !cloudHealthConsent) {
+      toast.info("Activez « Accès aux données de santé » et « Synchronisation santé cloud » avant de coupler un appareil.");
+      return false;
+    }
+    return true;
+  };
+
+  const preparePairingDevice = async () => {
+    if (!requirePairingConsent() || pairingBusy) return;
+    setPairingBusy(true);
+    try {
+      const device = await registerHealthDeviceForPairing("Pace Web");
+      setPairingCode(JSON.stringify({ version: 1, deviceId: device.id, publicKey: device.publicKey }));
+      toast.success("Code de cet appareil Santé prêt. Transférez-le à l’autre appareil par un canal privé.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Impossible de préparer cet appareil Santé.");
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  const sendPairingKey = async () => {
+    if (!requirePairingConsent() || pairingBusy) return;
+    setPairingBusy(true);
+    try {
+      const parsed = JSON.parse(targetPairingCode) as { version?: number; deviceId?: string; publicKey?: JsonWebKey };
+      if (
+        parsed.version !== 1 ||
+        typeof parsed.deviceId !== "string" ||
+        !/^[0-9a-f-]{36}$/i.test(parsed.deviceId) ||
+        !parsed.publicKey ||
+        parsed.publicKey.kty !== "EC" ||
+        parsed.publicKey.crv !== "P-256" ||
+        typeof parsed.publicKey.x !== "string" ||
+        typeof parsed.publicKey.y !== "string"
+      ) throw new Error("Le code de l’autre appareil est invalide.");
+      await pairNewHealthDevice(parsed.deviceId, parsed.publicKey);
+      toast.success("Clé Santé chiffrée envoyée. Sur le nouvel appareil, utilisez « Récupérer la clé ».");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Impossible d’envoyer la clé Santé.");
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  const receivePairingKey = async () => {
+    if (!requirePairingConsent() || pairingBusy) return;
+    setPairingBusy(true);
+    try {
+      const device = await registerHealthDeviceForPairing("Pace Web");
+      await acceptHealthDevicePairing(device.id);
+      toast.success("Clé Santé récupérée. Cet appareil peut maintenant déchiffrer l’historique partagé.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Aucune clé Santé disponible pour cet appareil.");
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  const copyPairingCode = async () => {
+    if (!pairingCode) return;
+    try {
+      await navigator.clipboard.writeText(pairingCode);
+      toast.success("Code Santé copié.");
+    } catch {
+      toast.info("Sélectionnez le code affiché pour le copier manuellement.");
+    }
+  };
+
   const requireHealthConsent = () => {
     if (!healthConsent) {
       toast.info("Activez d’abord « Accès aux données de santé » dans Paramètres → Confidentialité.");
@@ -77,6 +155,31 @@ export function HealthSourcesSection() {
         <SourceRow icon={<Activity className="size-4" />} title="Health Connect" description="Android · Xiaomi / Mi Fitness → Health Connect → Pace" status={healthConnectAvailable ? "Disponible" : platform === "android" ? "Application Android requise" : "Indisponible dans la PWA"} action="Synchroniser" onClick={connectHealthConnect} />
         <SourceRow icon={<Apple className="size-4" />} title="Apple Santé" description="iPhone · Apple Santé / HealthKit → Pace" status={healthKitBridgeAvailable ? appleSyncing ? "Synchronisation…" : "Disponible" : platform === "ios" ? "Application iOS native requise" : "Indisponible dans la PWA"} action="Configurer" onClick={connectAppleHealth} />
         <SourceRow icon={<Smartphone className="size-4" />} title="Mi Fitness" description="Pas de connexion privée Xiaomi : les données passent par les APIs officielles du téléphone." status={platform === "android" ? "Via Health Connect" : platform === "ios" ? "Via Apple Santé" : "Via l'application mobile"} action="Voir le parcours" onClick={() => toast.info("Mi Fitness : active les données tierces puis synchronise vers Health Connect sur Android ou Apple Santé sur iPhone.")} />
+        <div className="mt-4 rounded-xl border border-border p-3 space-y-3">
+          <div>
+            <div className="text-sm font-medium">Appareils Santé et chiffrement</div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Préparez un appareil, transférez son code à un autre de vos appareils, puis envoyez ou récupérez la clé Santé.
+              Le code contient uniquement un identifiant et une clé publique ; la clé de santé reste chiffrée pour l’appareil destinataire.
+            </p>
+          </div>
+          <Button size="sm" variant="secondary" disabled={pairingBusy || !healthConsent || !cloudHealthConsent} onClick={preparePairingDevice}>
+            {pairingBusy ? "Opération…" : "Préparer cet appareil"}
+          </Button>
+          {pairingCode && (
+            <div className="space-y-2">
+              <textarea readOnly value={pairingCode} aria-label="Code de préparation de l’appareil Santé" className="w-full min-h-20 rounded-lg border border-border bg-muted/40 p-2 text-xs font-mono" />
+              <Button size="sm" variant="outline" onClick={copyPairingCode}>Copier le code</Button>
+            </div>
+          )}
+          <div className="space-y-2">
+            <label className="block text-xs font-medium" htmlFor="health-target-pairing-code">Code de l’autre appareil</label>
+            <textarea id="health-target-pairing-code" value={targetPairingCode} onChange={(event) => setTargetPairingCode(event.target.value)} placeholder="Collez ici le code généré sur le nouvel appareil" className="w-full min-h-20 rounded-lg border border-border bg-background p-2 text-xs font-mono" />
+            <Button size="sm" disabled={pairingBusy || !healthConsent || !cloudHealthConsent || !targetPairingCode.trim()} onClick={sendPairingKey}>Envoyer la clé à cet appareil</Button>
+            <Button size="sm" variant="outline" disabled={pairingBusy || !healthConsent || !cloudHealthConsent} onClick={receivePairingKey}>Récupérer la clé sur cet appareil</Button>
+          </div>
+          <p className="text-[11px] text-muted-foreground">Échangez le code directement entre vos appareils, via un canal privé. Ne le publiez pas dans un espace partagé.</p>
+        </div>
         <div className="border-t border-dashed border-border/70 pt-3 text-[11px] text-muted-foreground leading-relaxed"><strong className="text-foreground">Aucune donnée simulée.</strong> Une source n'est indiquée comme connectée que lorsqu'une passerelle native réelle est disponible.</div>
       </div>
     </details>
