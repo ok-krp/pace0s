@@ -224,7 +224,7 @@ const watchManager = read("src/components/WatchManager.tsx");
 const pushHook = read("src/hooks/use-push.tsx");
 const nativeNotificationService = read("pace_flutter/lib/core/notifications/notification_service.dart");
 const nativeMorePage = read("pace_flutter/lib/features/more/more_page.dart");
-const flutterNativeWorkflow = read(".github/workflows/flutter-native.yml");
+
 includes(watchManager, "insertEncryptedHealthSamples");
 includes(watchManager, "encryptHealthSampleForUpload");
 includes(watchManager, "pace.__watch_health_outbox_v1:");
