@@ -45,7 +45,12 @@ class PaceNotificationService {
   Future<bool> requestPermissions() async {
     await initialize();
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    if (android != null) return await android.requestNotificationsPermission() ?? false;
+    if (android != null) {
+      final alreadyEnabled = await android.areNotificationsEnabled();
+      if (alreadyEnabled == true) return true;
+      final requested = await android.requestNotificationsPermission();
+      return requested ?? await android.areNotificationsEnabled() ?? false;
+    }
     final ios = _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
     if (ios != null) return await ios.requestPermissions(alert: true, badge: true, sound: true) ?? false;
     final macos = _plugin.resolvePlatformSpecificImplementation<MacOSFlutterLocalNotificationsPlugin>();

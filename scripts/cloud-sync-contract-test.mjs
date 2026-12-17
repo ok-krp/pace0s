@@ -638,7 +638,8 @@ includes(pushHook, "OneSignal.User.externalId !== user.id", "OneSignal should re
 includes(nativeNotificationService, "AndroidScheduleMode.inexactAllowWhileIdle", "Native daily reminders must not depend on exact-alarm permission");
 includes(nativeNotificationService, "matchDateTimeComponents: DateTimeComponents.time", "Native reminders must repeat daily in local device time");
 includes(nativeNotificationService, "FlutterTimezone.getLocalTimezone()", "Native reminders must follow the actual device timezone");
-includes(nativeNotificationService, "return await android.requestNotificationsPermission() ?? false", "Android notification permission checks must fail closed instead of treating null as granted");
+includes(nativeNotificationService, "android.areNotificationsEnabled()", "Android notification setup must first detect already-granted notification access");
+includes(nativeNotificationService, "return requested ?? await android.areNotificationsEnabled() ?? false", "Android permission checks must fail closed when the runtime permission result is null");
 includes(nativeNotificationService, "showTestNotification()", "Native users must be able to verify notification delivery");
 includes(nativeMorePage, "scheduleDailyReminders()", "Enabling native notifications must actually schedule reminders");
 includes(nativeMorePage, "Envoyer une notification de test", "Native settings should offer a real notification delivery test");

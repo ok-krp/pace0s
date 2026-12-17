@@ -110,7 +110,7 @@ jobs:
           if 'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver' not in text:
               text = text.replace('</application>', notification_receivers + '\\n    </application>', 1)
 
-                    queries = '\n    <queries><package android:name="com.google.android.apps.healthdata" /></queries>\n'
+          queries = '\n    <queries><package android:name="com.google.android.apps.healthdata" /></queries>\n'
 
           if '<queries>' not in text:
               text = text.replace(
