@@ -12,6 +12,27 @@ class RoutinePage extends StatefulWidget {
 }
 
 class _RoutinePageState extends State<RoutinePage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.localStore.addChangeListener(_onLocalStoreChange);
+  }
+
+  @override
+  void dispose() {
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
+    super.dispose();
+  }
+
+  void _onLocalStoreChange(String key) {
+    if (!mounted) return;
+    if (key == '*' ||
+        key == 'pace.routine.list' ||
+        key == 'pace.routine.done') {
+      setState(() {});
+    }
+  }
+
   String get _today {
     final d = DateTime.now();
     return '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
