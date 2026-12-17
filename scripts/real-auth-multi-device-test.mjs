@@ -6,7 +6,10 @@ const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PU
 const email = process.env.E2E_TEST_EMAIL;
 const password = process.env.E2E_TEST_PASSWORD;
 const allowedProjectRef = process.env.E2E_ALLOWED_SUPABASE_PROJECT_REF;
-const productionSharedProjectRef = "tqvuosujpkwmypkbyikq";
+const protectedProjectRefs = new Set([
+  "tqvuosujpkwmypkbyikq", // Preview Clean is shared with Production.
+  "ohkmiqkhzqekavypiugf", // Legacy PaceOS project; never use for disposable E2E writes.
+]);
 
 if (!url || !key || !email || !password || !allowedProjectRef) {
   throw new Error(
@@ -29,10 +32,10 @@ if (projectRef !== allowedProjectRef) {
     "Supabase target mismatch: URL project ref does not equal E2E_ALLOWED_SUPABASE_PROJECT_REF.",
   );
 }
-if (projectRef === productionSharedProjectRef) {
+if (protectedProjectRefs.has(projectRef)) {
   throw new Error(
-    "Refusing to mutate the known Preview/Production-shared PaceOS project. " +
-    "Use a dedicated isolated Supabase E2E project.",
+    "Refusing to mutate a protected PaceOS application database. " +
+    "Use a separate, dedicated Supabase E2E project.",
   );
 }
 
