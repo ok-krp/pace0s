@@ -146,6 +146,24 @@ export async function createHealthRecoveryKey(): Promise<string> {
 
 export async function pairNewHealthDevice(targetDeviceId: string, targetPublicKey: JsonWebKey): Promise<void> {
   const sender = await registerCurrentHealthDevice("Pace Web");
+  const { devices: rawDevices } = await listHealthE2eeDevices();
+  const devices = rawDevices as Array<{
+    id: string;
+    public_key: JsonWebKey;
+    revoked_at: string | null;
+  }>;
+  const target = devices.find((device) => device.id === targetDeviceId);
+  if (!target || target.revoked_at !== null) {
+    throw new Error("L’appareil Santé destinataire n’existe pas ou a été révoqué.");
+  }
+  if (
+    target.public_key.kty !== targetPublicKey.kty ||
+    target.public_key.crv !== targetPublicKey.crv ||
+    target.public_key.x !== targetPublicKey.x ||
+    target.public_key.y !== targetPublicKey.y
+  ) {
+    throw new Error("La clé publique du code ne correspond pas à celle enregistrée pour cet appareil Santé.");
+  }
   const version = await getCurrentHealthKeyVersion();
   await createHealthMasterKey(version);
   await getHealthDedupeRootKey();

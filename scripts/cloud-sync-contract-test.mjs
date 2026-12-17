@@ -550,6 +550,9 @@ includes(webHealthMigration, 'registerCurrentHealthDevice("Pace Web")', "Legacy 
 includes(webHealthSources, 'registerCurrentHealthDevice("Pace Web")', "Apple Health browser bridge must validate its E2EE device before upload");
 includes(webHealthKeyManagement, "registerHealthDeviceForPairing", "Web must expose an explicit flow for registering a new pending Health device");
 includes(webHealthKeyManagement, "wrapHealthKeyBundleForDevice(targetPublicKey, version)", "Web pairing must transfer both the Health Master Key and Dedupe Root Key");
+includes(webHealthKeyManagement, "target.public_key.x !== targetPublicKey.x", "Web pairing must validate the supplied public key against the registered device key");
+includes(flutterHealthE2ee, "registeredPublicKey['x'] != targetPublicKey['x']", "Flutter pairing must validate the supplied public key against the registered device key");
+
 includes(webHealthKeyManagement, "ECDH-P256/AES-256-KW/KEY-BUNDLE-V1", "Web key envelopes must use the cross-platform key-bundle protocol");
 includes(webHealthSources, "pairNewHealthDevice", "Web settings must allow an already paired device to send a key bundle");
 includes(webHealthSources, "acceptHealthDevicePairing", "Web settings must allow the new device to import its key bundle");

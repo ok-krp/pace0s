@@ -395,6 +395,30 @@ class HealthE2eeService {
     // The existing source device must already possess the account key or have
     // initialized it while it was the sole active Health device.
     await ensureInitialized();
+
+    final owner = _userId();
+    final deviceRows = await client
+        .from('health_e2ee_devices')
+        .select('id,user_id,public_key,revoked_at')
+        .eq('user_id', owner)
+        .inFilter('id', [senderDeviceId, targetDeviceId])
+        .isFilter('revoked_at', null);
+    _userId();
+    if (deviceRows.length != 2) {
+      throw StateError('Les deux appareils doivent appartenir au même compte et être actifs.');
+    }
+
+    final targetRow = Map<String, dynamic>.from(
+      deviceRows.firstWhere((row) => row['id'] == targetDeviceId),
+    );
+    final registeredPublicKey = Map<String, dynamic>.from(targetRow['public_key'] as Map);
+    if (registeredPublicKey['kty'] != targetPublicKey['kty'] ||
+        registeredPublicKey['crv'] != targetPublicKey['crv'] ||
+        registeredPublicKey['x'] != targetPublicKey['x'] ||
+        registeredPublicKey['y'] != targetPublicKey['y']) {
+      throw StateError('La clé publique du code ne correspond pas à celle enregistrée pour cet appareil Santé.');
+    }
+
     final version = await currentKeyVersion();
     final shared = await _sharedSecret(targetPublicKey);
     final kek = await shared.extractBytes();
@@ -409,17 +433,7 @@ class HealthE2eeService {
       },
     };
 
-    final owner = _userId();
-    final deviceRows = await client
-        .from('health_e2ee_devices')
-        .select('id,user_id,revoked_at')
-        .eq('user_id', owner)
-        .inFilter('id', [senderDeviceId, targetDeviceId])
-        .isFilter('revoked_at', null);
     _userId();
-    if (deviceRows.length != 2) {
-      throw StateError('Les deux appareils doivent appartenir au même compte et être actifs.');
-    }
     await client.from('health_e2ee_key_envelopes').insert({
       'user_id': owner,
       'device_id': targetDeviceId,
