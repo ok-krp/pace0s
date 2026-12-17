@@ -33,6 +33,7 @@ const flutterCalendarPage = read("pace_flutter/lib/features/calendar/calendar_pa
 const flutterNotesPage = read("pace_flutter/lib/features/notes/notes_page.dart");
 const flutterShoppingPage = read("pace_flutter/lib/features/shopping/shopping_page.dart");
 const webWork = read("src/routes/work.tsx");
+const webCalendar = read("src/routes/calendar.tsx");
 const nutritionAdviceStart = nutritionAi.indexOf("export const nutritionAdvice");
 const nutritionAdvice = nutritionAi.slice(nutritionAdviceStart);
 
@@ -74,6 +75,10 @@ includes(webWork, '"pace.notes.list"', "Web Notes must use the shared canonical 
 includes(flutterNotesPage, "static const _notesKey = 'pace.notes.list'", "Flutter Notes must use the same canonical note key");
 includes(flutterNotesPage, "migrateLegacyNotes", "Flutter Notes must migrate the former local-only key");
 includes(flutterShoppingPage, "pace.shopping", "Flutter Shopping must observe the synchronized shopping list");
+includes(webCalendar, '"pace.calendar.events"', "Web Calendar must consume the shared Flutter events key");
+includes(webCalendar, "onAddEvent", "Web Calendar must create shared events");
+includes(webCalendar, "onDeleteEvent", "Web Calendar must delete shared events");
+includes(flutterCalendarPage, "pace.calendar.events", "Flutter Calendar must use the same event key");
 
 // Mobile navigation is a full-height, scroll-safe drawer with pinned Profile/Settings links.
 includes(appSidebar, "createPortal(");
