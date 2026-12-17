@@ -25,6 +25,9 @@ Future<void> main() async {
   final sync = SyncService(localStore: localStore, client: PaceSupabase.client);
   try {
     await PaceNotificationService.instance.initialize();
+    if (localStore.read('pace.settings.notifications') == true) {
+      await PaceNotificationService.instance.scheduleDailyReminders();
+    }
   } catch (_) {
     // Notifications are optional and must never block offline application startup.
   }

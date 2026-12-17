@@ -154,7 +154,7 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
   void initState() {
     super.initState();
     _aiConfirmations = _ai.confirmActions;
-    _notifications = widget.localStore.read('pace.settings.notifications') as bool? ?? true;
+    _notifications = widget.localStore.read('pace.settings.notifications') as bool? ?? false;
     _memory = _ai.memoryEnabled;
     _followingSharedAppearance = widget.appearanceSharing.isFollowing;
     widget.appearanceSharing.addListener(_onAppearanceSharingChanged);
@@ -427,24 +427,45 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
   Future<void> _setNotification(bool value) async {
     final userId = widget.auth.currentUser?.id;
     if (userId != null && widget.localStore.currentAccountId != userId) return;
-    if (value) {
-      final granted = await PaceNotificationService.instance.requestPermissions();
-      if (!granted) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Autorisation de notifications refusée.')));
-        return;
+    try {
+      if (value) {
+        final granted = await PaceNotificationService.instance.requestPermissions();
+        if (!granted) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Autorisation de notifications refusée.')));
+          return;
+        }
+        await PaceNotificationService.instance.scheduleDailyReminders();
+      } else {
+        await PaceNotificationService.instance.cancelAll();
       }
-    } else {
+    } catch (error) {
       await PaceNotificationService.instance.cancelAll();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Impossible de configurer les notifications : $error')),
+      );
+      return;
     }
     if (!mounted ||
         (userId != null &&
             (widget.auth.currentUser?.id != userId ||
-                widget.localStore.currentAccountId != userId))) {
-      return;
-    }
+                widget.localStore.currentAccountId != userId))) return;
     setState(() => _notifications = value);
     await widget.localStore.write('pace.settings.notifications', value);
     await widget.sync.syncNow();
+  }
+
+  Future<void> _testNotification() async {
+    if (!_notifications) return;
+    try {
+      await PaceNotificationService.instance.showTestNotification();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Notification de test envoyée.')),
+      );
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Notification de test impossible : $error')),
+      );
+    }
   }
 
   bool _isCurrentWallpaperAccount(String? userId) =>
@@ -802,8 +823,16 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
             _section('Notifications', [
               SwitchListTile.adaptive(
                 title: const Text('Notifications Pace'),
+                subtitle: const Text('Rappels quotidiens hydratation, protéines et sommeil.'),
                 value: _notifications,
                 onChanged: _setNotification,
+              ),
+              ListTile(
+                enabled: _notifications,
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: const Text('Envoyer une notification de test'),
+                subtitle: const Text('Vérifier que cet appareil reçoit bien les notifications.'),
+                onTap: _notifications ? _testNotification : null,
               ),
             ]),
             _section('Données & synchronisation', [

@@ -221,6 +221,10 @@ includes(read("scripts/health-e2ee-realtime-contract-test.mjs"), "createPrivateR
 // BLE watch measurements must use the same client-side E2EE contract as
 // Health Connect/Apple Health, never the deliberately disabled plaintext API.
 const watchManager = read("src/components/WatchManager.tsx");
+const pushHook = read("src/hooks/use-push.tsx");
+const nativeNotificationService = read("pace_flutter/lib/core/notifications/notification_service.dart");
+const nativeMorePage = read("pace_flutter/lib/features/more/more_page.dart");
+const flutterNativeWorkflow = read(".github/workflows/flutter-native.yml");
 includes(watchManager, "insertEncryptedHealthSamples");
 includes(watchManager, "encryptHealthSampleForUpload");
 includes(watchManager, "pace.__watch_health_outbox_v1:");
@@ -628,5 +632,17 @@ includes(userStateCas, "pg_catalog.btrim(p_key)");
 includes(userStateCas, "pg_catalog.jsonb_build_object");
 includes(userStateCas, "ON CONFLICT (user_id, key) DO NOTHING");
 includes(userStateCas, "jsonb_build_object('accepted', accepted, 'updated_at', committed_at)");
+
+includes(pushHook, "OneSignal.login(user.id)", "OneSignal web subscriptions must be linked to the authenticated user external_id");
+includes(pushHook, "OneSignal.User.externalId !== user.id", "OneSignal should re-link a device when the signed-in Pace account changes");
+includes(nativeNotificationService, "AndroidScheduleMode.inexactAllowWhileIdle", "Native daily reminders must not depend on exact-alarm permission");
+includes(nativeNotificationService, "matchDateTimeComponents: DateTimeComponents.time", "Native reminders must repeat daily in local device time");
+includes(nativeNotificationService, "FlutterTimezone.getLocalTimezone()", "Native reminders must follow the actual device timezone");
+includes(nativeNotificationService, "return await android.requestNotificationsPermission() ?? false", "Android notification permission checks must fail closed instead of treating null as granted");
+includes(nativeNotificationService, "showTestNotification()", "Native users must be able to verify notification delivery");
+includes(nativeMorePage, "scheduleDailyReminders()", "Enabling native notifications must actually schedule reminders");
+includes(nativeMorePage, "Envoyer une notification de test", "Native settings should offer a real notification delivery test");
+includes(flutterNativeWorkflow, "ScheduledNotificationBootReceiver", "Android scheduled notifications must be restored after device reboot");
+includes(flutterNativeWorkflow, "android.permission.RECEIVE_BOOT_COMPLETED", "Android must restore scheduled notifications after reboot");
 
 console.log("cloud-sync-contract-test: PASS");
