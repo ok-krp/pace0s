@@ -89,6 +89,21 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
       }
     );
 
+    // Storage JS obtains its bearer token through SupabaseClient's accessToken
+    // callback. A global Authorization header alone is overwritten by the
+    // publishable-key fallback when this server client has no persisted session.
+    // Keep this client storage-only so the validated request JWT is always used.
+    const storageClient = createClient<Database>(
+      SUPABASE_URL!,
+      SUPABASE_PUBLISHABLE_KEY!,
+      {
+        accessToken: async () => token,
+        global: {
+          fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY!),
+        },
+      },
+    );
+
     const { data, error } = await supabase.auth.getClaims(token);
     if (error || !data?.claims) {
       throw new Error('Unauthorized: Invalid token');
@@ -101,6 +116,7 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' }).server
     return next({
       context: {
         supabase,
+        storage: storageClient.storage,
         userId: data.claims.sub,
         claims: data.claims,
       },
