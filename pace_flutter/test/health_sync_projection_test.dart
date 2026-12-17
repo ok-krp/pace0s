@@ -7,7 +7,7 @@ void main() {
     final timestamp = DateTime.parse('2026-12-17T08:30:00.000Z');
 
     test('merges local and decrypted cloud samples without duplicating the same measurement', () {
-      const local = PaceHealthSample(
+      final local = PaceHealthSample(
         type: 'heart_rate',
         value: 72,
         timestamp: DateTime.utc(2026, 12, 17, 8, 30),
