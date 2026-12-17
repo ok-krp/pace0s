@@ -1,3 +1,4 @@
+import { registerCurrentHealthDevice } from "@/lib/health.key-management";
 import {
   encryptHealthPayload,
   getCurrentHealthKeyVersion,
@@ -82,6 +83,7 @@ export async function encryptHealthSampleForUpload(
     throw new Error("Health sample value must be finite.");
   }
 
+  await registerCurrentHealthDevice("Pace Web");
   const keyVersion = await getCurrentHealthKeyVersion();
   const dedupeRootKey = await getHealthDedupeRootKey();
 

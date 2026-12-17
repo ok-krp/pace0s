@@ -1,3 +1,4 @@
+import { supabase } from "@/integrations/supabase/client";
 import {
   createHealthMasterKey,
   createHealthRecoveryEnvelope,
@@ -20,14 +21,64 @@ import {
   upsertHealthE2eeRecoveryEnvelope,
 } from "@/lib/health.functions";
 
+const registeredDeviceInFlight = new Map<string, Promise<{ id: string }>>();
+
 export async function registerCurrentHealthDevice(deviceName: string) {
-  const existingId = await getRegisteredHealthDeviceId();
-  if (existingId) return { id: existingId };
-  const device = await registerHealthE2eeDevice({
-    data: { device_name: deviceName, public_key: await getHealthDevicePublicKey() },
-  });
-  await setRegisteredHealthDeviceId(device.id);
-  return device;
+  const { data: auth, error: authError } = await supabase.auth.getUser();
+  if (authError || !auth.user) throw new Error("Authenticated user required to register this Health device.");
+  const userId = auth.user.id;
+  const existingTask = registeredDeviceInFlight.get(userId);
+  if (existingTask) return existingTask;
+
+  const task = (async () => {
+    const existingId = await getRegisteredHealthDeviceId();
+    const publicKey = await getHealthDevicePublicKey();
+    const { devices: rawDevices } = await listHealthE2eeDevices();
+    const devices = rawDevices as Array<{
+      id: string;
+      public_key: JsonWebKey;
+      revoked_at: string | null;
+    }>;
+
+    if (existingId) {
+      const registered = devices.find((device) => device.id === existingId);
+      if (!registered) {
+        throw new Error("This browser's registered Health device is missing from the account.");
+      }
+      if (registered.revoked_at !== null) {
+        throw new Error("This browser's Health device was revoked. Pair or recover it before syncing.");
+      }
+      if (
+        registered.public_key.kty !== publicKey.kty ||
+        registered.public_key.crv !== publicKey.crv ||
+        registered.public_key.x !== publicKey.x ||
+        registered.public_key.y !== publicKey.y
+      ) {
+        throw new Error("The stored browser key no longer matches its registered Health device.");
+      }
+      return { id: existingId };
+    }
+
+    const activeDevices = devices.filter((device) => device.revoked_at === null);
+    if (activeDevices.length > 0) {
+      throw new Error("This browser is not paired with the existing Health device. Pairing or recovery is required before Health sync can continue.");
+    }
+
+    const device = await registerHealthE2eeDevice({
+      data: { device_name: deviceName, public_key: publicKey },
+    });
+    await setRegisteredHealthDeviceId(device.id);
+    return device;
+  })();
+
+  registeredDeviceInFlight.set(userId, task);
+  try {
+    return await task;
+  } finally {
+    if (registeredDeviceInFlight.get(userId) === task) {
+      registeredDeviceInFlight.delete(userId);
+    }
+  }
 }
 
 export async function createHealthRecoveryKey(): Promise<string> {

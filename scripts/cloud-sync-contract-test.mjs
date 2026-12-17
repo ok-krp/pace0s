@@ -508,6 +508,20 @@ includes(flutterHealthE2ee, "client.auth.currentUser?.id != owner", "Health E2EE
 includes(flutterHealthE2ee, "_storageKey(_deviceKey)", "Device private keys must be account scoped");
 includes(flutterHealthE2ee, "_storageKey(_masterPrefix + version.toString())", "Health master keys must be account scoped");
 includes(flutterHealthPairing, "HealthE2eeStorageKeys.pairing(", "Pairing secrets and ephemeral keys must be account scoped");
+const webHealthCrypto = read("src/lib/health.crypto.ts");
+const webHealthKeyManagement = read("src/lib/health.key-management.ts");
+const webHealthDedupe = read("src/lib/health.dedupe.ts");
+const webHealthMigration = read("src/lib/health.migration.ts");
+const webHealthSources = read("src/components/HealthSourcesSection.tsx");
+includes(webHealthCrypto, "scopedStoreId(id, userId)", "Browser E2EE key storage must be scoped to the Supabase account");
+includes(webHealthCrypto, "migrateLegacyStoreIfOwned", "Legacy browser keys may migrate only after device ownership is verified");
+includes(webHealthCrypto, "health_e2ee_devices", "Browser legacy-key ownership and active-device checks must use the server device registry");
+includes(webHealthCrypto, "requireSingleActiveDevice", "Browser must not silently generate a divergent master key when another device is active");
+includes(webHealthKeyManagement, "Pairing or recovery is required", "Browser registration must not add an unpaired device to an existing E2EE account");
+includes(webHealthDedupe, 'registerCurrentHealthDevice("Pace Web")', "Browser Health uploads must register or validate their E2EE device first");
+includes(webHealthMigration, 'registerCurrentHealthDevice("Pace Web")', "Legacy Health migration must validate its E2EE device before re-encryption");
+includes(webHealthSources, 'registerCurrentHealthDevice("Pace Web")', "Apple Health browser bridge must validate its E2EE device before upload");
+
 
 
 // Native Flutter must use the account-scoped CAS protocol and server timestamps.
