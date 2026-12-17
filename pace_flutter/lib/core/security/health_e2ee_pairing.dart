@@ -94,6 +94,11 @@ class HealthE2eePairing {
     await _clear(sessionId);
   }
 
+  /// Removes ephemeral private material once the initiator has published the
+  /// encrypted envelope. The recipient retains its own ephemeral key until
+  /// it has successfully unwrapped the envelope and completed the session.
+  Future<void> clearLocalSessionMaterial(String sessionId) => _clear(sessionId);
+
   Future<void> persistEphemeralKeyPair(String sessionId, KeyPair pair) async {
     _userId();
     final d=await pair.extract(); if(d is! EcKeyPairData) throw StateError('Invalid P-256 pairing key.');
