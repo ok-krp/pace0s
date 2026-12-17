@@ -28,22 +28,8 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
   const guard = (name: string, execute: (input: any, options: ToolExecutionOptions<unknown>) => Promise<Output>) =>
     logged(name, async (input, options) => permissionsEnabled ? execute(input, options) : { ok: false, message: "Permission Sport désactivée." });
 
-  // Child workout rows do not emit their own Realtime event. Touch the
-  // account-owned parent only after each child mutation is durable.
-  const touchWorkoutSession = async (sessionId: string) => {
-    const { data, error } = await client.from("sport_workout_sessions")
-      .update({ updated_at: new Date().toISOString() })
-      .eq("id", sessionId)
-      .eq("user_id", userId)
-      .select("id")
-      .single();
-    if (error || !data?.id) {
-      throw error ?? new Error("La séance n'a pas été confirmée après la modification.");
-    }
-  };
-
   const mutateSportStateArray = async (
-    key: "pace.sport.exercises" | "pace.sport.programs",
+    key: "pace.sport.exercises" | "pace.sport.programs" | "pace.sport.sessions",
     mutate: (items: Array<Record<string, unknown>>) => Array<Record<string, unknown>>,
   ) => {
     for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -71,6 +57,71 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       if (accepted) return;
     }
     throw new Error("La synchronisation de l'état Sport a été rejetée après plusieurs conflits. Réessayez.");
+  };
+
+  // The native Flutter client consumes the account-scoped user_state stream.
+  // Mirror AI-created normalized workouts into that canonical snapshot after
+  // each durable mutation so native devices and the web client converge.
+  const syncWorkoutSnapshot = async (sessionId: string) => {
+    const { data, error } = await client.from("sport_workout_sessions")
+      .select("id,program_id,name,workout_date,started_at,ended_at,duration_min,notes,is_temporary,sport_workout_exercises(id,exercise_id,position,note,sport_workout_sets(set_number,reps,weight,done))")
+      .eq("id", sessionId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) throw error;
+
+    const snapshot = data ? {
+      id: String(data.id),
+      date: String(data.workout_date),
+      programId: data.program_id ? String(data.program_id) : undefined,
+      name: String(data.name),
+      startedAt: Date.parse(String(data.started_at)),
+      endedAt: data.ended_at ? Date.parse(String(data.ended_at)) : undefined,
+      durationMin: data.duration_min == null ? undefined : Number(data.duration_min),
+      notes: data.notes == null ? undefined : String(data.notes),
+      isTemporary: Boolean(data.is_temporary) && !data.ended_at,
+      exercises: (Array.isArray(data.sport_workout_exercises) ? data.sport_workout_exercises : [])
+        .slice()
+        .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
+        .map((exercise) => ({
+          exerciseId: String(exercise.exercise_id),
+          ...(exercise.note == null ? {} : { note: String(exercise.note) }),
+          sets: (Array.isArray(exercise.sport_workout_sets) ? exercise.sport_workout_sets : [])
+            .slice()
+            .sort((a, b) => Number(a.set_number ?? 0) - Number(b.set_number ?? 0))
+            .map((set) => ({
+              reps: Number(set.reps ?? 0),
+              weight: Number(set.weight ?? 0),
+              done: Boolean(set.done),
+            })),
+        })),
+    } : null;
+
+    if (snapshot && !Number.isFinite(snapshot.startedAt)) {
+      throw new Error("La date de début de la séance Sport est invalide.");
+    }
+
+    await mutateSportStateArray("pace.sport.sessions", (items) => {
+      const previous = items.find((item) => item.id === sessionId);
+      const without = items.filter((item) => item.id !== sessionId);
+      return snapshot ? [...without, { ...previous, ...snapshot }] : without;
+    });
+  };
+
+  // Child workout rows do not emit their own Realtime event. Touch the
+  // account-owned parent after each child write, then mirror the complete
+  // normalized snapshot for native user_state consumers.
+  const touchWorkoutSession = async (sessionId: string) => {
+    const { data, error } = await client.from("sport_workout_sessions")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", sessionId)
+      .eq("user_id", userId)
+      .select("id")
+      .single();
+    if (error || !data?.id) {
+      throw error ?? new Error("La séance n'a pas été confirmée après la modification.");
+    }
+    await syncWorkoutSnapshot(sessionId);
   };
 
   const syncExerciseSnapshot = async (exerciseId: string) => {
@@ -299,6 +350,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
       // AI-created workouts are durable user sessions, not disposable temporary AI previews.
       const { error } = await client.from("sport_workout_sessions").insert({ id, user_id: userId, program_id: programId, name: input.name.trim(), workout_date: input.workoutDate ?? new Date().toISOString().slice(0, 10), started_at: input.startedAt ?? new Date().toISOString(), notes: input.notes ?? null, is_temporary: false });
       if (error) { await logAction("start_workout", "Échec démarrage séance", input, "failed"); return { ok: false, message: "Démarrage de la séance impossible." }; }
+      await syncWorkoutSnapshot(id);
       await logAction("start_workout", `Séance ${input.name} démarrée`, { ...input, id }, "executed"); return { ok: true, id, message: `Séance « ${input.name} » démarrée.` };
     }) });
 
@@ -396,6 +448,7 @@ export function canonicalSportTools(client: Client, userId: string, permissionsE
     execute: guard("finish_workout", async (input) => {
       const { data, error } = await client.rpc("sport_finish_workout", { p_id: input.id, p_ended_at: input.endedAt ?? new Date().toISOString(), p_duration_min: input.durationMin ?? null, p_notes: input.notes ?? null });
       if (error || data !== true) { await logAction("finish_workout", "Échec fin de séance", input, "failed"); return { ok: false, message: "Séance introuvable ou fin de séance refusée." }; }
+      await syncWorkoutSnapshot(input.id);
       await logAction("finish_workout", "Séance terminée", input, "executed"); return { ok: true, id: input.id, message: "Séance Sport terminée." };
     }) });
 
