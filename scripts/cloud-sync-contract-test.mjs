@@ -522,7 +522,8 @@ includes(webHealthKeyManagement, "Pairing or recovery is required", "Browser reg
 includes(webHealthDedupe, 'registerCurrentHealthDevice("Pace Web")', "Browser Health uploads must register or validate their E2EE device first");
 includes(webHealthDedupe, "createHealthMasterKey(keyVersion)", "The browser must initialize its first-device Health key before calculating dedupe hashes");
 includes(webHealthCrypto, "version <= currentVersion", "Master-key creation must not fork a new key for an unpaired second device");
-includes(webHealthCrypto, "await prepareHealthE2eeAccount(userId);\\n  const resolvedVersion", "Version-specific decrypt/import paths must migrate legacy keys before reading scoped key storage");
+includes(webHealthCrypto, "await prepareHealthE2eeAccount(userId);", "Version-specific decrypt/import paths must migrate legacy keys before reading scoped key storage");
+includes(webHealthCrypto, "const key = await getStoredKey(resolvedVersion, userId);", "Version-specific key reads must occur only after account migration");
 includes(webHealthCrypto, "ACTIVE_DEVICE_CACHE_TTL_MS = 30_000", "Revoked browser devices must be revalidated at least every 30 seconds");
 includes(webHealthKeyManagement, "REGISTERED_DEVICE_CACHE_TTL_MS = 30_000", "Browser device registration cache must not outlive its revocation validation window");
 
