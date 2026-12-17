@@ -7,6 +7,12 @@ import 'package:pace/core/security/health_e2ee_pairing.dart';
 import 'package:pace/core/security/health_e2ee_service.dart';
 
 void main() {
+  test('SQL void response from join_pairing_session is treated as success', () {
+    expect(HealthE2eePairing.isJoinRpcSuccess(null), isTrue);
+    expect(HealthE2eePairing.isJoinRpcSuccess(true), isTrue);
+    expect(HealthE2eePairing.isJoinRpcSuccess(false), isFalse);
+  });
+
   test('pairing HKDF context and SAS match the Web protocol vector', () async {
     final client = SupabaseClient('https://example.invalid', 'anon');
     final service = HealthE2eeService(client: client);
