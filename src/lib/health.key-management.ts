@@ -122,6 +122,12 @@ export async function registerHealthDeviceForPairing(deviceName: string) {
     ) {
       throw new Error("La clé privée locale ne correspond plus à l’appareil Santé enregistré.");
     }
+    const activeDevices = devices.filter((device) => device.revoked_at === null);
+    if (activeDevices.length === 1 && activeDevices[0].id === existingId) {
+      const version = await getCurrentHealthKeyVersion();
+      await createHealthMasterKey(version);
+      await getHealthDedupeRootKey();
+    }
     return { id: existingId, publicKey };
   }
 

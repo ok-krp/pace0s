@@ -519,6 +519,8 @@ const flutterHealthRegister = flutterHealthE2ee.slice(
 includes(flutterHealthRegister, "existingDevices.isNotEmpty", "Native Health must refuse to add an unpaired second device");
 includes(flutterHealthRegister, "Associez ce nouvel appareil à la clé Santé existante", "Native Health must explain how a second device gets provisioned");
 includes(flutterHealthRegister, ".isFilter('revoked_at', null)", "Only an active existing Health device blocks first-device registration");
+includes(flutterHealthE2ee, "activeDevices.length == 1 && activeDevices.first['id'] == existingId", "Flutter only initializes a new Health key when the source is the sole active device");
+
 includes(flutterHealthPage, "_healthCloudErrorMessage", "Native Health must surface an actionable E2EE pairing/provisioning error");
 includes(flutterHealthPage, "_cloudSyncMessage", "Native Health must display the cloud pairing status beside local measurements");
 includes(flutterHealthE2ee, "registerDeviceForPairing", "Flutter must explicitly register a pending device for secure pairing");
@@ -563,6 +565,8 @@ includes(webHealthKeyManagement, "REGISTERED_DEVICE_CACHE_TTL_MS = 30_000", "Bro
 includes(webHealthMigration, 'registerCurrentHealthDevice("Pace Web")', "Legacy Health migration must validate its E2EE device before re-encryption");
 includes(webHealthSources, 'registerCurrentHealthDevice("Pace Web")', "Apple Health browser bridge must validate its E2EE device before upload");
 includes(webHealthKeyManagement, "registerHealthDeviceForPairing", "Web must expose an explicit flow for registering a new pending Health device");
+includes(webHealthKeyManagement, "activeDevices.length === 1 && activeDevices[0].id === existingId", "Web only initializes a new Health key when the source is the sole active device");
+
 includes(webHealthKeyManagement, "wrapHealthKeyBundleForDevice(targetPublicKey, version)", "Web pairing must transfer both the Health Master Key and Dedupe Root Key");
 includes(webHealthKeyManagement, "target.public_key.x !== targetPublicKey.x", "Web pairing must validate the supplied public key against the registered device key");
 includes(flutterHealthE2ee, "registeredPublicKey['x'] != targetPublicKey['x']", "Flutter pairing must validate the supplied public key against the registered device key");

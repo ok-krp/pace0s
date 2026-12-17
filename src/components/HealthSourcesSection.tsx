@@ -159,8 +159,9 @@ export function HealthSourcesSection() {
           <div>
             <div className="text-sm font-medium">Appareils Santé et chiffrement</div>
             <p className="text-xs text-muted-foreground mt-1">
-              Préparez un appareil, transférez son code à un autre de vos appareils, puis envoyez ou récupérez la clé Santé.
-              Le code contient uniquement un identifiant et une clé publique ; la clé de santé reste chiffrée pour l’appareil destinataire.
+              Sur l’appareil déjà appairé, préparez d’abord la clé avant d’enregistrer le nouvel appareil.
+              Sur le nouvel appareil, préparez ensuite son code puis récupérez le bundle envoyé par la source.
+              Le code contient uniquement un identifiant et une clé publique ; la clé de santé reste chiffrée pour le destinataire.
             </p>
           </div>
           <Button size="sm" variant="secondary" disabled={pairingBusy || !healthConsent || !cloudHealthConsent} onClick={preparePairingDevice}>

@@ -212,6 +212,20 @@ class HealthE2eeService {
     final existingId = await registeredDeviceId();
     if (existingId != null) {
       await ensureRegisteredDevice(deviceName: deviceName);
+      final owner = _userId();
+      final activeDevices = await client
+          .from('health_e2ee_devices')
+          .select('id')
+          .eq('user_id', owner)
+          .isFilter('revoked_at', null);
+      _userId();
+
+      // Initialize a new key only while this is the sole active source device.
+      // Receivers with multiple active devices only expose their public code.
+      if (activeDevices.length == 1 && activeDevices.first['id'] == existingId) {
+        await ensureInitialized(deviceName: deviceName);
+      }
+
       return {
         'deviceId': existingId,
         'publicKey': await devicePublicKey(),

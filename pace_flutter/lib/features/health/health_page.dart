@@ -630,7 +630,7 @@ class _HealthPageState extends State<HealthPage> {
                   children: [
                     Text('Appareils Santé', style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 6),
-                    const Text('Préparez un appareil, transférez son code à l’autre appareil, envoyez la clé depuis un appareil déjà appairé, puis récupérez-la ici.'),
+                    const Text('Sur l’appareil déjà appairé, préparez d’abord la clé. Sur le nouvel appareil, préparez ensuite son code, puis récupérez le bundle envoyé par la source.'),
                     const SizedBox(height: 12),
                     FilledButton.tonalIcon(
                       onPressed: _pairingBusy ? null : _prepareDeviceForPairing,
