@@ -1,5 +1,6 @@
 import { registerCurrentHealthDevice } from "@/lib/health.key-management";
 import {
+  createHealthMasterKey,
   encryptHealthPayload,
   getCurrentHealthKeyVersion,
   getHealthDedupeRootKey,
@@ -85,6 +86,7 @@ export async function encryptHealthSampleForUpload(
 
   await registerCurrentHealthDevice("Pace Web");
   const keyVersion = await getCurrentHealthKeyVersion();
+  await createHealthMasterKey(keyVersion);
   const dedupeRootKey = await getHealthDedupeRootKey();
 
   const dedupeHash = await generateHealthDedupeHash(

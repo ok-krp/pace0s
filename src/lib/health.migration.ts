@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { encryptHealthPayload, HEALTH_E2EE_CURRENT_KEY_VERSION } from "@/lib/health.crypto";
+import { createHealthMasterKey, encryptHealthPayload, HEALTH_E2EE_CURRENT_KEY_VERSION } from "@/lib/health.crypto";
 import { generateHealthDedupeHash } from "@/lib/health.dedupe";
 import { registerCurrentHealthDevice } from "@/lib/health.key-management";
 import { getHealthDedupeRootKey } from "@/lib/health.crypto";
@@ -23,6 +23,7 @@ export async function migrateLegacyHealthSamplesToE2ee(): Promise<{ migrated: nu
   if (userError || !userResult.user) throw new Error("Authenticated user required");
 
   await registerCurrentHealthDevice("Pace Web");
+  await createHealthMasterKey(HEALTH_E2EE_CURRENT_KEY_VERSION);
   const { data: rows, error: readError } = await supabase
     .from("health_samples")
     .select("id,ts,type,value,source,source_id,external_id,metadata,created_at")

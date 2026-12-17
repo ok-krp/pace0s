@@ -519,6 +519,8 @@ includes(webHealthCrypto, "health_e2ee_devices", "Browser legacy-key ownership a
 includes(webHealthCrypto, "requireSingleActiveDevice", "Browser must not silently generate a divergent master key when another device is active");
 includes(webHealthKeyManagement, "Pairing or recovery is required", "Browser registration must not add an unpaired device to an existing E2EE account");
 includes(webHealthDedupe, 'registerCurrentHealthDevice("Pace Web")', "Browser Health uploads must register or validate their E2EE device first");
+includes(webHealthDedupe, "createHealthMasterKey(keyVersion)", "The browser must initialize its first-device Health key before calculating dedupe hashes");
+includes(webHealthCrypto, "version <= currentVersion", "Master-key creation must not fork a new key for an unpaired second device");
 includes(webHealthMigration, 'registerCurrentHealthDevice("Pace Web")', "Legacy Health migration must validate its E2EE device before re-encryption");
 includes(webHealthSources, 'registerCurrentHealthDevice("Pace Web")', "Apple Health browser bridge must validate its E2EE device before upload");
 

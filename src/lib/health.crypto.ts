@@ -273,7 +273,10 @@ async function createHealthMasterKeyForUser(
     await prepareHealthE2eeAccount(userId);
     const existing = await getStoredKey(version, userId);
     if (existing) return existing;
-    if (requireSingleDevice) await requireSingleActiveDevice(userId);
+    const currentVersion = await getCurrentHealthKeyVersionForUser(userId);
+    if (requireSingleDevice || version <= currentVersion) {
+      await requireSingleActiveDevice(userId);
+    }
 
     const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
     await assertCurrentHealthUser(userId);
