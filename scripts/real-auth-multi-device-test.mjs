@@ -232,21 +232,21 @@ try {
   await readCanonical(a, userId, keyName, "device-b");
 
   // INSERT: exercise, program, session, program item, workout exercise, set and progression target.
-  await expectOnBoth(stateInboxA, stateInboxB, "sport_exercises", ids.exercise, "INSERT", () =>
+  await expectOnBoth(sportInboxA, sportInboxB, "sport_exercises", ids.exercise, "INSERT", () =>
     a.from("sport_exercises").insert({
       id: ids.exercise, user_id: userId, name: namePrefix + " Exercise", muscle: "test",
     }).select("id").single(),
   );
   await assertReadable(b, "sport_exercises", ids.exercise);
 
-  await expectOnBoth(stateInboxA, stateInboxB, "sport_programs", ids.program, "INSERT", () =>
+  await expectOnBoth(sportInboxA, sportInboxB, "sport_programs", ids.program, "INSERT", () =>
     a.from("sport_programs").insert({
       id: ids.program, user_id: userId, name: namePrefix + " Program", emoji: "🧪", days: [1],
     }).select("id").single(),
   );
   await assertReadable(b, "sport_programs", ids.program);
 
-  await expectOnBoth(stateInboxA, stateInboxB, "sport_workout_sessions", ids.session, "INSERT", () =>
+  await expectOnBoth(sportInboxA, sportInboxB, "sport_workout_sessions", ids.session, "INSERT", () =>
     a.from("sport_workout_sessions").insert({
       id: ids.session, user_id: userId, program_id: ids.program,
       name: namePrefix + " Session", is_temporary: false,
@@ -254,7 +254,7 @@ try {
   );
   await assertReadable(b, "sport_workout_sessions", ids.session);
 
-  await expectOnBoth(stateInboxA, stateInboxB, "sport_program_items", ids.programItem, "INSERT", () =>
+  await expectOnBoth(sportInboxA, sportInboxB, "sport_program_items", ids.programItem, "INSERT", () =>
     a.from("sport_program_items").insert({
       id: ids.programItem, program_id: ids.program, exercise_id: ids.exercise,
       position: 0, sets: 3, reps: 10, weight: 20, rest_sec: 90,
@@ -262,7 +262,7 @@ try {
   );
   await assertReadable(b, "sport_program_items", ids.programItem);
 
-  await expectOnBoth(stateInboxA, stateInboxB, "sport_workout_exercises", ids.workoutExercise, "INSERT", () =>
+  await expectOnBoth(sportInboxA, sportInboxB, "sport_workout_exercises", ids.workoutExercise, "INSERT", () =>
     a.from("sport_workout_exercises").insert({
       id: ids.workoutExercise, session_id: ids.session, exercise_id: ids.exercise,
       position: 0, note: "E2E insert",
@@ -270,7 +270,7 @@ try {
   );
   await assertReadable(b, "sport_workout_exercises", ids.workoutExercise);
 
-  await expectOnBoth(stateInboxA, stateInboxB, "sport_workout_sets", ids.workoutSet, "INSERT", () =>
+  await expectOnBoth(sportInboxA, sportInboxB, "sport_workout_sets", ids.workoutSet, "INSERT", () =>
     a.from("sport_workout_sets").insert({
       id: ids.workoutSet, workout_exercise_id: ids.workoutExercise,
       set_number: 1, reps: 10, weight: 20, done: true,
@@ -278,7 +278,7 @@ try {
   );
   await assertReadable(b, "sport_workout_sets", ids.workoutSet);
 
-  await expectOnBoth(stateInboxA, stateInboxB, "sport_progression_targets", ids.progressionTarget, "INSERT", () =>
+  await expectOnBoth(sportInboxA, sportInboxB, "sport_progression_targets", ids.progressionTarget, "INSERT", () =>
     a.from("sport_progression_targets").insert({
       id: ids.progressionTarget, user_id: userId, exercise_id: ids.exercise,
       based_on_session_id: ids.session, target_sets: 3, target_reps: 10,
@@ -298,7 +298,7 @@ try {
     ["sport_progression_targets", ids.progressionTarget, { target_reps: 11 }],
   ];
   for (const [table, id, patch] of updates) {
-    await expectOnBoth(stateInboxA, stateInboxB, table, id, "UPDATE", () =>
+    await expectOnBoth(sportInboxA, sportInboxB, table, id, "UPDATE", () =>
       a.from(table).update(patch).eq("id", id).select("id").single(),
     );
     await assertReadable(b, table, id);
@@ -315,7 +315,7 @@ try {
     ["sport_exercises", ids.exercise],
   ];
   for (const [table, id] of deletes) {
-    await expectOnBoth(stateInboxA, stateInboxB, table, id, "DELETE", () =>
+    await expectOnBoth(sportInboxA, sportInboxB, table, id, "DELETE", () =>
       a.from(table).delete().eq("id", id).select("id").single(),
     );
   }
