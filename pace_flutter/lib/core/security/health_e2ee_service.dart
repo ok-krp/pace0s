@@ -175,9 +175,21 @@ class HealthE2eeService {
     }
 
     final owner = _userId();
+    final existingDevices = await client
+        .from('health_e2ee_devices')
+        .select('id')
+        .eq('user_id', owner)
+        .isFilter('revoked_at', null);
+    _userId();
+    if (existingDevices.isNotEmpty) {
+      throw StateError(
+        'Un appareil Santé est déjà actif pour ce compte. Associez ce nouvel appareil à la clé Santé existante avant de lancer la synchronisation.',
+      );
+    }
+
     final publicKey = await devicePublicKey();
     _userId();
-    final row = await client.from('health_e2ee_devices').insert({
+    final row = await client.from('health_e2ee_devices').insert({}
       'user_id': owner,
       'device_name': deviceName,
       'public_key': publicKey,

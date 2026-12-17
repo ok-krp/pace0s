@@ -26,6 +26,7 @@ class _HealthPageState extends State<HealthPage> {
   bool _busy = false;
   bool _cloudPullFailed = false;
   bool _cloudPushFailed = false;
+  String? _cloudSyncMessage;
   String? _localSamplesUserId;
   List<PaceHealthSample> _localSamples = const [];
   List<PaceHealthSample> _samples = const [];
@@ -64,6 +65,20 @@ class _HealthPageState extends State<HealthPage> {
       _currentUserId == userId &&
       widget.localStore.currentAccountId == userId;
 
+  String _healthCloudErrorMessage(Object error) {
+    final message = error.toString().toLowerCase();
+    if (message.contains('already active') ||
+        message.contains('associez') ||
+        message.contains('pair') ||
+        message.contains('provision')) {
+      return 'Ce compte possède déjà un appareil Santé actif. Associez ce nouvel appareil à la clé Santé existante avant de synchroniser l’historique.';
+    }
+    if (message.contains('revoked') || message.contains('révoqué')) {
+      return 'Cet appareil Santé a été révoqué. Réassociez-le depuis un appareil encore autorisé.';
+    }
+    return 'La synchronisation chiffrée Santé est indisponible. Les mesures locales sont conservées et pourront être synchronisées après résolution du problème.';
+  }
+
   Future<(bool, bool)> _readConsents(String userId) async {
     final client = widget.sync.client;
     if (client == null || !_isCurrentUser(userId)) return (false, false);
@@ -86,6 +101,7 @@ class _HealthPageState extends State<HealthPage> {
           _samples = const [];
           _cloudPullFailed = false;
           _cloudPushFailed = false;
+          _cloudSyncMessage = null;
         });
       }
       return;
@@ -114,6 +130,7 @@ class _HealthPageState extends State<HealthPage> {
             _samples = const [];
             _cloudPullFailed = false;
             _cloudPushFailed = false;
+            _cloudSyncMessage = null;
           });
         }
         return;
@@ -266,8 +283,9 @@ class _HealthPageState extends State<HealthPage> {
           await e2ee.uploadSamples(_localSamples);
           if (!_isCurrentUser(userId)) return;
           _cloudPushFailed = false;
-        } catch (_) {
+        } catch (error) {
           // Keep the failure visible and retry on the next bounded refresh.
+          _cloudSyncMessage = _healthCloudErrorMessage(error);
         }
       }
       final encryptedSamples = await e2ee.pullAndDecryptSamples();
@@ -281,9 +299,10 @@ class _HealthPageState extends State<HealthPage> {
         setState(() {
           _samples = merged;
           _cloudPullFailed = false;
+          _cloudSyncMessage = null;
         });
       }
-    } catch (_) {
+    } catch (error) {
       // Never discard local HealthKit/Health Connect data because the cloud
       // key is not paired yet or the encrypted endpoint is temporarily offline.
       if (mounted && _isCurrentUser(userId)) {
@@ -292,8 +311,10 @@ class _HealthPageState extends State<HealthPage> {
             _localSamplesUserId = userId;
             _localSamples = const [];
             _samples = const [];
+            _cloudSyncMessage = 'Impossible de vérifier les autorisations Santé. La synchronisation cloud reste désactivée.';
           } else {
             _samples = List<PaceHealthSample>.from(_localSamples);
+            _cloudSyncMessage = _healthCloudErrorMessage(error);
           }
           _cloudPullFailed = true;
         });
@@ -389,8 +410,9 @@ class _HealthPageState extends State<HealthPage> {
               localSamples: localSamples,
               encryptedSamples: encryptedSamples,
             );
-          } catch (_) {
+          } catch (error) {
             cloudPullFailed = true;
+            _cloudSyncMessage = _healthCloudErrorMessage(error);
           }
         } else {
           cloudPullFailed = true;
@@ -408,6 +430,7 @@ class _HealthPageState extends State<HealthPage> {
         _available = available && permitted;
         _samples = mergedSamples;
         _cloudPullFailed = cloudPullFailed;
+        if (!cloudPullFailed && !_cloudPushFailed) _cloudSyncMessage = null;
         _busy = false;
       });
 
@@ -424,9 +447,10 @@ class _HealthPageState extends State<HealthPage> {
           ),
         );
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && _isCurrentUser(userId)) {
         setState(() {
+          _cloudSyncMessage = _healthCloudErrorMessage(error);
           _busy = false;
           _available = false;
           _localSamplesUserId = userId;
@@ -457,7 +481,8 @@ class _HealthPageState extends State<HealthPage> {
                 ),
                 subtitle: Text(
                   (_cloudPullFailed || _cloudPushFailed)
-                      ? 'Mesures locales affichées ; synchronisation chiffrée à réessayer.'
+                      ? (_cloudSyncMessage ??
+                          'Mesures locales affichées ; synchronisation chiffrée à réessayer.')
                       : 'Pace ne crée aucune donnée de santé artificielle.',
                 ),
                 trailing: _busy

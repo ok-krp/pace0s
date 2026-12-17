@@ -507,6 +507,16 @@ includes(flutterHealthE2ee, "HealthE2eeStorageKeys.accountScoped(entry.key, owne
 includes(flutterHealthE2ee, "client.auth.currentUser?.id != owner", "Health E2EE operations must be pinned to the creating account");
 includes(flutterHealthE2ee, "_storageKey(_deviceKey)", "Device private keys must be account scoped");
 includes(flutterHealthE2ee, "_storageKey(_masterPrefix + version.toString())", "Health master keys must be account scoped");
+const flutterHealthRegister = flutterHealthE2ee.slice(
+  flutterHealthE2ee.indexOf("Future<String> ensureRegisteredDevice"),
+  flutterHealthE2ee.indexOf("Future<String?> registeredDeviceId"),
+);
+includes(flutterHealthRegister, "existingDevices.isNotEmpty", "Native Health must refuse to add an unpaired second device");
+includes(flutterHealthRegister, "Associez ce nouvel appareil à la clé Santé existante", "Native Health must explain how a second device gets provisioned");
+includes(flutterHealthRegister, ".isFilter('revoked_at', null)", "Only an active existing Health device blocks first-device registration");
+includes(flutterHealthPage, "_healthCloudErrorMessage", "Native Health must surface an actionable E2EE pairing/provisioning error");
+includes(flutterHealthPage, "_cloudSyncMessage", "Native Health must display the cloud pairing status beside local measurements");
+includes(webHealthSources, "Ce navigateur doit être associé à la clé Santé existante", "Web Apple Health must not hide a missing E2EE pairing behind a generic upload error");
 includes(flutterHealthPairing, "HealthE2eeStorageKeys.pairing(", "Pairing secrets and ephemeral keys must be account scoped");
 const webHealthCrypto = read("src/lib/health.crypto.ts");
 const webHealthKeyManagement = read("src/lib/health.key-management.ts");
