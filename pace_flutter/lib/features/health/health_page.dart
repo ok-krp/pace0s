@@ -25,6 +25,7 @@ class _HealthPageState extends State<HealthPage> {
   bool? _available;
   bool _busy = false;
   bool _cloudPullFailed = false;
+  bool _cloudPushFailed = false;
   String? _localSamplesUserId;
   List<PaceHealthSample> _localSamples = const [];
   List<PaceHealthSample> _samples = const [];
@@ -253,8 +254,17 @@ class _HealthPageState extends State<HealthPage> {
 
       final client = widget.sync.client;
       if (client == null) return;
-      final encryptedSamples =
-          await HealthE2eeService(client: client).pullAndDecryptSamples();
+      final e2ee = HealthE2eeService(client: client);
+      if (_cloudPushFailed && _localSamples.isNotEmpty) {
+        try {
+          await e2ee.uploadSamples(_localSamples);
+          if (!_isCurrentUser(userId)) return;
+          _cloudPushFailed = false;
+        } catch (_) {
+          // Keep the failure visible and retry on the next bounded refresh.
+        }
+      }
+      final encryptedSamples = await e2ee.pullAndDecryptSamples();
       if (!_isCurrentUser(userId)) return;
 
       final merged = mergeHealthSampleSources(
@@ -355,8 +365,12 @@ class _HealthPageState extends State<HealthPage> {
           if (permitted && localSamples.isNotEmpty) {
             try {
               await e2ee.uploadSamples(localSamples);
+              if (!_isCurrentUser(userId)) return;
+              _cloudPushFailed = false;
             } catch (_) {
-              // Keep local samples visible and attempt the cloud pull anyway.
+              // Keep local samples visible and retry their idempotent upload
+              // during the next consented cloud reconciliation.
+              _cloudPushFailed = true;
             }
             if (!_isCurrentUser(userId)) return;
           }
@@ -395,7 +409,7 @@ class _HealthPageState extends State<HealthPage> {
             content: Text('Données lues localement. Activez la synchronisation santé cloud pour les partager entre appareils.'),
           ),
         );
-      } else if (cloudPullFailed && mounted) {
+      } else if ((cloudPullFailed || _cloudPushFailed) && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Les mesures locales restent disponibles ; la lecture Santé chiffrée du cloud est indisponible pour le moment.'),
@@ -434,7 +448,7 @@ class _HealthPageState extends State<HealthPage> {
                       : 'Health Connect / HealthKit non vérifié',
                 ),
                 subtitle: Text(
-                  _cloudPullFailed
+                  (_cloudPullFailed || _cloudPushFailed)
                       ? 'Mesures locales affichées ; synchronisation chiffrée à réessayer.'
                       : 'Pace ne crée aucune donnée de santé artificielle.',
                 ),
