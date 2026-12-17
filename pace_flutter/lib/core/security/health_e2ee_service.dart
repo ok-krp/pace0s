@@ -99,6 +99,7 @@ class HealthE2eeService {
     await _migrateLegacyStorageIfOwned();
     final storageKey = _storageKey(_versionKey);
     final cached = await _secureStorage.read(key: storageKey);
+    _userId();
     if (cached != null) return int.parse(cached);
     final owner = _userId();
     final row = await client.from('health_e2ee_key_versions').select('current_key_version').eq('user_id', owner).maybeSingle();
@@ -129,6 +130,7 @@ class HealthE2eeService {
         .select('id')
         .eq('user_id', _userId())
         .isFilter('revoked_at', null);
+    _userId();
 
     if (devices.length == 1) {
       await _masterKey(version);
@@ -266,6 +268,7 @@ class HealthE2eeService {
     final rows = await client.from('health_samples_e2ee')
         .select('id,ciphertext,nonce,algorithm,key_version,created_at,dedupe_hash')
         .eq('user_id', _userId()).order('created_at', ascending: false).limit(limit);
+    _userId();
 
     final result = <Map<String, dynamic>>[];
     for (final raw in rows) {
@@ -332,7 +335,9 @@ class HealthE2eeService {
       });
     }
 
+    _userId();
     await client.from('health_samples_e2ee').upsert(records, onConflict: 'user_id,dedupe_hash');
+    _userId();
     return records.length;
   }
 
@@ -355,6 +360,7 @@ class HealthE2eeService {
       },
     };
 
+    _userId();
     await client.from('health_e2ee_key_envelopes').insert({
       'user_id': _userId(),
       'device_id': targetDeviceId,
@@ -364,11 +370,13 @@ class HealthE2eeService {
       'algorithm': 'ECDH-P256/AES-256-KW/KEY-BUNDLE-V1',
       'key_version': version,
     });
+    _userId();
     return bundle;
   }
 
   Future<KeyPair> _deviceKeyPair() async {
     final encoded = await _secureStorage.read(key: _storageKey(_deviceKey));
+    _userId();
     if (encoded != null) {
       final value = jsonDecode(encoded) as Map<String, dynamic>;
       return EcKeyPairData(

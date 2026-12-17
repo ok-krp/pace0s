@@ -16,8 +16,10 @@ void main() {
     expect(keyA, isNot(keyB));
   });
 
-  test('rejects empty account IDs and invalid pairing identifiers', () {
+  test('rejects empty, multiline account IDs and invalid pairing identifiers', () {
     expect(() => HealthE2eeStorageKeys.accountScoped('pace.health.e2ee.device.id.v1', '  '), throwsArgumentError);
+    expect(() => HealthE2eeStorageKeys.accountScoped('pace.health.e2ee.device.id.v1', 'user\na'), throwsArgumentError);
+    expect(() => HealthE2eeStorageKeys.accountScoped('pace.health.e2ee.device.id.v1', 'user\ra'), throwsArgumentError);
     expect(() => HealthE2eeStorageKeys.pairing('prefix.', 'user-a', '', 'secret'), throwsArgumentError);
   });
 }

@@ -87,15 +87,31 @@ class HealthE2eePairing {
   }
 
   Future<void> persistEphemeralKeyPair(String sessionId, KeyPair pair) async {
+    _userId();
     final d=await pair.extract(); if(d is! EcKeyPairData) throw StateError('Invalid P-256 pairing key.');
+    _userId();
     await _secureStorage.write(key:_key(sessionId,'ephemeral'),value:jsonEncode({'d':_b64Url(d.d),'x':_b64Url(d.x),'y':_b64Url(d.y)}),aOptions:const AndroidOptions(encryptedSharedPreferences:true));
+    _userId();
   }
   Future<KeyPair?> readEphemeralKeyPair(String sessionId) async {
-    final v=await _secureStorage.read(key:_key(sessionId,'ephemeral')); if(v==null) return null; final m=jsonDecode(v) as Map<String,dynamic>;
+    _userId();
+    final v=await _secureStorage.read(key:_key(sessionId,'ephemeral'));
+    _userId();
+    if(v==null) return null;
+    final m=jsonDecode(v) as Map<String,dynamic>;
     return EcKeyPairData(d:_b64UrlDecode(m['d'] as String),x:_b64UrlDecode(m['x'] as String),y:_b64UrlDecode(m['y'] as String),type:KeyPairType.p256,debugLabel:'Pace health E2EE pairing ephemeral key');
   }
-  Future<void> persistSecret(String sessionId,String secret) => _secureStorage.write(key:_key(sessionId,'secret'),value:secret,aOptions:const AndroidOptions(encryptedSharedPreferences:true));
-  Future<String?> readSecret(String sessionId) => _secureStorage.read(key:_key(sessionId,'secret'));
+  Future<void> persistSecret(String sessionId,String secret) async {
+    _userId();
+    await _secureStorage.write(key:_key(sessionId,'secret'),value:secret,aOptions:const AndroidOptions(encryptedSharedPreferences:true));
+    _userId();
+  }
+  Future<String?> readSecret(String sessionId) async {
+    _userId();
+    final value = await _secureStorage.read(key:_key(sessionId,'secret'));
+    _userId();
+    return value;
+  }
 
   Future<List<int>> derivePairingBits({required List<int> sharedSecret, required HealthPairingContext context, required String purpose}) async {
     if(purpose!='wrap' && purpose!='sas') throw ArgumentError.value(purpose,'purpose');
@@ -141,7 +157,13 @@ class HealthE2eePairing {
   static String _b64Url(List<int> b)=>base64Url.encode(b).replaceAll('=','');
   static List<int> _b64UrlDecode(String v){final n=v.replaceAll('-','+').replaceAll('_','/');return base64Decode(n.padRight((n.length+3)~/4*4,'='));}
   static String _hex(List<int> b)=>b.map((x)=>x.toRadixString(16).padLeft(2,'0')).join();
-  Future<void> _clear(String id) async {await _secureStorage.delete(key:_key(id,'ephemeral'));await _secureStorage.delete(key:_key(id,'secret'));}
+  Future<void> _clear(String id) async {
+    _userId();
+    await _secureStorage.delete(key:_key(id,'ephemeral'));
+    _userId();
+    await _secureStorage.delete(key:_key(id,'secret'));
+    _userId();
+  }
 }
 
 String _canonicalPublicKey(Map<String,dynamic> key){if(key['kty']!='EC'||key['crv']!='P-256'||key['x'] is! String||key['y'] is! String) throw StateError('Invalid ECDH P-256 public key.'); return jsonEncode({'crv':key['crv'],'kty':key['kty'],'x':key['x'],'y':key['y']});}

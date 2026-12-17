@@ -8,7 +8,7 @@ class HealthE2eeStorageKeys {
 
   static String accountScoped(String key, String userId) {
     final accountId = userId.trim();
-    if (accountId.isEmpty || accountId.contains(RegExp(r'[\\r\\n]'))) {
+    if (accountId.isEmpty || accountId.contains('\n') || accountId.contains('\r')) {
       throw ArgumentError.value(userId, 'userId', 'A non-empty account ID is required.');
     }
     return '$key.account.$accountId';
