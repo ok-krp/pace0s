@@ -116,7 +116,7 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
     } else {
       stage = "storage_download";
       const downloadStartedAt = Date.now();
-      const { data: file, error: downloadError } = await context.supabase.storage.from(PHOTO_BUCKET).download(path!);
+      const { data: file, error: downloadError } = await context.storage.from(PHOTO_BUCKET).download(path!);
       if (downloadError || !file) {
         console.warn("[nutrition-ai] authenticated photo download failed", {
           errorName: downloadError?.name ?? "MissingFile",
@@ -194,7 +194,7 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
     if (path) {
       try {
         await Promise.race([
-          context.supabase.storage.from(PHOTO_BUCKET).remove([path]).then(({ error }) => {
+          context.storage.from(PHOTO_BUCKET).remove([path]).then(({ error }) => {
             if (error) throw error;
           }),
           new Promise<void>((resolve) => setTimeout(resolve, 300)),
