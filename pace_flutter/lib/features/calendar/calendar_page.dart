@@ -12,6 +12,25 @@ class CalendarPage extends StatefulWidget {
 }
 
 class _CalendarPageState extends State<CalendarPage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.localStore.addChangeListener(_onLocalStoreChange);
+  }
+
+  @override
+  void dispose() {
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
+    super.dispose();
+  }
+
+  void _onLocalStoreChange(String key) {
+    if (!mounted) return;
+    if (key == '*' || key == 'pace.calendar.events') {
+      setState(() {});
+    }
+  }
+
   List<Map<String, dynamic>> _events() {
     final raw = widget.localStore.read('pace.calendar.events');
     if (raw is! List) return [];
