@@ -63,6 +63,49 @@ CREATE TABLE public.sport_workout_sets (
   workout_exercise_id uuid NOT NULL REFERENCES public.sport_workout_exercises(id) ON DELETE CASCADE
 );
 
+-- Reproduce the two legacy triggers currently installed on PaceOS Preview.
+-- The migration must safely replace the function and expand coverage.
+CREATE FUNCTION pace_private.broadcast_sport_data_changed()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $legacy$
+DECLARE
+  v_user_id uuid;
+  v_record_id uuid;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    v_user_id := OLD.user_id;
+    v_record_id := OLD.id;
+  ELSE
+    v_user_id := NEW.user_id;
+    v_record_id := NEW.id;
+  END IF;
+
+  PERFORM realtime.send(
+    pg_catalog.jsonb_build_object('table', TG_TABLE_NAME, 'id', v_record_id, 'operation', TG_OP),
+    'sport_data_changed',
+    'pace-user-state:' || v_user_id::text,
+    true
+  );
+  RETURN NULL;
+END;
+$legacy$;
+
+REVOKE ALL ON FUNCTION pace_private.broadcast_sport_data_changed()
+  FROM PUBLIC, anon, authenticated;
+
+CREATE TRIGGER sport_workout_sessions_broadcast_event
+  AFTER INSERT OR UPDATE OR DELETE ON public.sport_workout_sessions
+  FOR EACH ROW EXECUTE FUNCTION pace_private.broadcast_sport_data_changed();
+CREATE TRIGGER sport_progression_targets_broadcast_event
+  AFTER INSERT OR UPDATE OR DELETE ON public.sport_progression_targets
+  FOR EACH ROW EXECUTE FUNCTION pace_private.broadcast_sport_data_changed();
+
+-- Applying the new migration must upgrade the old trigger set cleanly.
+\ir ../supabase/migrations/20261212220000_broadcast_sport_data_changes.sql
+-- Re-apply once to verify DROP/CREATE idempotence.
 \ir ../supabase/migrations/20261212220000_broadcast_sport_data_changes.sql
 
 DO $verify$
