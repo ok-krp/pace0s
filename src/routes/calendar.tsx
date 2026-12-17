@@ -39,8 +39,15 @@ function CalendarPage() {
   for (let i = 1; i <= daysInMonth; i++) cells.push(new Date(year, month, i).toISOString().slice(0, 10));
   const monthName = cursor.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
   const eventsByDay = new Map<string, CalendarEvent[]>();
-  for (const event of events) {
-    if (!event || typeof event.id !== "string" || typeof event.date !== "string") continue;
+  const safeEvents = Array.isArray(events)
+    ? events.filter((event): event is CalendarEvent =>
+        Boolean(event) &&
+        typeof event.id === "string" &&
+        typeof event.title === "string" &&
+        typeof event.date === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(event.date))
+    : [];
+  for (const event of safeEvents) {
     const dayEvents = eventsByDay.get(event.date) ?? [];
     dayEvents.push(event);
     eventsByDay.set(event.date, dayEvents);
