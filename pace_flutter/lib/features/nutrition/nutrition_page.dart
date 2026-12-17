@@ -15,6 +15,27 @@ class NutritionPage extends StatefulWidget {
 }
 
 class _NutritionPageState extends State<NutritionPage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.localStore.addChangeListener(_onLocalStoreChange);
+  }
+
+  @override
+  void dispose() {
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
+    super.dispose();
+  }
+
+  void _onLocalStoreChange(String key) {
+    if (!mounted) return;
+    if (key == '*' ||
+        key == 'pace.nutrition.items' ||
+        key == 'pace.nutrition.totals') {
+      setState(() {});
+    }
+  }
+
   String _todayKey() {
     final now = DateTime.now();
     return '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
