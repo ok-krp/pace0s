@@ -7,10 +7,12 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 import '../platform/health_adapter.dart';
 import 'health_aes_key_wrap.dart';
+import 'health_e2ee_storage_keys.dart';
 
 class HealthE2eeService {
   HealthE2eeService({required this.client, FlutterSecureStorage? secureStorage})
-      : _secureStorage = secureStorage ?? const FlutterSecureStorage();
+      : _secureStorage = secureStorage ?? const FlutterSecureStorage(),
+        _ownerUserId = client.auth.currentUser?.id;
 
   static const _algorithm = 'AES-256-GCM';
   static const _deviceAlgorithm = 'ECDH-P256';
@@ -24,22 +26,85 @@ class HealthE2eeService {
 
   final SupabaseClient client;
   final FlutterSecureStorage _secureStorage;
+  final String? _ownerUserId;
+  Future<void>? _legacyMigration;
+  bool _legacyDeviceRevoked = false;
   final AesGcm _aes = AesGcm.with256bits();
   final Ecdh _ecdh = Ecdh.p256(length: 32);
   final Hmac _hmac = Hmac.sha256();
 
   String _userId() {
-    final id = client.auth.currentUser?.id;
-    if (id == null) throw StateError('Un compte connecté est requis.');
-    return id;
+    final owner = _ownerUserId;
+    if (owner == null) throw StateError('Un compte connecté est requis.');
+    if (client.auth.currentUser?.id != owner) {
+      throw StateError('Le compte a changé pendant une opération E2EE.');
+    }
+    return owner;
+  }
+
+  String _storageKey(String key) =>
+      HealthE2eeStorageKeys.accountScoped(key, _userId());
+
+  Future<void> _migrateLegacyStorageIfOwned() async {
+    final pending = _legacyMigration ??= _performLegacyStorageMigration();
+    try {
+      await pending;
+    } catch (_) {
+      _legacyMigration = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _performLegacyStorageMigration() async {
+    final owner = _userId();
+    // This is the one intentional legacy/global read. It is only adopted
+    // after RLS confirms that the referenced device belongs to this user.
+    final legacyDeviceId = await _secureStorage.read(key: _deviceIdKey);
+    if (legacyDeviceId == null || legacyDeviceId.isEmpty) return;
+
+    final legacyDevice = await client
+        .from('health_e2ee_devices')
+        .select('id,user_id,revoked_at')
+        .eq('id', legacyDeviceId)
+        .maybeSingle();
+    _userId();
+
+    if (legacyDevice == null || legacyDevice['user_id'] != owner) return;
+    if (legacyDevice['revoked_at'] != null) {
+      _legacyDeviceRevoked = true;
+      return;
+    }
+
+    final all = await _secureStorage.readAll();
+    final legacyEntries = all.entries.where((entry) {
+      final key = entry.key;
+      return key == _deviceIdKey ||
+          key == _deviceKey ||
+          key == _versionKey ||
+          key == _dedupeKey ||
+          key.startsWith(_masterPrefix);
+    }).toList();
+
+    for (final entry in legacyEntries) {
+      final scopedKey = HealthE2eeStorageKeys.accountScoped(entry.key, owner);
+      final current = await _secureStorage.read(key: scopedKey);
+      if (current == null) {
+        await _secureStorage.write(key: scopedKey, value: entry.value);
+      }
+      await _secureStorage.delete(key: entry.key);
+    }
   }
 
   Future<int> currentKeyVersion() async {
-    final cached = await _secureStorage.read(key: _versionKey);
+    await _migrateLegacyStorageIfOwned();
+    final storageKey = _storageKey(_versionKey);
+    final cached = await _secureStorage.read(key: storageKey);
     if (cached != null) return int.parse(cached);
-    final row = await client.from('health_e2ee_key_versions').select('current_key_version').eq('user_id', _userId()).maybeSingle();
+    final owner = _userId();
+    final row = await client.from('health_e2ee_key_versions').select('current_key_version').eq('user_id', owner).maybeSingle();
+    _userId();
     final version = row == null ? 1 : int.parse(row['current_key_version'].toString());
-    await _secureStorage.write(key: _versionKey, value: version.toString());
+    await _secureStorage.write(key: storageKey, value: version.toString());
     return version;
   }
 
@@ -48,7 +113,7 @@ class HealthE2eeService {
     await ensureRegisteredDevice(deviceName: deviceName);
 
     if (await _readMasterKey(version) != null) {
-      if (await _secureStorage.read(key: _dedupeKey) == null) {
+      if (await _secureStorage.read(key: _storageKey(_dedupeKey)) == null) {
         await _dedupeRootKey();
       }
       return;
@@ -77,20 +142,55 @@ class HealthE2eeService {
   }
 
   Future<String> ensureRegisteredDevice({String deviceName = 'Pace Flutter'}) async {
-    final existing = await _secureStorage.read(key: _deviceIdKey);
-    if (existing != null && existing.isNotEmpty) return existing;
+    await _migrateLegacyStorageIfOwned();
+    if (_legacyDeviceRevoked) {
+      throw StateError('Cet appareil a été révoqué. Utilisez un appareil actif pour le réassocier.');
+    }
+    final storageKey = _storageKey(_deviceIdKey);
+    final existing = await _secureStorage.read(key: storageKey);
+    if (existing != null && existing.isNotEmpty) {
+      final registered = await client
+          .from('health_e2ee_devices')
+          .select('id,user_id,public_key,revoked_at')
+          .eq('id', existing)
+          .maybeSingle();
+      _userId();
+      if (registered == null || registered['user_id'] != _userId()) {
+        throw StateError('L’appareil Santé enregistré ne correspond pas au compte connecté.');
+      }
+      if (registered['revoked_at'] != null) {
+        throw StateError('Cet appareil a été révoqué. Utilisez un appareil actif pour le réassocier.');
+      }
+      final remoteKey = Map<String, dynamic>.from(registered['public_key'] as Map);
+      final localKey = await devicePublicKey();
+      if (remoteKey['kty'] != localKey['kty'] ||
+          remoteKey['crv'] != localKey['crv'] ||
+          remoteKey['x'] != localKey['x'] ||
+          remoteKey['y'] != localKey['y']) {
+        throw StateError('La clé privée E2EE locale ne correspond plus à cet appareil.');
+      }
+      return existing;
+    }
+
+    final owner = _userId();
+    final publicKey = await devicePublicKey();
+    _userId();
     final row = await client.from('health_e2ee_devices').insert({
-      'user_id': _userId(),
+      'user_id': owner,
       'device_name': deviceName,
-      'public_key': await devicePublicKey(),
+      'public_key': publicKey,
       'algorithm': _deviceAlgorithm,
     }).select('id').single();
+    _userId();
     final id = row['id'] as String;
-    await _secureStorage.write(key: _deviceIdKey, value: id);
+    await _secureStorage.write(key: storageKey, value: id);
     return id;
   }
 
-  Future<String?> registeredDeviceId() => _secureStorage.read(key: _deviceIdKey);
+  Future<String?> registeredDeviceId() async {
+    await _migrateLegacyStorageIfOwned();
+    return _secureStorage.read(key: _storageKey(_deviceIdKey));
+  }
 
   Future<Map<String, dynamic>> devicePublicKey() async {
     final data = await (await _deviceKeyPair()).extract();
@@ -155,7 +255,7 @@ class HealthE2eeService {
       if (version > highest) highest = version;
     }
 
-    await _secureStorage.write(key: _versionKey, value: highest.toString());
+    await _secureStorage.write(key: _storageKey(_versionKey), value: highest.toString());
     return highest;
   }
 
@@ -268,7 +368,7 @@ class HealthE2eeService {
   }
 
   Future<KeyPair> _deviceKeyPair() async {
-    final encoded = await _secureStorage.read(key: _deviceKey);
+    final encoded = await _secureStorage.read(key: _storageKey(_deviceKey));
     if (encoded != null) {
       final value = jsonDecode(encoded) as Map<String, dynamic>;
       return EcKeyPairData(
@@ -283,7 +383,7 @@ class HealthE2eeService {
     final pair = await _ecdh.newKeyPair();
     final data = await pair.extract();
     await _secureStorage.write(
-      key: _deviceKey,
+      key: _storageKey(_deviceKey),
       value: jsonEncode({'kty': 'EC', 'crv': 'P-256', 'd': _b64Url(data.d), 'x': _b64Url(data.x), 'y': _b64Url(data.y)}),
       aOptions: const AndroidOptions(encryptedSharedPreferences: true),
     );
@@ -331,7 +431,7 @@ class HealthE2eeService {
   }
 
   Future<List<int>> _dedupeRootKey() async {
-    final existing = await _secureStorage.read(key: _dedupeKey);
+    final existing = await _secureStorage.read(key: _storageKey(_dedupeKey));
     if (existing != null) return base64Decode(existing);
     final master = await _masterKey(1);
     final root = await Hkdf(hmac: Hmac.sha256(), outputLength: 32).deriveKey(
@@ -353,7 +453,7 @@ class HealthE2eeService {
   }
 
   Future<List<int>> readDedupeRootKeyForPairing() async {
-    final encoded = await _secureStorage.read(key: _dedupeKey);
+    final encoded = await _secureStorage.read(key: _storageKey(_dedupeKey));
     if (encoded == null) {
       throw StateError('Dedupe Root Key is not available on this device.');
     }
@@ -369,19 +469,19 @@ class HealthE2eeService {
     await _storeDedupeRootKey(dedupeRootKey);
     final current = await currentKeyVersion();
     if (masterVersion > current) {
-      await _secureStorage.write(key: _versionKey, value: masterVersion.toString());
+      await _secureStorage.write(key: _storageKey(_versionKey), value: masterVersion.toString());
     }
   }
 
   Future<List<int>?> _readMasterKey(int version) async {
-    final value = await _secureStorage.read(key: _masterPrefix + version.toString());
+    final value = await _secureStorage.read(key: _storageKey(_masterPrefix + version.toString()));
     return value == null ? null : base64Decode(value);
   }
 
   Future<void> _storeMasterKey(int version, List<int> bytes) async {
     if (bytes.length != 32) throw StateError('Health Master Key must be 256 bits.');
     await _secureStorage.write(
-      key: _masterPrefix + version.toString(),
+      key: _storageKey(_masterPrefix + version.toString()),
       value: base64Encode(bytes),
       aOptions: const AndroidOptions(encryptedSharedPreferences: true),
     );
@@ -389,7 +489,7 @@ class HealthE2eeService {
 
   Future<void> _storeDedupeRootKey(List<int> bytes) async {
     if (bytes.length != 32) throw StateError('Dedupe Root Key must be 256 bits.');
-    await _secureStorage.write(key: _dedupeKey, value: base64Encode(bytes));
+    await _secureStorage.write(key: _storageKey(_dedupeKey), value: base64Encode(bytes));
   }
 
   static String _hex(List<int> bytes) =>

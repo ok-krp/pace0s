@@ -499,6 +499,16 @@ includes(flutterHealthPage, "PostgresChangeEvent.update");
 includes(flutterHealthPage, "Timer.periodic(const Duration(minutes: 1)", "Native Health must periodically reconcile deletions without subscribing to unscoped DELETE payloads");
 includes(flutterHealthPage, "mergeHealthSampleSources", "Local and encrypted Health samples must be merged before rendering");
 excludes(flutterHealthPage, "localStore.write(", "Decrypted plaintext Health samples must never be written to generic local sync state");
+const flutterHealthE2ee = read("pace_flutter/lib/core/security/health_e2ee_service.dart");
+const flutterHealthPairing = read("pace_flutter/lib/core/security/health_e2ee_pairing.dart");
+const flutterHealthStorageKeys = read("pace_flutter/lib/core/security/health_e2ee_storage_keys.dart");
+includes(flutterHealthStorageKeys, "accountScoped");
+includes(flutterHealthE2ee, "HealthE2eeStorageKeys.accountScoped(entry.key, owner)", "Legacy E2EE keys migrate only after the registered device is confirmed as owned by the active account");
+includes(flutterHealthE2ee, "client.auth.currentUser?.id != owner", "Health E2EE operations must be pinned to the creating account");
+includes(flutterHealthE2ee, "_storageKey(_deviceKey)", "Device private keys must be account scoped");
+includes(flutterHealthE2ee, "_storageKey(_masterPrefix + version.toString())", "Health master keys must be account scoped");
+includes(flutterHealthPairing, "HealthE2eeStorageKeys.pairing(", "Pairing secrets and ephemeral keys must be account scoped");
+
 
 // Native Flutter must use the account-scoped CAS protocol and server timestamps.
 includes(flutterLocalStore, "activateAccount");

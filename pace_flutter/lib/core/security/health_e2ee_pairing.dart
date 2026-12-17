@@ -8,6 +8,7 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 import 'health_aes_key_wrap.dart';
 import 'health_e2ee_service.dart';
+import 'health_e2ee_storage_keys.dart';
 
 class HealthPairingContext {
   const HealthPairingContext({required this.sessionId, required this.challenge, required this.senderDeviceId, required this.recipientDeviceId, required this.keyVersion, required this.senderEphemeralPublicKey, required this.recipientEphemeralPublicKey});
@@ -23,12 +24,24 @@ class HealthPairingSessionMaterial {
 }
 
 class HealthE2eePairing {
-  HealthE2eePairing({required this.client, required this.healthE2ee, FlutterSecureStorage? secureStorage}) : _secureStorage = secureStorage ?? const FlutterSecureStorage();
+  HealthE2eePairing({required this.client, required this.healthE2ee, FlutterSecureStorage? secureStorage})
+      : _secureStorage = secureStorage ?? const FlutterSecureStorage(),
+        _ownerUserId = client.auth.currentUser?.id;
   static const protocolVersion = 'pace-health-pairing-v1';
   static const algorithm = 'ECDH-P256/HKDF-SHA256/AES-256-KW';
   static const _prefix = 'pace.health.e2ee.pairing.v1.';
   final SupabaseClient client; final HealthE2eeService healthE2ee; final FlutterSecureStorage _secureStorage;
+  final String? _ownerUserId;
   final Ecdh _ecdh = Ecdh.p256(length: 32);
+
+  String _userId() {
+    final owner = _ownerUserId;
+    if (owner == null) throw StateError('Un compte connecté est requis.');
+    if (client.auth.currentUser?.id != owner) {
+      throw StateError('Le compte a changé pendant une opération de couplage.');
+    }
+    return owner;
+  }
 
   Future<HealthPairingSessionMaterial> createSessionMaterial() async {
     final secret = _b64Url(_randomBytes(32));
@@ -43,20 +56,35 @@ class HealthE2eePairing {
     return {'kty':'EC','crv':'P-256','x':_b64Url(d.x),'y':_b64Url(d.y)};
   }
   Future<String> createSession({required String initiatorDeviceId, required String secretHash, required String challenge, required Map<String,dynamic> ephemeralPublicKey, int expiresInSeconds=300}) async {
+    _userId();
     final result = await client.rpc('create_pairing_session', params: {'p_initiator_device_id':initiatorDeviceId,'p_secret_hash':secretHash,'p_challenge':challenge,'p_ephemeral_pub':ephemeralPublicKey,'p_expires_in_seconds':expiresInSeconds});
+    _userId();
     return result as String;
   }
   Future<void> joinSession({required String sessionId, required String secret, required String recipientDeviceId, required Map<String,dynamic> ephemeralPublicKey}) async {
+    _userId();
     final joined = await client.rpc('join_pairing_session', params: {'p_session_id':sessionId,'p_secret_plaintext':secret,'p_recipient_device_id':recipientDeviceId,'p_ephemeral_pub':ephemeralPublicKey});
+    _userId();
     if (joined != true) throw StateError('Invalid pairing secret or session locked.');
   }
   Future<Map<String,dynamic>?> getSession(String sessionId) async {
+    _userId();
     final result = await client.rpc('get_pairing_session', params: {'p_session_id':sessionId});
+    _userId();
     if (result is! List || result.isEmpty) return null;
     return Map<String,dynamic>.from(result.first as Map);
   }
-  Future<void> confirmSession({required String sessionId, required String initiatorDeviceId}) => client.rpc('confirm_pairing_session', params: {'p_session_id':sessionId,'p_initiator_device_id':initiatorDeviceId}).then((_) {});
-  Future<void> completeSession({required String sessionId, required String recipientDeviceId}) async { await client.rpc('complete_pairing_session', params: {'p_session_id':sessionId,'p_recipient_device_id':recipientDeviceId}); await _clear(sessionId); }
+  Future<void> confirmSession({required String sessionId, required String initiatorDeviceId}) async {
+    _userId();
+    await client.rpc('confirm_pairing_session', params: {'p_session_id':sessionId,'p_initiator_device_id':initiatorDeviceId});
+    _userId();
+  }
+  Future<void> completeSession({required String sessionId, required String recipientDeviceId}) async {
+    _userId();
+    await client.rpc('complete_pairing_session', params: {'p_session_id':sessionId,'p_recipient_device_id':recipientDeviceId});
+    _userId();
+    await _clear(sessionId);
+  }
 
   Future<void> persistEphemeralKeyPair(String sessionId, KeyPair pair) async {
     final d=await pair.extract(); if(d is! EcKeyPairData) throw StateError('Invalid P-256 pairing key.');
@@ -100,14 +128,16 @@ class HealthE2eePairing {
     await healthE2ee.importPairingKeys(masterVersion:version,masterKey:master,dedupeRootKey:dedupe); return version;
   }
   Future<void> createEnvelope({required String sessionId,required String senderDeviceId,required String recipientDeviceId,required Map<String,dynamic> envelope,required int keyVersion}) async {
+    _userId();
     await client.rpc('create_pairing_envelope',params:{'p_session_id':sessionId,'p_sender_device_id':senderDeviceId,'p_recipient_device_id':recipientDeviceId,'p_envelope':jsonEncode(envelope),'p_key_version':keyVersion,'p_algorithm':algorithm});
+    _userId();
   }
   Future<List<int>> _shared(KeyPair privateKey,Map<String,dynamic> peer) async {
     if(peer['kty']!='EC'||peer['crv']!='P-256'||peer['x'] is! String||peer['y'] is! String) throw StateError('Invalid ECDH P-256 public key.');
     final remote=EcPublicKey(x:_b64UrlDecode(peer['x'] as String),y:_b64UrlDecode(peer['y'] as String),type:KeyPairType.p256); return (await _ecdh.sharedSecretKey(keyPair:privateKey,remotePublicKey:remote)).extractBytes();
   }
   static List<int> _randomBytes(int n){final r=Random.secure();return List<int>.generate(n,(_)=>r.nextInt(256));}
-  static String _key(String id,String suffix)=>'$_prefix$id.$suffix';
+  String _key(String id,String suffix) => HealthE2eeStorageKeys.pairing(_prefix, _userId(), id, suffix);
   static String _b64Url(List<int> b)=>base64Url.encode(b).replaceAll('=','');
   static List<int> _b64UrlDecode(String v){final n=v.replaceAll('-','+').replaceAll('_','/');return base64Decode(n.padRight((n.length+3)~/4*4,'='));}
   static String _hex(List<int> b)=>b.map((x)=>x.toRadixString(16).padLeft(2,'0')).join();
