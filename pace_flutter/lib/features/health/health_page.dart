@@ -129,9 +129,17 @@ class _HealthPageState extends State<HealthPage> {
       await _ensureCloudRealtime(userId);
       _scheduleCloudPull(userId);
     } catch (_) {
-      // Consent checks fail closed. Local platform samples remain visible only
-      // while the health_data consent for the active account is still valid.
+      // A consent lookup failure is not proof of consent. Fail closed and clear
+      // the in-memory projection until the current account can be verified.
       _detachCloudRealtime();
+      if (mounted && _isCurrentUser(userId)) {
+        setState(() {
+          _localSamplesUserId = userId;
+          _localSamples = const [];
+          _samples = const [];
+          _cloudPullFailed = true;
+        });
+      }
     }
   }
 
@@ -207,7 +215,7 @@ class _HealthPageState extends State<HealthPage> {
     _healthRealtimeUserId = null;
     final client = widget.sync.client;
     if (channel != null && client != null) {
-      unawaited(client.removeChannel(channel));
+      unawaited(client.removeChannel(channel).then((_) {}));
     }
   }
 
@@ -220,8 +228,10 @@ class _HealthPageState extends State<HealthPage> {
 
   Future<void> _pullCloudSamples(String userId) async {
     if (!_isCurrentUser(userId)) return;
+    var consentsVerified = false;
     try {
       final (healthConsent, cloudConsent) = await _readConsents(userId);
+      consentsVerified = true;
       if (!_isCurrentUser(userId)) return;
       if (!healthConsent || !cloudConsent) {
         if (!healthConsent) {
@@ -262,7 +272,13 @@ class _HealthPageState extends State<HealthPage> {
       // key is not paired yet or the encrypted endpoint is temporarily offline.
       if (mounted && _isCurrentUser(userId)) {
         setState(() {
-          _samples = List<PaceHealthSample>.from(_localSamples);
+          if (!consentsVerified) {
+            _localSamplesUserId = userId;
+            _localSamples = const [];
+            _samples = const [];
+          } else {
+            _samples = List<PaceHealthSample>.from(_localSamples);
+          }
           _cloudPullFailed = true;
         });
       }
@@ -391,7 +407,9 @@ class _HealthPageState extends State<HealthPage> {
         setState(() {
           _busy = false;
           _available = false;
-          _samples = List<PaceHealthSample>.from(_localSamples);
+          _localSamplesUserId = userId;
+          _localSamples = const [];
+          _samples = const [];
         });
       }
     }
