@@ -9,6 +9,7 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 import 'health_aes_key_wrap.dart';
 import 'health_e2ee_service.dart';
 import 'health_e2ee_storage_keys.dart';
+import 'health_p256.dart';
 
 class HealthPairingContext {
   const HealthPairingContext({required this.sessionId, required this.challenge, required this.senderDeviceId, required this.recipientDeviceId, required this.keyVersion, required this.senderEphemeralPublicKey, required this.recipientEphemeralPublicKey});
@@ -32,7 +33,6 @@ class HealthE2eePairing {
   static const _prefix = 'pace.health.e2ee.pairing.v1.';
   final SupabaseClient client; final HealthE2eeService healthE2ee; final FlutterSecureStorage _secureStorage;
   final String? _ownerUserId;
-  final Ecdh _ecdh = Ecdh.p256(length: 32);
 
   String _userId() {
     final owner = _ownerUserId;
@@ -49,7 +49,10 @@ class HealthE2eePairing {
     final hash = await Sha256().hash(utf8.encode(secret));
     return HealthPairingSessionMaterial(secret: secret, secretHash: _hex(hash.bytes), challenge: challenge);
   }
-  Future<KeyPair> generateEphemeralKeyPair() => _ecdh.newKeyPair();
+  Future<KeyPair> generateEphemeralKeyPair() =>
+      HealthP256.generateKeyPair(
+        debugLabel: 'Pace health pairing ephemeral key',
+      );
   Future<Map<String, dynamic>> exportPublicKey(KeyPair pair) async {
     final d = await pair.extract();
     if (d is! EcKeyPairData) throw StateError('Invalid P-256 pairing key.');
@@ -161,9 +164,27 @@ class HealthE2eePairing {
     await client.rpc('create_pairing_envelope',params:{'p_session_id':sessionId,'p_sender_device_id':senderDeviceId,'p_recipient_device_id':recipientDeviceId,'p_envelope':jsonEncode(envelope),'p_key_version':keyVersion,'p_algorithm':algorithm});
     _userId();
   }
-  Future<List<int>> _shared(KeyPair privateKey,Map<String,dynamic> peer) async {
-    if(peer['kty']!='EC'||peer['crv']!='P-256'||peer['x'] is! String||peer['y'] is! String) throw StateError('Invalid ECDH P-256 public key.');
-    final remote=EcPublicKey(x:_b64UrlDecode(peer['x'] as String),y:_b64UrlDecode(peer['y'] as String),type:KeyPairType.p256); return (await _ecdh.sharedSecretKey(keyPair:privateKey,remotePublicKey:remote)).extractBytes();
+  Future<List<int>> _shared(
+    KeyPair privateKey,
+    Map<String, dynamic> peer,
+  ) async {
+    if (peer['kty'] != 'EC' ||
+        peer['crv'] != 'P-256' ||
+        peer['x'] is! String ||
+        peer['y'] is! String) {
+      throw StateError('Invalid ECDH P-256 public key.');
+    }
+
+    final localData = await privateKey.extract();
+    if (localData is! EcKeyPairData) {
+      throw StateError('Invalid local ECDH P-256 private key.');
+    }
+
+    return HealthP256.sharedSecret(
+      localKeyPair: localData,
+      remoteX: _b64UrlDecode(peer['x'] as String),
+      remoteY: _b64UrlDecode(peer['y'] as String),
+    );
   }
   static List<int> _randomBytes(int n){final r=Random.secure();return List<int>.generate(n,(_)=>r.nextInt(256));}
   String _key(String id,String suffix) => HealthE2eeStorageKeys.pairing(_prefix, _userId(), id, suffix);
