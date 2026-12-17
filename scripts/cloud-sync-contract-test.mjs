@@ -31,6 +31,7 @@ const flutterSleepPage = read("pace_flutter/lib/features/sleep/sleep_page.dart")
 const flutterRoutinePage = read("pace_flutter/lib/features/routine/routine_page.dart");
 const flutterCalendarPage = read("pace_flutter/lib/features/calendar/calendar_page.dart");
 const flutterNotesPage = read("pace_flutter/lib/features/notes/notes_page.dart");
+const flutterShoppingPage = read("pace_flutter/lib/features/shopping/shopping_page.dart");
 const webWork = read("src/routes/work.tsx");
 const nutritionAdviceStart = nutritionAi.indexOf("export const nutritionAdvice");
 const nutritionAdvice = nutritionAi.slice(nutritionAdviceStart);
@@ -64,6 +65,7 @@ for (const [source, label] of [
   [flutterRoutinePage, "Routine"],
   [flutterCalendarPage, "Calendar"],
   [flutterNotesPage, "Notes"],
+  [flutterShoppingPage, "Shopping"],
 ]) {
   includes(source, "addChangeListener(_onLocalStoreChange)", label + " must observe remote LocalStore writes");
   includes(source, "removeChangeListener(_onLocalStoreChange)", label + " must detach its LocalStore listener");
@@ -71,6 +73,7 @@ for (const [source, label] of [
 includes(webWork, '"pace.notes.list"', "Web Notes must use the shared canonical note key");
 includes(flutterNotesPage, "static const _notesKey = 'pace.notes.list'", "Flutter Notes must use the same canonical note key");
 includes(flutterNotesPage, "migrateLegacyNotes", "Flutter Notes must migrate the former local-only key");
+includes(flutterShoppingPage, "pace.shopping", "Flutter Shopping must observe the synchronized shopping list");
 
 // Mobile navigation is a full-height, scroll-safe drawer with pinned Profile/Settings links.
 includes(appSidebar, "createPortal(");
