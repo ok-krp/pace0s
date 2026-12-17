@@ -515,6 +515,7 @@ const webHealthMigration = read("src/lib/health.migration.ts");
 const webHealthSources = read("src/components/HealthSourcesSection.tsx");
 includes(webHealthCrypto, "scopedStoreId(id, userId)", "Browser E2EE key storage must be scoped to the Supabase account");
 includes(webHealthCrypto, "migrateLegacyStoreIfOwned", "Legacy browser keys may migrate only after device ownership is verified");
+includes(webHealthCrypto, "Legacy Health E2EE keys exist without a verifiable device ID", "Ambiguous legacy browser secrets must never be silently discarded or replaced");
 includes(webHealthCrypto, "health_e2ee_devices", "Browser legacy-key ownership and active-device checks must use the server device registry");
 includes(webHealthCrypto, "requireSingleActiveDevice", "Browser must not silently generate a divergent master key when another device is active");
 includes(webHealthKeyManagement, "Pairing or recovery is required", "Browser registration must not add an unpaired device to an existing E2EE account");

@@ -134,6 +134,22 @@ async function migrateLegacyStoreIfOwned(userId: HealthUserId): Promise<void> {
     const legacyDeviceId = await readRawStore<string>(DEVICE_ID_ID);
     await assertCurrentHealthUser(userId);
     if (!legacyDeviceId) {
+      const rawKeys = await getRawStoreKeys();
+      await assertCurrentHealthUser(userId);
+      const hasUnownedLegacyKeys = rawKeys.some((key) =>
+        typeof key === "string" &&
+        !key.includes("::account::") &&
+        (key === CURRENT_VERSION_ID ||
+          key === DEVICE_PRIVATE_ID ||
+          key === DEVICE_PUBLIC_ID ||
+          key === DEDUPE_ROOT_KEY_ID ||
+          key.startsWith(KEY_PREFIX))
+      );
+      if (hasUnownedLegacyKeys) {
+        throw new Error(
+          "Legacy Health E2EE keys exist without a verifiable device ID. Pair or recover this device before syncing; the keys were left untouched.",
+        );
+      }
       legacyStorageCheckedUsers.add(userId);
       return;
     }
