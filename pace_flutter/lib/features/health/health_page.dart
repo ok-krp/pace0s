@@ -469,7 +469,7 @@ class _HealthPageState extends State<HealthPage> {
 
   Future<bool> _requirePairingConsent(String userId) async {
     final (healthConsent, cloudConsent) = await _readConsents(userId);
-    if (!_isCurrentUser(userId)) return false;
+    if (!mounted || !_isCurrentUser(userId)) return false;
     if (!healthConsent || !cloudConsent) {
       throw StateError('Les consentements « Accès aux données de santé » et « Synchronisation santé cloud » sont requis.');
     }
@@ -485,7 +485,7 @@ class _HealthPageState extends State<HealthPage> {
       final client = widget.sync.client;
       if (client == null) throw StateError('Session Supabase indisponible.');
       final device = await HealthE2eeService(client: client).registerDeviceForPairing();
-      if (!_isCurrentUser(userId)) return;
+      if (!mounted || !_isCurrentUser(userId)) return;
       setState(() {
         _devicePairingCode = jsonEncode({
           'version': 1,
@@ -527,7 +527,64 @@ class _HealthPageState extends State<HealthPage> {
       if (decoded is! Map<String, dynamic> ||
           decoded['version'] != 1 ||
           decoded['deviceId'] is! String ||
-          !RegExp(r'^[0-9a-f-]{36}
+          (decoded['deviceId'] as String).length != 36 ||
+          !RegExp(r'^[0-9a-fA-F-]+$').hasMatch(decoded['deviceId'] as String) ||
+          decoded['publicKey'] is! Map) {
+        throw const FormatException('Le code de l’autre appareil est invalide.');
+      }
+      final publicKey = Map<String, dynamic>.from(decoded['publicKey'] as Map);
+      if (publicKey['kty'] != 'EC' ||
+          publicKey['crv'] != 'P-256' ||
+          publicKey['x'] is! String ||
+          publicKey['y'] is! String) {
+        throw const FormatException('La clé publique de l’autre appareil est invalide.');
+      }
+      final client = widget.sync.client;
+      if (client == null) throw StateError('Session Supabase indisponible.');
+      await HealthE2eeService(client: client).createKeyBundleForDevice(
+        targetDeviceId: decoded['deviceId'] as String,
+        targetPublicKey: publicKey,
+      );
+      if (!mounted || !_isCurrentUser(userId)) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Clé Santé chiffrée envoyée. Sur le nouvel appareil, récupérez la clé.')),
+      );
+    } catch (error) {
+      if (mounted && _isCurrentUser(userId)) {
+        setState(() => _cloudSyncMessage = _healthCloudErrorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _pairingBusy = false);
+    }
+  }
+
+  Future<void> _receiveHealthPairingKey() async {
+    final userId = _currentUserId;
+    if (userId == null || _pairingBusy) return;
+    setState(() => _pairingBusy = true);
+    try {
+      if (!await _requirePairingConsent(userId)) return;
+      final client = widget.sync.client;
+      if (client == null) throw StateError('Session Supabase indisponible.');
+      final e2ee = HealthE2eeService(client: client);
+      await e2ee.acceptPendingKeyEnvelopes();
+      await e2ee.ensureInitialized();
+      if (!mounted || !_isCurrentUser(userId)) return;
+      setState(() => _cloudSyncMessage = null);
+      _scheduleCloudPull(userId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Clé Santé récupérée. Cet appareil peut maintenant déchiffrer l’historique partagé.')),
+      );
+    } catch (error) {
+      if (mounted && _isCurrentUser(userId)) {
+        setState(() => _cloudSyncMessage = _healthCloudErrorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _pairingBusy = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Santé')),
         body: ListView(
           padding: const EdgeInsets.all(20),
@@ -615,141 +672,12 @@ class _HealthPageState extends State<HealthPage> {
                       label: const Text('Récupérer la clé sur cet appareil'),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      'Le code contient seulement l’identifiant et la clé publique. Transférez-le directement entre vos appareils, par un canal privé.',
+                    Text('Le code contient seulement l’identifiant et la clé publique. Transférez-le directement entre vos appareils, par un canal privé.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            if (_samples.isEmpty)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    'Aucune donnée accessible sur cette période, ou les permissions n’ont pas été accordées.',
-                  ),
-                ),
-              ),
-            if (_samples.isNotEmpty) ...[
-              Text(
-                '${_samples.length} mesure(s) accessibles',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              for (final sample in _samples.take(100))
-                Card(
-                  child: ListTile(
-                    title: Text(sample.type),
-                    subtitle: Text(
-                      '${sample.value.toStringAsFixed(1)} ${sample.unit ?? ''} · ${sample.source ?? 'source inconnue'}',
-                    ),
-                    trailing: Text(_format(sample.timestamp)),
-                  ),
-                ),
-            ],
-          ],
-        ),
-      );
-
-  String _format(DateTime value) =>
-      '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')} ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
-}
-).hasMatch(decoded['deviceId'] as String) ||
-          decoded['publicKey'] is! Map) {
-        throw const FormatException('Le code de l’autre appareil est invalide.');
-      }
-      final publicKey = Map<String, dynamic>.from(decoded['publicKey'] as Map);
-      if (publicKey['kty'] != 'EC' ||
-          publicKey['crv'] != 'P-256' ||
-          publicKey['x'] is! String ||
-          publicKey['y'] is! String) {
-        throw const FormatException('La clé publique de l’autre appareil est invalide.');
-      }
-      final client = widget.sync.client;
-      if (client == null) throw StateError('Session Supabase indisponible.');
-      await HealthE2eeService(client: client).createKeyBundleForDevice(
-        targetDeviceId: decoded['deviceId'] as String,
-        targetPublicKey: publicKey,
-      );
-      if (!_isCurrentUser(userId)) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Clé Santé chiffrée envoyée. Sur le nouvel appareil, récupérez la clé.')),
-      );
-    } catch (error) {
-      if (mounted && _isCurrentUser(userId)) {
-        setState(() => _cloudSyncMessage = _healthCloudErrorMessage(error));
-      }
-    } finally {
-      if (mounted) setState(() => _pairingBusy = false);
-    }
-  }
-
-  Future<void> _receiveHealthPairingKey() async {
-    final userId = _currentUserId;
-    if (userId == null || _pairingBusy) return;
-    setState(() => _pairingBusy = true);
-    try {
-      if (!await _requirePairingConsent(userId)) return;
-      final client = widget.sync.client;
-      if (client == null) throw StateError('Session Supabase indisponible.');
-      final e2ee = HealthE2eeService(client: client);
-      await e2ee.acceptPendingKeyEnvelopes();
-      await e2ee.ensureInitialized();
-      if (!_isCurrentUser(userId)) return;
-      setState(() => _cloudSyncMessage = null);
-      _scheduleCloudPull(userId);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Clé Santé récupérée. Cet appareil peut maintenant déchiffrer l’historique partagé.')),
-      );
-    } catch (error) {
-      if (mounted && _isCurrentUser(userId)) {
-        setState(() => _cloudSyncMessage = _healthCloudErrorMessage(error));
-      }
-    } finally {
-      if (mounted) setState(() => _pairingBusy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Santé')),
-        body: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Card(
-              child: ListTile(
-                leading: Icon(
-                  _available == true
-                      ? Icons.check_circle
-                      : Icons.health_and_safety_outlined,
-                ),
-                title: Text(
-                  _available == true
-                      ? 'Source de santé disponible'
-                      : 'Health Connect / HealthKit non vérifié',
-                ),
-                subtitle: Text(
-                  (_cloudPullFailed || _cloudPushFailed)
-                      ? (_cloudSyncMessage ??
-                          'Mesures locales affichées ; synchronisation chiffrée à réessayer.')
-                      : 'Pace ne crée aucune donnée de santé artificielle.',
-                ),
-                trailing: _busy
-                    ? const CircularProgressIndicator()
-                    : IconButton(
-                        onPressed: () => _checkAndRead(request: true),
-                        icon: const Icon(Icons.refresh),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _busy ? null : () => _checkAndRead(request: true),
-              icon: const Icon(Icons.security),
-              label: const Text('Autoriser et synchroniser'),
             ),
             const SizedBox(height: 16),
             if (_samples.isEmpty)

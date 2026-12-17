@@ -518,7 +518,16 @@ includes(flutterHealthPage, "_healthCloudErrorMessage", "Native Health must surf
 includes(flutterHealthPage, "_cloudSyncMessage", "Native Health must display the cloud pairing status beside local measurements");
 includes(flutterHealthE2ee, "registerDeviceForPairing", "Flutter must explicitly register a pending device for secure pairing");
 includes(flutterHealthE2ee, "createKeyBundleForDevice", "Flutter must send the cross-platform Health key bundle");
-includes(flutterHealthE2ee, "await ensureInitialized();\\n    final version = await currentKeyVersion();", "Flutter pairing must not mint a divergent master key after enrolling the target device");
+const flutterHealthKeyBundle = flutterHealthE2ee.slice(
+  flutterHealthE2ee.indexOf("Future<Map<String, dynamic>> createKeyBundleForDevice"),
+  flutterHealthE2ee.indexOf("Future<KeyPair> _deviceKeyPair"),
+);
+const keyInitIndex = flutterHealthKeyBundle.indexOf("await ensureInitialized();");
+const keyVersionIndex = flutterHealthKeyBundle.indexOf("final version = await currentKeyVersion();");
+assert.ok(
+  keyInitIndex >= 0 && keyVersionIndex > keyInitIndex,
+  "Flutter pairing must confirm the existing key before reading its version",
+);
 
 includes(flutterHealthPage, "_prepareDeviceForPairing", "Flutter Health UI must allow preparing a new device");
 includes(flutterHealthPage, "_sendHealthPairingKey", "Flutter Health UI must allow a paired device to send a key bundle");
