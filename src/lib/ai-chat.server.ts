@@ -36,6 +36,25 @@ function normalizeChatLocalDate(value: unknown): string | null {
 
 function textOf(message: UIMessage) { return message.parts.filter((part) => part.type === "text").map((part) => ("text" in part ? part.text : "")).join("\n"); }
 function modelMessageText(message: unknown) { const candidate = message as { content?: unknown } | null; if (!candidate || !("content" in candidate)) return ""; if (typeof candidate.content === "string") return candidate.content; if (!Array.isArray(candidate.content)) return ""; return candidate.content.map((part) => { const item = part as { type?: unknown; text?: unknown }; return item?.type === "text" && typeof item.text === "string" ? item.text : ""; }).join("\n"); }
+function latestUserMessageId(messages: readonly unknown[]): string | null {
+  const lastUser = [...messages].reverse().find((message) => (message as { role?: unknown } | null)?.role === "user");
+  const id = (lastUser as { id?: unknown } | undefined)?.id;
+  return typeof id === "string" && id.trim().length > 0 ? id.trim() : null;
+}
+function stableNutritionToolCallId(
+  messages: readonly unknown[],
+  name: string,
+  meal: string,
+  fallbackToolCallId: string,
+) {
+  const messageId = latestUserMessageId(messages);
+  if (!messageId) return fallbackToolCallId;
+  const normalizedMeal = meal.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLocaleLowerCase("fr-FR").replace(/\s+/g, " ");
+  // Tool-call IDs are regenerated when the model repeats an action. Anchor the
+  // ledger key to this user's message and the semantic food/meal identity so
+  // repeated calls for the same dish in one turn resolve to the original row.
+  return `message:${messageId}:${encodeURIComponent(normalizedMeal)}:${encodeURIComponent(normalizeFoodName(name))}`;
+}
 function latestUserIntent(messages: readonly unknown[]) {
   const lastUser = [...messages].reverse().find((message) => (message as { role?: unknown } | null)?.role === "user");
   if (!lastUser) return "";
@@ -284,6 +303,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         return { ok: false, message: "Nom, repas, quantité ou valeurs nutritionnelles invalides : aucun aliment n’a été enregistré." };
       }
       const components = input.components ?? [];
+      const idempotencyToolCallId = stableNutritionToolCallId(requestMessages, name, meal, toolCallId);
       // The live Supabase project has this SECURITY DEFINER RPC. It checks
       // auth.uid(), current cloud consent, conversation ownership, nutrition
       // values and atomically deduplicates replayed tool calls.
@@ -295,7 +315,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       const { data, error } = await (client as any).rpc("insert_coach_ai_food_idempotent_v2", {
         p_user_id: userId,
         p_conversation_id: conversationId,
-        p_tool_call_id: toolCallId,
+        p_tool_call_id: idempotencyToolCallId,
         p_name: name,
         p_meal: meal,
         p_kcal: input.kcal,
