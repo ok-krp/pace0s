@@ -24,11 +24,11 @@ class _HealthPageState extends State<HealthPage> {
   final NativeHealthAdapter _adapter = NativeHealthAdapter();
   bool? _available;
   bool _busy = false;
-  bool _cloudPullRunning = false;
-  bool _cloudPullRequested = false;
   bool _cloudPullFailed = false;
+  String? _localSamplesUserId;
   List<PaceHealthSample> _localSamples = const [];
   List<PaceHealthSample> _samples = const [];
+  Future<void> _cloudPullChain = Future<void>.value();
 
   RealtimeChannel? _healthRealtimeChannel;
   String? _healthRealtimeUserId;
@@ -38,6 +38,7 @@ class _HealthPageState extends State<HealthPage> {
   @override
   void initState() {
     super.initState();
+    widget.localStore.addChangeListener(_onLocalStoreChange);
     _authSubscription = widget.sync.client?.auth.onAuthStateChange.listen((_) {
       unawaited(_refreshCloudBinding());
     });
@@ -47,8 +48,13 @@ class _HealthPageState extends State<HealthPage> {
   @override
   void dispose() {
     _authSubscription?.cancel();
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
     _detachCloudRealtime();
     super.dispose();
+  }
+
+  void _onLocalStoreChange(String key) {
+    if (key == '*') unawaited(_refreshCloudBinding());
   }
 
   String? get _currentUserId => widget.sync.client?.auth.currentUser?.id;
@@ -71,15 +77,27 @@ class _HealthPageState extends State<HealthPage> {
   Future<void> _refreshCloudBinding() async {
     final userId = _currentUserId;
     if (userId == null || widget.localStore.currentAccountId != userId) {
+      _localSamplesUserId = null;
+      _localSamples = const [];
       _detachCloudRealtime();
       if (mounted) {
         setState(() {
-          _localSamples = const [];
           _samples = const [];
           _cloudPullFailed = false;
         });
       }
       return;
+    }
+
+    if (_localSamplesUserId != userId) {
+      _localSamplesUserId = userId;
+      _localSamples = const [];
+      if (mounted) {
+        setState(() {
+          _samples = const [];
+          _cloudPullFailed = false;
+        });
+      }
     }
 
     try {
@@ -89,6 +107,7 @@ class _HealthPageState extends State<HealthPage> {
         _detachCloudRealtime();
         if (mounted) {
           setState(() {
+            _localSamplesUserId = userId;
             _localSamples = const [];
             _samples = const [];
             _cloudPullFailed = false;
@@ -194,31 +213,9 @@ class _HealthPageState extends State<HealthPage> {
 
   void _scheduleCloudPull(String userId) {
     if (!_isCurrentUser(userId)) return;
-    if (_cloudPullRunning) {
-      _cloudPullRequested = true;
-      return;
-    }
-    unawaited(_drainCloudPulls(userId));
-  }
-
-  Future<void> _drainCloudPulls(String userId) async {
-    if (_cloudPullRunning) {
-      _cloudPullRequested = true;
-      return;
-    }
-    _cloudPullRunning = true;
-    try {
-      do {
-        _cloudPullRequested = false;
-        await _pullCloudSamples(userId);
-      } while (_cloudPullRequested && _isCurrentUser(userId));
-    } finally {
-      _cloudPullRunning = false;
-      if (_cloudPullRequested && _isCurrentUser(userId)) {
-        _cloudPullRequested = false;
-        _scheduleCloudPull(userId);
-      }
-    }
+    // Serialize account-scoped reads. A pending pull for a previous account
+    // completes (and fails its account guard) before the new account is read.
+    _cloudPullChain = _cloudPullChain.then((_) => _pullCloudSamples(userId));
   }
 
   Future<void> _pullCloudSamples(String userId) async {
@@ -275,15 +272,21 @@ class _HealthPageState extends State<HealthPage> {
   Future<void> _checkAndRead({bool request = false}) async {
     final userId = _currentUserId;
     if (userId == null || !_isCurrentUser(userId)) {
+      _localSamplesUserId = null;
+      _localSamples = const [];
       if (mounted) {
         setState(() {
           _busy = false;
           _available = false;
-          _localSamples = const [];
           _samples = const [];
         });
       }
       return;
+    }
+    if (_localSamplesUserId != userId) {
+      _localSamplesUserId = userId;
+      _localSamples = const [];
+      if (mounted) setState(() => _samples = const []);
     }
     setState(() => _busy = true);
 
@@ -303,6 +306,7 @@ class _HealthPageState extends State<HealthPage> {
           setState(() {
             _busy = false;
             _available = false;
+            _localSamplesUserId = userId;
             _localSamples = const [];
             _samples = const [];
           });
@@ -323,6 +327,7 @@ class _HealthPageState extends State<HealthPage> {
           : const <PaceHealthSample>[];
       if (!_isCurrentUser(userId)) return;
 
+      _localSamplesUserId = userId;
       _localSamples = List<PaceHealthSample>.from(localSamples);
       var mergedSamples = List<PaceHealthSample>.from(localSamples);
       var cloudPullFailed = false;
