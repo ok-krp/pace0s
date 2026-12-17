@@ -33,6 +33,8 @@ const nutritionAdvice = nutritionAi.slice(nutritionAdviceStart);
 excludes(domainStore, "mergeNutritionValues", "Nutrition snapshots must not be additively merged");
 includes(domainStore, "compareRecords(detail.record, current) <= 0", "older Nutrition domain writes must be ignored");
 includes(domainStore, "sanitizeNutritionItems(unwrapDomainValue(detail.record.value))", "newer Nutrition snapshots must be applied as complete sanitized values");
+includes(domainStore, "positionsById = new Map<string, number>()", "Nutrition sanitation must deduplicate by stable row ID only");
+excludes(domainStore, "nutritionFingerprint", "Nutrition sanitation must not collapse distinct identical meals by macros");
 includes(domainStore, "compareRecords(next, current) <= 0", "older remote Nutrition snapshots must not overwrite newer local state");
 const nutritionBefore = { "2026-12-13": [{ id: "meal-a" }, { id: "meal-b" }] };
 const nutritionAfter = { "2026-12-13": [{ id: "meal-b" }] };
