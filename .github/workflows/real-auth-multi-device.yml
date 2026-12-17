@@ -21,4 +21,5 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
           E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
           E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+          E2E_ALLOWED_SUPABASE_PROJECT_REF: ${{ secrets.E2E_ALLOWED_SUPABASE_PROJECT_REF }}
         run: node scripts/real-auth-multi-device-test.mjs
