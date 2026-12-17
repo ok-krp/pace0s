@@ -255,6 +255,7 @@ void main() {
       expect(SyncService.isSyncableKey('pace.routine.list'), isTrue);
       expect(SyncService.isSyncableKey('pace.routine.done'), isTrue);
       expect(SyncService.isSyncableKey('pace.calendar.events'), isTrue);
+      expect(SyncService.isSyncableKey('pace.shopping'), isTrue);
       expect(SyncService.isSyncableKey('pace.nutrition.items'), isTrue);
       expect(SyncService.isSyncableKey('pace.sport.exercises'), isTrue);
       expect(SyncService.isSyncableKey('pace.sport.programs'), isTrue);
