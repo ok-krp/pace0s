@@ -12,6 +12,8 @@ import '../../core/security/health_e2ee_service.dart';
 import '../../core/storage/local_store.dart';
 import '../../core/sync/sync_service.dart';
 import 'health_sync_projection.dart';
+import 'health_metrics.dart';
+import '../sleep/sleep_page.dart';
 
 class HealthPage extends StatefulWidget {
   const HealthPage({super.key, required this.localStore, required this.sync});
@@ -583,132 +585,326 @@ class _HealthPageState extends State<HealthPage> {
       if (mounted) setState(() => _pairingBusy = false);
     }
   }
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Santé')),
-        body: ListView(
-          padding: const EdgeInsets.all(20),
+  String _todayKey() {
+    final now = DateTime.now();
+    return '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  double? _nutritionKcalToday() {
+    final raw = widget.localStore.read('pace.nutrition.totals');
+    if (raw is! Map) return null;
+    final day = raw[_todayKey()];
+    if (day is! Map) return null;
+    final kcal = day['kcal'];
+    return kcal is num && kcal.isFinite && kcal >= 0 ? kcal.toDouble() : null;
+  }
+
+  Future<void> _openSleepHistory() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SleepPage(localStore: widget.localStore),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Widget _metricCard({
+    required IconData icon,
+    required String title,
+    required String value,
+    required String detail,
+  }) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Card(
-              child: ListTile(
-                leading: Icon(
-                  _available == true
-                      ? Icons.check_circle
-                      : Icons.health_and_safety_outlined,
-                ),
-                title: Text(
-                  _available == true
-                      ? 'Source de santé disponible'
-                      : 'Health Connect / HealthKit non vérifié',
-                ),
-                subtitle: Text(
-                  (_cloudPullFailed || _cloudPushFailed)
-                      ? (_cloudSyncMessage ??
-                          'Mesures locales affichées ; synchronisation chiffrée à réessayer.')
-                      : 'Pace ne crée aucune donnée de santé artificielle.',
-                ),
-                trailing: _busy
-                    ? const CircularProgressIndicator()
-                    : IconButton(
-                        onPressed: () => _checkAndRead(request: true),
-                        icon: const Icon(Icons.refresh),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _busy ? null : () => _checkAndRead(request: true),
-              icon: const Icon(Icons.security),
-              label: const Text('Autoriser et synchroniser'),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Appareils Santé', style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 6),
-                    const Text('Sur l’appareil déjà appairé, préparez d’abord la clé. Sur le nouvel appareil, préparez ensuite son code, puis récupérez le bundle envoyé par la source.'),
-                    const SizedBox(height: 12),
-                    FilledButton.tonalIcon(
-                      onPressed: _pairingBusy ? null : _prepareDeviceForPairing,
-                      icon: const Icon(Icons.key),
-                      label: const Text('Préparer cet appareil'),
-                    ),
-                    if (_devicePairingCode != null) ...[
-                      const SizedBox(height: 8),
-                      SelectableText(
-                        _devicePairingCode!,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
-                      ),
-                      TextButton.icon(
-                        onPressed: _pairingBusy ? null : _copyDevicePairingCode,
-                        icon: const Icon(Icons.copy),
-                        label: const Text('Copier le code'),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _targetDeviceCodeController,
-                      minLines: 2,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Code de l’autre appareil',
-                        hintText: 'Collez le code préparé sur l’autre appareil',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: _pairingBusy ? null : _sendHealthPairingKey,
-                      icon: const Icon(Icons.lock),
-                      label: const Text('Envoyer la clé à cet appareil'),
-                    ),
-                    TextButton.icon(
-                      onPressed: _pairingBusy ? null : _receiveHealthPairingKey,
-                      icon: const Icon(Icons.key),
-                      label: const Text('Récupérer la clé sur cet appareil'),
-                    ),
-                    const SizedBox(height: 4),
-                    Text('Le code contient seulement l’identifiant et la clé publique. Transférez-le directement entre vos appareils, par un canal privé.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (_samples.isEmpty)
-              const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
+            Row(
+              children: [
+                Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
                   child: Text(
-                    'Aucune donnée accessible sur cette période, ou les permissions n’ont pas été accordées.',
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium,
                   ),
                 ),
-              ),
-            if (_samples.isNotEmpty) ...[
-              Text(
-                '${_samples.length} mesure(s) accessibles',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              for (final sample in _samples.take(100))
-                Card(
-                  child: ListTile(
-                    title: Text(sample.type),
-                    subtitle: Text(
-                      '${sample.value.toStringAsFixed(1)} ${sample.unit ?? ''} · ${sample.source ?? 'source inconnue'}',
-                    ),
-                    trailing: Text(_format(sample.timestamp)),
-                  ),
-                ),
-            ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              detail,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
           ],
         ),
-      );
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = calculateHealthSummary(
+      samples: _samples,
+      consumedKcal: _nutritionKcalToday(),
+    );
+    final burnedValue = summary.totalBurnedKcal != null
+        ? '${summary.totalBurnedKcal!.round()} kcal'
+        : summary.activeKcal != null
+            ? '${summary.activeKcal!.round()} kcal'
+            : '—';
+    final burnedDetail = summary.totalBurnedKcal != null
+        ? 'Total journalier'
+        : summary.activeKcal != null
+            ? 'Calories actives uniquement'
+            : 'En attente de la montre';
+    final sleepValue = summary.sleepMinutes == null
+        ? '—'
+        : '${summary.sleepMinutes! ~/ 60} h ${(summary.sleepMinutes! % 60).toString().padLeft(2, '0')}';
+    final weightValue = summary.weightKg == null
+        ? '—'
+        : '${summary.weightKg!.toStringAsFixed(1)} kg';
+    final scoreValue = summary.sleepScore == null ? '—' : '${summary.sleepScore} / 100';
+    final balanceValue = summary.energyBalanceKcal == null
+        ? '—'
+        : '${summary.energyBalanceKcal! >= 0 ? '+' : ''}${summary.energyBalanceKcal!.round()} kcal';
+    final consumedValue = summary.consumedKcal == null
+        ? '—'
+        : '${summary.consumedKcal!.round()} kcal';
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Santé')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: [
+          Card(
+            child: ListTile(
+              leading: Icon(
+                _available == true
+                    ? Icons.check_circle
+                    : Icons.health_and_safety_outlined,
+              ),
+              title: Text(
+                _available == true
+                    ? 'Source de santé disponible'
+                    : 'Health Connect / HealthKit non vérifié',
+              ),
+              subtitle: Text(
+                (_cloudPullFailed || _cloudPushFailed)
+                    ? (_cloudSyncMessage ??
+                        'Mesures locales affichées ; synchronisation chiffrée à réessayer.')
+                    : 'Données importées depuis les applications de montres et balances compatibles.',
+              ),
+              trailing: _busy
+                  ? const CircularProgressIndicator()
+                  : IconButton(
+                      onPressed: () => _checkAndRead(request: true),
+                      icon: const Icon(Icons.refresh),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          GridView.count(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: MediaQuery.of(context).size.width >= 620 ? 3 : 2,
+            childAspectRatio: 1.48,
+            mainAxisSpacing: 6,
+            crossAxisSpacing: 6,
+            children: [
+              _metricCard(
+                icon: Icons.restaurant,
+                title: 'Calories consommées',
+                value: consumedValue,
+                detail: 'Nutrition · aujourd’hui',
+              ),
+              _metricCard(
+                icon: Icons.local_fire_department,
+                title: 'Calories dépensées',
+                value: burnedValue,
+                detail: burnedDetail,
+              ),
+              _metricCard(
+                icon: Icons.balance,
+                title: 'Écart énergétique',
+                value: balanceValue,
+                detail: 'Consommées moins dépensées',
+              ),
+              _metricCard(
+                icon: Icons.monitor_weight_outlined,
+                title: 'Poids',
+                value: weightValue,
+                detail: summary.bodyFatPercent == null
+                    ? 'Dernière mesure synchronisée'
+                    : 'Masse grasse ${summary.bodyFatPercent!.toStringAsFixed(1)} %',
+              ),
+              _metricCard(
+                icon: Icons.bedtime_outlined,
+                title: 'Sommeil',
+                value: sleepValue,
+                detail: 'Durée importée automatiquement',
+              ),
+              _metricCard(
+                icon: Icons.hotel_outlined,
+                title: 'Repère sommeil',
+                value: scoreValue,
+                detail: 'Estimation basée sur 8 h de durée, pas un score médical',
+              ),
+              _metricCard(
+                icon: Icons.monitor_heart_outlined,
+                title: 'Récupération',
+                value: summary.recoveryLabel,
+                detail: summary.recoveryDetail,
+              ),
+              _metricCard(
+                icon: Icons.directions_walk,
+                title: 'Pas aujourd’hui',
+                value: summary.steps == null ? '—' : summary.steps!.toString(),
+                detail: 'Activité synchronisée',
+              ),
+              _metricCard(
+                icon: Icons.favorite_border,
+                title: 'Fréquence au repos',
+                value: summary.restingHeartRate == null
+                    ? '—'
+                    : '${summary.restingHeartRate!.round()} bpm',
+                detail: summary.heartRateVariabilityMs == null
+                    ? 'HRV non fournie par la source'
+                    : 'HRV ${summary.heartRateVariabilityMs!.round()} ms',
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Montres et balances', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Pace récupère les mesures des applications de fabricants qui les partagent avec Google Health Connect ou Apple Santé : poids, composition corporelle, activité, fréquence cardiaque et sommeil. Une marque qui ne publie pas ses données dans ces plateformes nécessitera une intégration constructeur spécifique.',
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _openSleepHistory,
+                    icon: const Icon(Icons.nights_stay_outlined),
+                    label: const Text('Historique et saisie du sommeil'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: _busy ? null : () => _checkAndRead(request: true),
+            icon: const Icon(Icons.security),
+            label: const Text('Autoriser et synchroniser les données'),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Appareils Santé', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 6),
+                  const Text('Sur l’appareil déjà appairé, préparez d’abord la clé. Sur le nouvel appareil, préparez ensuite son code, puis récupérez le bundle envoyé par la source.'),
+                  const SizedBox(height: 12),
+                  FilledButton.tonalIcon(
+                    onPressed: _pairingBusy ? null : _prepareDeviceForPairing,
+                    icon: const Icon(Icons.key),
+                    label: const Text('Préparer cet appareil'),
+                  ),
+                  if (_devicePairingCode != null) ...[
+                    const SizedBox(height: 8),
+                    SelectableText(
+                      _devicePairingCode!,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                    ),
+                    TextButton.icon(
+                      onPressed: _pairingBusy ? null : _copyDevicePairingCode,
+                      icon: const Icon(Icons.copy),
+                      label: const Text('Copier le code'),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _targetDeviceCodeController,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: 'Code de l’autre appareil',
+                      hintText: 'Collez le code préparé sur l’autre appareil',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _pairingBusy ? null : _sendHealthPairingKey,
+                    icon: const Icon(Icons.lock),
+                    label: const Text('Envoyer la clé à cet appareil'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _pairingBusy ? null : _receiveHealthPairingKey,
+                    icon: const Icon(Icons.key),
+                    label: const Text('Récupérer la clé sur cet appareil'),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Le code contient seulement l’identifiant et la clé publique. Transférez-le directement entre vos appareils, par un canal privé.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (_samples.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'Aucune donnée accessible sur cette période, ou les permissions n’ont pas été accordées.',
+                ),
+              ),
+            ),
+          if (_samples.isNotEmpty) ...[
+            Text(
+              '${_samples.length} mesure(s) accessibles',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            for (final sample in _samples.take(100))
+              Card(
+                child: ListTile(
+                  title: Text(sample.type),
+                  subtitle: Text(
+                    '${sample.value.toStringAsFixed(1)} ${sample.unit ?? ''} · ${sample.source ?? 'source inconnue'}',
+                  ),
+                  trailing: Text(_format(sample.timestamp)),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
 
   String _format(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')} ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';

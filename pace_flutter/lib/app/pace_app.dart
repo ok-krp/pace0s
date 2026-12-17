@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/appearance/appearance_sharing_service.dart';
@@ -9,9 +10,9 @@ import '../core/supabase/pace_supabase.dart';
 import '../core/sync/sync_service.dart';
 import '../features/auth/auth_page.dart';
 import '../features/dashboard/dashboard_page.dart';
+import '../features/health/health_page.dart';
 import '../features/more/more_page.dart';
 import '../features/nutrition/nutrition_page.dart';
-import '../features/sleep/sleep_page.dart';
 import '../features/sport/sport_page.dart';
 import '../ui/pace_theme.dart';
 
@@ -172,6 +173,21 @@ class _PaceAppState extends State<PaceApp> {
         theme: PaceTheme.light(visualTheme: _visualTheme),
         darkTheme: PaceTheme.dark(visualTheme: _visualTheme),
         themeMode: _themeMode,
+        builder: (context, child) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+              systemStatusBarContrastEnforced: false,
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarContrastEnforced: false,
+              systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+            ),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
         home: _AuthGate(
           localStore: widget.localStore,
           auth: widget.auth,
@@ -395,7 +411,7 @@ class _PaceShellState extends State<PaceShell> with WidgetsBindingObserver {
       DashboardPage(localStore: widget.localStore),
       NutritionPage(localStore: widget.localStore, sync: widget.sync),
       SportPage(localStore: widget.localStore),
-      SleepPage(localStore: widget.localStore),
+      HealthPage(localStore: widget.localStore, sync: widget.sync),
       MorePage(
         localStore: widget.localStore,
         sync: widget.sync,
@@ -414,15 +430,18 @@ class _PaceShellState extends State<PaceShell> with WidgetsBindingObserver {
       sharedWallpaperOwnerId: widget.appearanceSharing.sharedOwnerUserId,
       child: Scaffold(
       backgroundColor: Colors.transparent,
+      extendBody: true,
       body: SafeArea(child: IndexedStack(index: _index, children: pages)),
       bottomNavigationBar: NavigationBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
         selectedIndex: _index,
         onDestinationSelected: (value) => setState(() => _index = value),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Accueil'),
           NavigationDestination(icon: Icon(Icons.restaurant_outlined), selectedIcon: Icon(Icons.restaurant), label: 'Nutrition'),
           NavigationDestination(icon: Icon(Icons.fitness_center_outlined), selectedIcon: Icon(Icons.fitness_center), label: 'Sport'),
-          NavigationDestination(icon: Icon(Icons.bedtime_outlined), selectedIcon: Icon(Icons.bedtime), label: 'Sommeil'),
+          NavigationDestination(icon: Icon(Icons.health_and_safety_outlined), selectedIcon: Icon(Icons.health_and_safety), label: 'Santé'),
           NavigationDestination(icon: Icon(Icons.apps_outlined), selectedIcon: Icon(Icons.apps), label: 'Plus'),
         ],
       ),
