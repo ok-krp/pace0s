@@ -25,6 +25,13 @@ const flutterSettings = read("pace_flutter/lib/features/more/more_page.dart");
 const flutterLocalStore = read("pace_flutter/lib/core/storage/local_store.dart");
 const flutterSync = read("pace_flutter/lib/core/sync/sync_service.dart");
 const flutterHealthPage = read("pace_flutter/lib/features/health/health_page.dart");
+const flutterDashboard = read("pace_flutter/lib/features/dashboard/dashboard_page.dart");
+const flutterNutritionPage = read("pace_flutter/lib/features/nutrition/nutrition_page.dart");
+const flutterSleepPage = read("pace_flutter/lib/features/sleep/sleep_page.dart");
+const flutterRoutinePage = read("pace_flutter/lib/features/routine/routine_page.dart");
+const flutterCalendarPage = read("pace_flutter/lib/features/calendar/calendar_page.dart");
+const flutterNotesPage = read("pace_flutter/lib/features/notes/notes_page.dart");
+const webWork = read("src/routes/work.tsx");
 const nutritionAdviceStart = nutritionAi.indexOf("export const nutritionAdvice");
 const nutritionAdvice = nutritionAi.slice(nutritionAdviceStart);
 
@@ -48,6 +55,22 @@ assert.notDeepEqual(
   nutritionAfter["2026-12-13"].map((item) => item.id),
   "the fixture must exercise a real deletion",
 );
+
+// Native pages must repaint when user_state pulls apply remote changes to LocalStore.
+for (const [source, label] of [
+  [flutterDashboard, "Dashboard"],
+  [flutterNutritionPage, "Nutrition"],
+  [flutterSleepPage, "Sleep"],
+  [flutterRoutinePage, "Routine"],
+  [flutterCalendarPage, "Calendar"],
+  [flutterNotesPage, "Notes"],
+]) {
+  includes(source, "addChangeListener(_onLocalStoreChange)", label + " must observe remote LocalStore writes");
+  includes(source, "removeChangeListener(_onLocalStoreChange)", label + " must detach its LocalStore listener");
+}
+includes(webWork, '"pace.notes.list"', "Web Notes must use the shared canonical note key");
+includes(flutterNotesPage, "static const _notesKey = 'pace.notes.list'", "Flutter Notes must use the same canonical note key");
+includes(flutterNotesPage, "migrateLegacyNotes", "Flutter Notes must migrate the former local-only key");
 
 // Mobile navigation is a full-height, scroll-safe drawer with pinned Profile/Settings links.
 includes(appSidebar, "createPortal(");
