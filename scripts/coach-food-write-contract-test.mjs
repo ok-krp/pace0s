@@ -10,6 +10,9 @@ const chatHandlerStart = chat.indexOf("export async function handleAiChat");
 const chatHandler = chat.slice(chatHandlerStart);
 
 assert.match(chat, /rpc\("insert_coach_ai_food_idempotent_v2"/);
+assert.match(chat, /function latestUserMessageId\(messages: readonly unknown\[\]\)/, "food idempotency must be scoped to the latest user message");
+assert.match(chat, /function stableNutritionToolCallId\([\s\S]*normalizeFoodName\(name\)/, "repeated calls for the same food and meal must share a stable idempotency key");
+assert.match(chat, /p_tool_call_id: idempotencyToolCallId/, "the database idempotency ledger must use the stable message-scoped key");
 assert.match(chat, /p_meta: meta/);
 assert.match(chat, /ai_origin: "coach_ai"/);
 assert.match(chat, /hasCurrentCloudSyncConsent\(client, userId\)/);
