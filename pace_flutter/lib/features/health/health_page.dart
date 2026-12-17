@@ -666,15 +666,15 @@ class _HealthPageState extends State<HealthPage> {
       if (session == null || ephemeral == null) {
         throw StateError('Impossible de reprendre le matériel cryptographique de cette session.');
       }
-      final context = _pairingContext(session, keyVersion: keyVersion);
-      if (context.senderDeviceId != initiatorDeviceId ||
-          context.challenge != decoded['challenge']) {
+      final pairingContext = _pairingContext(session, keyVersion: keyVersion);
+      if (pairingContext.senderDeviceId != initiatorDeviceId ||
+          pairingContext.challenge != decoded['challenge']) {
         throw StateError('Le ticket ne correspond pas à la session enregistrée.');
       }
       final securityCode = await pairing.derivePairingSas(
         localPrivateKey: ephemeral,
-        peerPublicKey: context.senderEphemeralPublicKey,
-        context: context,
+        peerPublicKey: pairingContext.senderEphemeralPublicKey,
+        context: pairingContext,
       );
       if (!mounted || !_isCurrentUser(userId)) return;
       setState(() {
@@ -712,11 +712,11 @@ class _HealthPageState extends State<HealthPage> {
       }
       final ephemeral = await pairing.readEphemeralKeyPair(sessionId);
       if (ephemeral == null) throw StateError('La clé éphémère locale est introuvable.');
-      final context = _pairingContext(session, keyVersion: keyVersion);
+      final pairingContext = _pairingContext(session, keyVersion: keyVersion);
       final securityCode = await pairing.derivePairingSas(
         localPrivateKey: ephemeral,
-        peerPublicKey: context.recipientEphemeralPublicKey,
-        context: context,
+        peerPublicKey: pairingContext.recipientEphemeralPublicKey,
+        context: pairingContext,
       );
       if (!mounted || !_isCurrentUser(userId)) return;
       setState(() {
@@ -758,11 +758,11 @@ class _HealthPageState extends State<HealthPage> {
       }
       final ephemeral = await pairing.readEphemeralKeyPair(sessionId);
       if (ephemeral == null) throw StateError('La clé éphémère source est introuvable.');
-      final context = _pairingContext(session, keyVersion: keyVersion);
+      final pairingContext = _pairingContext(session, keyVersion: keyVersion);
       final currentCode = await pairing.derivePairingSas(
         localPrivateKey: ephemeral,
-        peerPublicKey: context.recipientEphemeralPublicKey,
-        context: context,
+        peerPublicKey: pairingContext.recipientEphemeralPublicKey,
+        context: pairingContext,
       );
       if (currentCode != reviewedCode) {
         throw StateError('Le code de sécurité a changé. Vérifiez à nouveau les deux appareils.');
@@ -770,17 +770,17 @@ class _HealthPageState extends State<HealthPage> {
 
       await pairing.confirmSession(
         sessionId: sessionId,
-        initiatorDeviceId: context.senderDeviceId,
+        initiatorDeviceId: pairingContext.senderDeviceId,
       );
       final envelope = await pairing.buildKeyBundle(
         localEphemeralKey: ephemeral,
-        peerEphemeralPublicKey: context.recipientEphemeralPublicKey,
-        context: context,
+        peerEphemeralPublicKey: pairingContext.recipientEphemeralPublicKey,
+        context: pairingContext,
       );
       await pairing.createEnvelope(
         sessionId: sessionId,
-        senderDeviceId: context.senderDeviceId,
-        recipientDeviceId: context.recipientDeviceId,
+        senderDeviceId: pairingContext.senderDeviceId,
+        recipientDeviceId: pairingContext.recipientDeviceId,
         envelope: envelope,
         keyVersion: keyVersion,
       );
@@ -819,7 +819,7 @@ class _HealthPageState extends State<HealthPage> {
       }
       final deviceId = session['recipient_device_id'];
       if (deviceId is! String) throw StateError('Appareil destinataire introuvable.');
-      final context = _pairingContext(session, keyVersion: keyVersion);
+      final pairingContext = _pairingContext(session, keyVersion: keyVersion);
       final ephemeral = await pairing.readEphemeralKeyPair(sessionId);
       if (ephemeral == null) throw StateError('La clé éphémère destinataire est introuvable.');
 
@@ -843,8 +843,8 @@ class _HealthPageState extends State<HealthPage> {
       if (decodedEnvelope is! Map) throw StateError('Enveloppe E2EE mal formée.');
       await pairing.unwrapKeyBundle(
         localEphemeralKey: ephemeral,
-        peerEphemeralPublicKey: context.senderEphemeralPublicKey,
-        context: context,
+        peerEphemeralPublicKey: pairingContext.senderEphemeralPublicKey,
+        context: pairingContext,
         envelope: Map<String, dynamic>.from(decodedEnvelope),
       );
       await pairing.completeSession(
