@@ -170,7 +170,7 @@ class _HealthPageState extends State<HealthPage> {
     _healthRealtimeChannel = channel;
     _healthRealtimeUserId = userId;
     try {
-      channel.subscribe((status, error) {
+      channel.subscribe((status, _) {
         if (!_isCurrentUser(userId)) return;
         if (status == RealtimeSubscribeStatus.subscribed) {
           _scheduleCloudPull(userId);
