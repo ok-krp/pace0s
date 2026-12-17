@@ -85,6 +85,7 @@ class _HealthPageState extends State<HealthPage> {
         setState(() {
           _samples = const [];
           _cloudPullFailed = false;
+          _cloudPushFailed = false;
         });
       }
       return;
@@ -112,6 +113,7 @@ class _HealthPageState extends State<HealthPage> {
             _localSamples = const [];
             _samples = const [];
             _cloudPullFailed = false;
+            _cloudPushFailed = false;
           });
         }
         return;
@@ -122,6 +124,7 @@ class _HealthPageState extends State<HealthPage> {
           setState(() {
             _samples = List<PaceHealthSample>.from(_localSamples);
             _cloudPullFailed = false;
+            _cloudPushFailed = false;
           });
         }
         return;
@@ -246,7 +249,10 @@ class _HealthPageState extends State<HealthPage> {
         } else {
           _detachCloudRealtime();
           if (mounted) {
-            setState(() => _samples = List<PaceHealthSample>.from(_localSamples));
+            setState(() {
+            _samples = List<PaceHealthSample>.from(_localSamples);
+            _cloudPushFailed = false;
+          });
           }
         }
         return;
@@ -304,6 +310,8 @@ class _HealthPageState extends State<HealthPage> {
         setState(() {
           _busy = false;
           _available = false;
+          _cloudPullFailed = false;
+          _cloudPushFailed = false;
           _samples = const [];
         });
       }
