@@ -19,7 +19,31 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
+    widget.localStore.addChangeListener(_onLocalStoreChange);
     _load();
+  }
+
+  @override
+  void dispose() {
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
+    super.dispose();
+  }
+
+  void _onLocalStoreChange(String key) {
+    const watchedKeys = {
+      'pace.sleep',
+      'pace.water',
+      'pace.work.minutes',
+      'pace.nutrition.totals',
+      'pace.routine.done',
+      'pace.routine.list',
+      'pace.weight',
+      'pace.tx',
+      'pace.user.goals',
+    };
+    if (key == '*' || watchedKeys.contains(key)) {
+      _load();
+    }
   }
 
   Future<void> _load() async {
