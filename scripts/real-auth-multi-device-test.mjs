@@ -17,10 +17,13 @@ if (!url || !key || !email || !password || !allowedProjectRef) {
 
 const parsedUrl = new URL(url);
 const suffix = ".supabase.co";
-if (!parsedUrl.hostname.endsWith(suffix)) {
+if (parsedUrl.protocol !== "https:" || !parsedUrl.hostname.endsWith(suffix)) {
   throw new Error("The Auth + Realtime test only accepts a canonical <project-ref>.supabase.co URL.");
 }
 const projectRef = parsedUrl.hostname.slice(0, -suffix.length);
+if (!/^[a-z0-9]{20}$/.test(allowedProjectRef)) {
+  throw new Error("E2E_ALLOWED_SUPABASE_PROJECT_REF must be a 20-character Supabase project ref.");
+}
 if (projectRef !== allowedProjectRef) {
   throw new Error(
     "Supabase target mismatch: URL project ref does not equal E2E_ALLOWED_SUPABASE_PROJECT_REF.",
@@ -218,7 +221,7 @@ try {
   sportInboxA = createBroadcastInbox(channelA, "sport_data_changed", "device A");
   sportInboxB = createBroadcastInbox(channelB, "sport_data_changed", "device B");
 
-  // Both independent Auth sessions join the production account-scoped private topic.
+  // Both independent Auth sessions join the account-scoped private topic used by the app and DB triggers.
   await Promise.all([subscribed(channelA, "A"), subscribed(channelB, "B")]);
 
   await writeUserState(a, userId, keyName, "device-a");
