@@ -201,6 +201,39 @@ class HealthE2eeService {
     return id;
   }
 
+  Future<Map<String, dynamic>> registerDeviceForPairing({
+    String deviceName = 'Pace Flutter',
+  }) async {
+    await _migrateLegacyStorageIfOwned();
+    if (_legacyDeviceRevoked) {
+      throw StateError('Cet appareil a été révoqué. Utilisez un appareil actif pour le réassocier.');
+    }
+
+    final existingId = await registeredDeviceId();
+    if (existingId != null) {
+      await ensureRegisteredDevice(deviceName: deviceName);
+      return {
+        'deviceId': existingId,
+        'publicKey': await devicePublicKey(),
+      };
+    }
+
+    final owner = _userId();
+    final publicKey = await devicePublicKey();
+    _userId();
+    final row = await client.from('health_e2ee_devices').insert({
+      'user_id': owner,
+      'device_name': deviceName,
+      'public_key': publicKey,
+      'algorithm': _deviceAlgorithm,
+    }).select('id').single();
+    _userId();
+
+    final id = row['id'] as String;
+    await _secureStorage.write(key: _storageKey(_deviceIdKey), value: id);
+    return {'deviceId': id, 'publicKey': publicKey};
+  }
+
   Future<String?> registeredDeviceId() async {
     await _migrateLegacyStorageIfOwned();
     return _secureStorage.read(key: _storageKey(_deviceIdKey));
