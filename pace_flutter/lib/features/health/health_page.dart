@@ -9,6 +9,7 @@ import '../../core/compliance/compliance_service.dart';
 import '../../core/platform/health_adapter.dart';
 import '../../core/platform/native_health_adapter.dart';
 import '../../core/security/health_e2ee_service.dart';
+import '../../core/security/health_e2ee_pairing.dart';
 import '../../core/storage/local_store.dart';
 import '../../core/sync/sync_service.dart';
 import 'health_sync_projection.dart';
@@ -32,6 +33,10 @@ class _HealthPageState extends State<HealthPage> {
   bool _cloudPushFailed = false;
   String? _cloudSyncMessage;
   String? _devicePairingCode;
+  String? _pairingSessionId;
+  String? _pairingSecurityCode;
+  int? _pairingKeyVersion;
+  bool _pairingIsInitiator = false;
   bool _pairingBusy = false;
   final TextEditingController _targetDeviceCodeController = TextEditingController();
   String? _localSamplesUserId;
@@ -478,6 +483,39 @@ class _HealthPageState extends State<HealthPage> {
     return true;
   }
 
+  Map<String, dynamic> _pairingMap(Map<String, dynamic> session, String field) {
+    final value = session[field];
+    if (value is! Map) throw StateError('Session Santé invalide : $field manquant.');
+    return Map<String, dynamic>.from(value);
+  }
+
+  HealthPairingContext _pairingContext(
+    Map<String, dynamic> session, {
+    required int keyVersion,
+  }) {
+    final sessionId = session['id'];
+    final challenge = session['challenge'];
+    final senderDeviceId = session['initiator_device_id'];
+    final recipientDeviceId = session['recipient_device_id'];
+    if (sessionId is! String ||
+        challenge is! String ||
+        senderDeviceId is! String ||
+        recipientDeviceId is! String) {
+      throw StateError('La session de couplage Santé est incomplète.');
+    }
+    return HealthPairingContext(
+      sessionId: sessionId,
+      challenge: challenge,
+      senderDeviceId: senderDeviceId,
+      recipientDeviceId: recipientDeviceId,
+      keyVersion: keyVersion,
+      senderEphemeralPublicKey:
+          _pairingMap(session, 'initiator_ephemeral_public_key'),
+      recipientEphemeralPublicKey:
+          _pairingMap(session, 'recipient_ephemeral_public_key'),
+    );
+  }
+
   Future<void> _prepareDeviceForPairing() async {
     final userId = _currentUserId;
     if (userId == null || _pairingBusy) return;
@@ -486,18 +524,53 @@ class _HealthPageState extends State<HealthPage> {
       if (!await _requirePairingConsent(userId)) return;
       final client = widget.sync.client;
       if (client == null) throw StateError('Session Supabase indisponible.');
-      final device = await HealthE2eeService(client: client).registerDeviceForPairing();
+
+      final health = HealthE2eeService(client: client);
+      await health.ensureInitialized(deviceName: 'Pace Flutter');
+      if (!_isCurrentUser(userId)) return;
+      final deviceId = await health.registeredDeviceId();
+      if (deviceId == null) throw StateError('Appareil Santé non enregistré.');
+
+      final pairing = HealthE2eePairing(client: client, healthE2ee: health);
+      final material = await pairing.createSessionMaterial();
+      final ephemeral = await pairing.generateEphemeralKeyPair();
+      final publicKey = await pairing.exportPublicKey(ephemeral);
+      final keyVersion = await health.currentKeyVersion();
+      if (!_isCurrentUser(userId)) return;
+
+      final sessionId = await pairing.createSession(
+        initiatorDeviceId: deviceId,
+        secretHash: material.secretHash,
+        challenge: material.challenge,
+        ephemeralPublicKey: publicKey,
+        expiresInSeconds: 300,
+      );
+      await pairing.persistEphemeralKeyPair(sessionId, ephemeral);
+      await pairing.persistSecret(sessionId, material.secret);
       if (!mounted || !_isCurrentUser(userId)) return;
+
+      final ticket = {
+        'version': 2,
+        'protocol': HealthE2eePairing.protocolVersion,
+        'sessionId': sessionId,
+        'secret': material.secret,
+        'challenge': material.challenge,
+        'keyVersion': keyVersion,
+        'initiatorDeviceId': deviceId,
+        'initiatorEphemeralPublicKey': publicKey,
+      };
       setState(() {
-        _devicePairingCode = jsonEncode({
-          'version': 1,
-          'deviceId': device['deviceId'],
-          'publicKey': device['publicKey'],
-        });
+        _devicePairingCode = jsonEncode(ticket);
+        _pairingSessionId = sessionId;
+        _pairingKeyVersion = keyVersion;
+        _pairingSecurityCode = null;
+        _pairingIsInitiator = true;
         _cloudSyncMessage = null;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Code Santé prêt. Transférez-le à votre autre appareil par un canal privé.')),
+        const SnackBar(
+          content: Text('Session de couplage créée. Transférez le ticket par un canal privé.'),
+        ),
       );
     } catch (error) {
       if (mounted && _isCurrentUser(userId)) {
@@ -514,7 +587,7 @@ class _HealthPageState extends State<HealthPage> {
     await Clipboard.setData(ClipboardData(text: code));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Code Santé copié.')),
+        const SnackBar(content: Text('Ticket de couplage Santé copié.')),
       );
     }
   }
@@ -527,29 +600,196 @@ class _HealthPageState extends State<HealthPage> {
       if (!await _requirePairingConsent(userId)) return;
       final decoded = jsonDecode(_targetDeviceCodeController.text);
       if (decoded is! Map<String, dynamic> ||
-          decoded['version'] != 1 ||
-          decoded['deviceId'] is! String ||
-          (decoded['deviceId'] as String).length != 36 ||
-          !RegExp(r'^[0-9a-fA-F-]+$').hasMatch(decoded['deviceId'] as String) ||
-          decoded['publicKey'] is! Map) {
-        throw const FormatException('Le code de l’autre appareil est invalide.');
+          decoded['version'] != 2 ||
+          decoded['protocol'] != HealthE2eePairing.protocolVersion ||
+          decoded['sessionId'] is! String ||
+          decoded['secret'] is! String ||
+          decoded['challenge'] is! String ||
+          decoded['keyVersion'] is! num ||
+          decoded['initiatorDeviceId'] is! String ||
+          decoded['initiatorEphemeralPublicKey'] is! Map) {
+        throw const FormatException('Le ticket de couplage Santé est invalide.');
       }
-      final publicKey = Map<String, dynamic>.from(decoded['publicKey'] as Map);
-      if (publicKey['kty'] != 'EC' ||
-          publicKey['crv'] != 'P-256' ||
-          publicKey['x'] is! String ||
-          publicKey['y'] is! String) {
-        throw const FormatException('La clé publique de l’autre appareil est invalide.');
+
+      final sessionId = decoded['sessionId'] as String;
+      final secret = decoded['secret'] as String;
+      final keyVersion = (decoded['keyVersion'] as num).toInt();
+      final initiatorDeviceId = decoded['initiatorDeviceId'] as String;
+      final initiatorPublicKey =
+          Map<String, dynamic>.from(decoded['initiatorEphemeralPublicKey'] as Map);
+      if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(sessionId) ||
+          !RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(initiatorDeviceId) ||
+          secret.length < 32 ||
+          keyVersion < 1 ||
+          initiatorPublicKey['kty'] != 'EC' ||
+          initiatorPublicKey['crv'] != 'P-256' ||
+          initiatorPublicKey['x'] is! String ||
+          initiatorPublicKey['y'] is! String) {
+        throw const FormatException('Les paramètres cryptographiques du ticket sont invalides.');
       }
+
       final client = widget.sync.client;
       if (client == null) throw StateError('Session Supabase indisponible.');
-      await HealthE2eeService(client: client).createKeyBundleForDevice(
-        targetDeviceId: decoded['deviceId'] as String,
-        targetPublicKey: publicKey,
+      final health = HealthE2eeService(client: client);
+      final device = await health.registerDeviceForPairing();
+      if (!_isCurrentUser(userId)) return;
+      final pairing = HealthE2eePairing(client: client, healthE2ee: health);
+
+      var session = await pairing.getSession(sessionId);
+      if (session == null) {
+        throw StateError('Cette session a expiré ou a déjà été terminée. Demandez un nouveau ticket.');
+      }
+
+      KeyPair? ephemeral;
+      final status = session['status'];
+      if (status == 'pending') {
+        ephemeral = await pairing.generateEphemeralKeyPair();
+        final recipientPublicKey = await pairing.exportPublicKey(ephemeral);
+        await pairing.joinSession(
+          sessionId: sessionId,
+          secret: secret,
+          recipientDeviceId: device['deviceId'] as String,
+          ephemeralPublicKey: recipientPublicKey,
+        );
+        await pairing.persistEphemeralKeyPair(sessionId, ephemeral);
+        session = await pairing.getSession(sessionId);
+      } else if (status == 'joined' || status == 'confirmed') {
+        if (session['recipient_device_id'] != device['deviceId']) {
+          throw StateError('Ce ticket a déjà été rejoint depuis un autre appareil.');
+        }
+        ephemeral = await pairing.readEphemeralKeyPair(sessionId);
+      } else {
+        throw StateError('La session de couplage n’est plus disponible.');
+      }
+
+      if (session == null || ephemeral == null) {
+        throw StateError('Impossible de reprendre le matériel cryptographique de cette session.');
+      }
+      final context = _pairingContext(session, keyVersion: keyVersion);
+      if (context.senderDeviceId != initiatorDeviceId ||
+          context.challenge != decoded['challenge']) {
+        throw StateError('Le ticket ne correspond pas à la session enregistrée.');
+      }
+      final securityCode = await pairing.derivePairingSas(
+        localPrivateKey: ephemeral,
+        peerPublicKey: context.senderEphemeralPublicKey,
+        context: context,
       );
       if (!mounted || !_isCurrentUser(userId)) return;
+      setState(() {
+        _pairingSessionId = sessionId;
+        _pairingKeyVersion = keyVersion;
+        _pairingSecurityCode = securityCode;
+        _pairingIsInitiator = false;
+        _cloudSyncMessage = 'Comparez ce code avec celui affiché sur l’appareil source. Ne récupérez la clé que si les deux codes sont identiques.';
+        _targetDeviceCodeController.clear();
+      });
+    } catch (error) {
+      if (mounted && _isCurrentUser(userId)) {
+        setState(() => _cloudSyncMessage = _healthCloudErrorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _pairingBusy = false);
+    }
+  }
+
+  Future<void> _reviewPairingSecurityCode() async {
+    final userId = _currentUserId;
+    final sessionId = _pairingSessionId;
+    final keyVersion = _pairingKeyVersion;
+    if (userId == null || sessionId == null || keyVersion == null || _pairingBusy) return;
+    setState(() => _pairingBusy = true);
+    try {
+      if (!await _requirePairingConsent(userId)) return;
+      final client = widget.sync.client;
+      if (client == null) throw StateError('Session Supabase indisponible.');
+      final health = HealthE2eeService(client: client);
+      final pairing = HealthE2eePairing(client: client, healthE2ee: health);
+      final session = await pairing.getSession(sessionId);
+      if (session == null || session['status'] != 'joined') {
+        throw StateError('Le nouvel appareil n’a pas encore rejoint la session.');
+      }
+      final ephemeral = await pairing.readEphemeralKeyPair(sessionId);
+      if (ephemeral == null) throw StateError('La clé éphémère locale est introuvable.');
+      final context = _pairingContext(session, keyVersion: keyVersion);
+      final securityCode = await pairing.derivePairingSas(
+        localPrivateKey: ephemeral,
+        peerPublicKey: context.recipientEphemeralPublicKey,
+        context: context,
+      );
+      if (!mounted || !_isCurrentUser(userId)) return;
+      setState(() {
+        _pairingSecurityCode = securityCode;
+        _cloudSyncMessage = 'Comparez ce code avec celui du nouvel appareil. Confirmez uniquement si les deux codes sont strictement identiques.';
+      });
+    } catch (error) {
+      if (mounted && _isCurrentUser(userId)) {
+        setState(() => _cloudSyncMessage = _healthCloudErrorMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => _pairingBusy = false);
+    }
+  }
+
+  Future<void> _confirmAndSendHealthPairingKey() async {
+    final userId = _currentUserId;
+    final sessionId = _pairingSessionId;
+    final keyVersion = _pairingKeyVersion;
+    final reviewedCode = _pairingSecurityCode;
+    if (userId == null ||
+        sessionId == null ||
+        keyVersion == null ||
+        reviewedCode == null ||
+        !_pairingIsInitiator ||
+        _pairingBusy) {
+      return;
+    }
+    setState(() => _pairingBusy = true);
+    try {
+      if (!await _requirePairingConsent(userId)) return;
+      final client = widget.sync.client;
+      if (client == null) throw StateError('Session Supabase indisponible.');
+      final health = HealthE2eeService(client: client);
+      final pairing = HealthE2eePairing(client: client, healthE2ee: health);
+      final session = await pairing.getSession(sessionId);
+      if (session == null || session['status'] != 'joined') {
+        throw StateError('La session n’est plus dans un état permettant la confirmation.');
+      }
+      final ephemeral = await pairing.readEphemeralKeyPair(sessionId);
+      if (ephemeral == null) throw StateError('La clé éphémère source est introuvable.');
+      final context = _pairingContext(session, keyVersion: keyVersion);
+      final currentCode = await pairing.derivePairingSas(
+        localPrivateKey: ephemeral,
+        peerPublicKey: context.recipientEphemeralPublicKey,
+        context: context,
+      );
+      if (currentCode != reviewedCode) {
+        throw StateError('Le code de sécurité a changé. Vérifiez à nouveau les deux appareils.');
+      }
+
+      await pairing.confirmSession(
+        sessionId: sessionId,
+        initiatorDeviceId: context.senderDeviceId,
+      );
+      final envelope = await pairing.buildKeyBundle(
+        localEphemeralKey: ephemeral,
+        peerEphemeralPublicKey: context.recipientEphemeralPublicKey,
+        context: context,
+      );
+      await pairing.createEnvelope(
+        sessionId: sessionId,
+        senderDeviceId: context.senderDeviceId,
+        recipientDeviceId: context.recipientDeviceId,
+        envelope: envelope,
+        keyVersion: keyVersion,
+      );
+      await pairing.clearLocalSessionMaterial(sessionId);
+      if (!mounted || !_isCurrentUser(userId)) return;
+      setState(() {
+        _cloudSyncMessage = 'Clé Santé chiffrée envoyée. Terminez le couplage depuis le nouvel appareil.';
+      });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Clé Santé chiffrée envoyée. Sur le nouvel appareil, récupérez la clé.')),
+        const SnackBar(content: Text('Code confirmé et enveloppe E2EE envoyée.')),
       );
     } catch (error) {
       if (mounted && _isCurrentUser(userId)) {
@@ -562,20 +802,68 @@ class _HealthPageState extends State<HealthPage> {
 
   Future<void> _receiveHealthPairingKey() async {
     final userId = _currentUserId;
-    if (userId == null || _pairingBusy) return;
+    final sessionId = _pairingSessionId;
+    final keyVersion = _pairingKeyVersion;
+    if (userId == null || sessionId == null || keyVersion == null || _pairingBusy) return;
     setState(() => _pairingBusy = true);
     try {
       if (!await _requirePairingConsent(userId)) return;
       final client = widget.sync.client;
       if (client == null) throw StateError('Session Supabase indisponible.');
-      final e2ee = HealthE2eeService(client: client);
-      await e2ee.acceptPendingKeyEnvelopes();
-      await e2ee.ensureInitialized();
+      final health = HealthE2eeService(client: client);
+      final pairing = HealthE2eePairing(client: client, healthE2ee: health);
+      final session = await pairing.getSession(sessionId);
+      if (session == null || session['status'] != 'confirmed') {
+        throw StateError('L’appareil source n’a pas encore confirmé le code de sécurité.');
+      }
+      final deviceId = session['recipient_device_id'];
+      if (deviceId is! String) throw StateError('Appareil destinataire introuvable.');
+      final context = _pairingContext(session, keyVersion: keyVersion);
+      final ephemeral = await pairing.readEphemeralKeyPair(sessionId);
+      if (ephemeral == null) throw StateError('La clé éphémère destinataire est introuvable.');
+
+      final envelopeRow = await client
+          .from('health_e2ee_key_envelopes')
+          .select('envelope,algorithm,key_version')
+          .eq('user_id', userId)
+          .eq('device_id', deviceId)
+          .eq('pairing_session_id', sessionId)
+          .maybeSingle();
+      if (!_isCurrentUser(userId)) return;
+      if (envelopeRow == null ||
+          envelopeRow['algorithm'] != HealthE2eePairing.algorithm) {
+        throw StateError('L’enveloppe chiffrée de cette session est introuvable ou invalide.');
+      }
+      final rawEnvelope = envelopeRow['envelope'];
+      if (rawEnvelope is! String) {
+        throw StateError('Format de l’enveloppe E2EE inattendu.');
+      }
+      final decodedEnvelope = jsonDecode(rawEnvelope);
+      if (decodedEnvelope is! Map) throw StateError('Enveloppe E2EE mal formée.');
+      await pairing.unwrapKeyBundle(
+        localEphemeralKey: ephemeral,
+        peerEphemeralPublicKey: context.senderEphemeralPublicKey,
+        context: context,
+        envelope: Map<String, dynamic>.from(decodedEnvelope),
+      );
+      await pairing.completeSession(
+        sessionId: sessionId,
+        recipientDeviceId: deviceId,
+      );
+      await health.ensureInitialized();
       if (!mounted || !_isCurrentUser(userId)) return;
-      setState(() => _cloudSyncMessage = null);
+      setState(() {
+        _pairingSessionId = null;
+        _pairingKeyVersion = null;
+        _pairingSecurityCode = null;
+        _pairingIsInitiator = false;
+        _cloudSyncMessage = null;
+      });
       _scheduleCloudPull(userId);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Clé Santé récupérée. Cet appareil peut maintenant déchiffrer l’historique partagé.')),
+        const SnackBar(
+          content: Text('Clé Santé récupérée et couplage terminé. Cet appareil peut déchiffrer l’historique partagé.'),
+        ),
       );
     } catch (error) {
       if (mounted && _isCurrentUser(userId)) {
@@ -824,12 +1112,12 @@ class _HealthPageState extends State<HealthPage> {
                 children: [
                   Text('Appareils Santé', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 6),
-                  const Text('Sur l’appareil déjà appairé, préparez d’abord la clé. Sur le nouvel appareil, préparez ensuite son code, puis récupérez le bundle envoyé par la source.'),
+                  const Text('Sur l’appareil source : préparez une session et transmettez le ticket par un canal privé. Sur le nouvel appareil : collez le ticket et rejoignez la session. Comparez ensuite le code de sécurité affiché sur les deux appareils avant toute confirmation.'),
                   const SizedBox(height: 12),
                   FilledButton.tonalIcon(
                     onPressed: _pairingBusy ? null : _prepareDeviceForPairing,
                     icon: const Icon(Icons.key),
-                    label: const Text('Préparer cet appareil'),
+                    label: const Text('Créer une session de couplage'),
                   ),
                   if (_devicePairingCode != null) ...[
                     const SizedBox(height: 8),
@@ -840,8 +1128,34 @@ class _HealthPageState extends State<HealthPage> {
                     TextButton.icon(
                       onPressed: _pairingBusy ? null : _copyDevicePairingCode,
                       icon: const Icon(Icons.copy),
-                      label: const Text('Copier le code'),
+                      label: const Text('Copier le ticket privé'),
                     ),
+                  ],
+                  if (_pairingIsInitiator && _pairingSessionId != null) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _pairingBusy ? null : _reviewPairingSecurityCode,
+                      icon: const Icon(Icons.verified_user_outlined),
+                      label: const Text('Afficher le code à comparer'),
+                    ),
+                  ],
+                  if (_pairingSecurityCode != null) ...[
+                    const SizedBox(height: 8),
+                    Text('Code de sécurité à comparer', style: Theme.of(context).textTheme.labelLarge),
+                    SelectableText(
+                      _pairingSecurityCode!,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontFamily: 'monospace',
+                        letterSpacing: 2,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (_pairingIsInitiator)
+                      FilledButton.icon(
+                        onPressed: _pairingBusy ? null : _confirmAndSendHealthPairingKey,
+                        icon: const Icon(Icons.lock),
+                        label: const Text('Les deux codes correspondent — confirmer'),
+                      ),
                   ],
                   const SizedBox(height: 8),
                   TextField(
@@ -849,25 +1163,26 @@ class _HealthPageState extends State<HealthPage> {
                     minLines: 2,
                     maxLines: 4,
                     decoration: const InputDecoration(
-                      labelText: 'Code de l’autre appareil',
-                      hintText: 'Collez le code préparé sur l’autre appareil',
+                      labelText: 'Ticket de l’appareil source',
+                      hintText: 'Collez ici le ticket reçu depuis l’appareil déjà autorisé',
                       border: OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: _pairingBusy ? null : _sendHealthPairingKey,
-                    icon: const Icon(Icons.lock),
-                    label: const Text('Envoyer la clé à cet appareil'),
+                    icon: const Icon(Icons.link),
+                    label: const Text('Rejoindre le couplage'),
                   ),
-                  TextButton.icon(
-                    onPressed: _pairingBusy ? null : _receiveHealthPairingKey,
-                    icon: const Icon(Icons.key),
-                    label: const Text('Récupérer la clé sur cet appareil'),
-                  ),
+                  if (!_pairingIsInitiator)
+                    TextButton.icon(
+                      onPressed: _pairingBusy ? null : _receiveHealthPairingKey,
+                      icon: const Icon(Icons.key),
+                      label: const Text('Récupérer la clé sur cet appareil'),
+                    ),
                   const SizedBox(height: 4),
                   Text(
-                    'Le code contient seulement l’identifiant et la clé publique. Transférez-le directement entre vos appareils, par un canal privé.',
+                    'Le ticket contient un secret temporaire et une clé publique éphémère. Le secret n’est jamais envoyé en clair à Supabase. Vérifiez les deux codes avant de confirmer.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
