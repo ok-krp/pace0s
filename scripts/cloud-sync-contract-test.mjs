@@ -486,8 +486,14 @@ includes(flutterSettings, "policyVersion: PaceComplianceService.currentPolicyVer
 excludes(flutterSettings, "2026-09-20", "Flutter settings must not write stale/different consent versions");
 includes(flutterHealthPage, "compliance.hasConsent('health_data')");
 includes(flutterHealthPage, "compliance.hasConsent('health_cloud_sync')");
-includes(flutterHealthPage, "bool stillSameUser()");
-includes(flutterHealthPage, "if (!stillSameUser()) throw StateError", "Native Health reads and uploads must stay bound to the initiating account");
+includes(flutterHealthPage, "_isCurrentUser(userId)", "Native Health cloud work must stay bound to the active account");
+includes(flutterHealthPage, "pullAndDecryptSamples()", "Native Health must pull and decrypt cloud samples on the client");
+includes(flutterHealthPage, "table: 'health_samples_e2ee'", "Native Health Realtime must observe the dedicated encrypted table");
+includes(flutterHealthPage, "PostgresChangeEvent.insert");
+includes(flutterHealthPage, "PostgresChangeEvent.update");
+includes(flutterHealthPage, "Timer.periodic(const Duration(minutes: 1)", "Native Health must periodically reconcile deletions without subscribing to unscoped DELETE payloads");
+includes(flutterHealthPage, "mergeHealthSampleSources", "Local and encrypted Health samples must be merged before rendering");
+excludes(flutterHealthPage, "localStore.write(", "Decrypted plaintext Health samples must never be written to generic local sync state");
 
 // Native Flutter must use the account-scoped CAS protocol and server timestamps.
 includes(flutterLocalStore, "activateAccount");
