@@ -6,6 +6,7 @@ import { registerPushSubscription, unregisterPushSubscription } from "@/lib/push
 import { isLegalCategoryAllowed } from "@/lib/legal";
 
 let initPromise: Promise<void> | null = null;
+let activeOneSignalExternalId: string | null = null;
 
 async function initOneSignal(appId: string) {
   if (typeof window === "undefined") return;
@@ -18,7 +19,10 @@ async function initOneSignal(appId: string) {
       serviceWorkerParam: { scope: "/onesignal/" },
       serviceWorkerPath: "onesignal/OneSignalSDKWorker.js",
     });
-  })();
+  })().catch((error) => {
+    initPromise = null;
+    throw error;
+  });
   return initPromise;
 }
 
@@ -78,7 +82,23 @@ export function usePush() {
 
   useEffect(() => {
     let cancelled = false;
-    if (typeof window === "undefined" || !user?.id || !consentAllowed) return;
+    let subscriptionListener: (() => void) | null = null;
+
+    if (typeof window === "undefined") return;
+    if (!user?.id || !consentAllowed) {
+      setReady(false);
+      setSubscribed(false);
+      if (activeOneSignalExternalId) {
+        void import("react-onesignal")
+          .then(async ({ default: OneSignal }) => {
+            if (activeOneSignalExternalId) await OneSignal.logout();
+            activeOneSignalExternalId = null;
+          })
+          .catch((e) => console.warn("OneSignal logout failed", e));
+      }
+      return () => { cancelled = true; };
+    }
+
     (async () => {
       try {
         setError(null);
@@ -87,11 +107,22 @@ export function usePush() {
         await initOneSignal(cfg.appId);
         if (cancelled) return;
         const OneSignal = (await import("react-onesignal")).default;
+
+        // Web SDK v16 targets scheduled reminders by external_id. Registering
+        // only the device subscription is not enough: the user must be logged
+        // into the same external_id used by the server's include_aliases call.
+        if (OneSignal.User.externalId !== user.id) {
+          await OneSignal.login(user.id);
+        }
+        activeOneSignalExternalId = user.id;
+        if (cancelled) return;
+
         setReady(true);
         setSubscribed(OneSignal.User.PushSubscription.optedIn ?? false);
         setPermission(readPermission());
 
         const registerCurrentSubscription = async () => {
+          if (cancelled || OneSignal.User.externalId !== user.id) return;
           const subscriptionId = OneSignal.User.PushSubscription.id;
           const optedIn = OneSignal.User.PushSubscription.optedIn ?? false;
           setSubscribed(optedIn);
@@ -105,16 +136,24 @@ export function usePush() {
           }
         };
 
-        OneSignal.User.PushSubscription.addEventListener("change", () => {
-          void registerCurrentSubscription();
-        });
+        const onSubscriptionChange = () => { void registerCurrentSubscription(); };
+        subscriptionListener = onSubscriptionChange;
+        OneSignal.User.PushSubscription.addEventListener("change", onSubscriptionChange);
         await registerCurrentSubscription();
       } catch (e) {
         console.error("OneSignal init failed", e);
         if (!cancelled) setError("Initialisation des notifications impossible.");
       }
     })();
-    return () => { cancelled = true; };
+
+    return () => {
+      cancelled = true;
+      if (subscriptionListener) {
+        void import("react-onesignal").then(({ default: OneSignal }) => {
+          OneSignal.User.PushSubscription.removeEventListener("change", subscriptionListener!);
+        }).catch(() => {});
+      }
+    };
   }, [consentAllowed, fetchConfig, saveSubscription, user?.id]);
 
   const enable = useCallback(async () => {
@@ -122,6 +161,10 @@ export function usePush() {
       throw new Error("Activez d'abord le consentement Notifications dans la fenêtre confidentialité.");
     }
     const OneSignal = (await import("react-onesignal")).default;
+    if (user?.id && OneSignal.User.externalId !== user.id) {
+      await OneSignal.login(user.id);
+      activeOneSignalExternalId = user.id;
+    }
     try { await OneSignal.Notifications.requestPermission(); } catch (e) { console.error("requestPermission failed", e); }
     const perm = readPermission();
     setPermission(perm);
@@ -137,7 +180,7 @@ export function usePush() {
           : "Permission refusée.",
       );
     }
-  }, [saveSubscription]);
+  }, [saveSubscription, user?.id]);
 
   const disable = useCallback(async () => {
     const OneSignal = (await import("react-onesignal")).default;
