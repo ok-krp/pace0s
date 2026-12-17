@@ -516,6 +516,13 @@ includes(flutterHealthRegister, "Associez ce nouvel appareil à la clé Santé e
 includes(flutterHealthRegister, ".isFilter('revoked_at', null)", "Only an active existing Health device blocks first-device registration");
 includes(flutterHealthPage, "_healthCloudErrorMessage", "Native Health must surface an actionable E2EE pairing/provisioning error");
 includes(flutterHealthPage, "_cloudSyncMessage", "Native Health must display the cloud pairing status beside local measurements");
+includes(flutterHealthE2ee, "registerDeviceForPairing", "Flutter must explicitly register a pending device for secure pairing");
+includes(flutterHealthE2ee, "createKeyBundleForDevice", "Flutter must send the cross-platform Health key bundle");
+includes(flutterHealthPage, "_prepareDeviceForPairing", "Flutter Health UI must allow preparing a new device");
+includes(flutterHealthPage, "_sendHealthPairingKey", "Flutter Health UI must allow a paired device to send a key bundle");
+includes(flutterHealthPage, "_receiveHealthPairingKey", "Flutter Health UI must allow a new device to receive a key bundle");
+includes(flutterHealthE2ee, ".inFilter('id', [senderDeviceId, targetDeviceId])", "Flutter pairing must only target two active devices owned by the current account");
+
 includes(flutterHealthPairing, "HealthE2eeStorageKeys.pairing(", "Pairing secrets and ephemeral keys must be account scoped");
 const webHealthCrypto = read("src/lib/health.crypto.ts");
 const webHealthKeyManagement = read("src/lib/health.key-management.ts");

@@ -405,9 +405,19 @@ class HealthE2eeService {
       },
     };
 
+    final owner = _userId();
+    final deviceRows = await client
+        .from('health_e2ee_devices')
+        .select('id,user_id,revoked_at')
+        .eq('user_id', owner)
+        .inFilter('id', [senderDeviceId, targetDeviceId])
+        .isFilter('revoked_at', null);
     _userId();
+    if (deviceRows.length != 2) {
+      throw StateError('Les deux appareils doivent appartenir au même compte et être actifs.');
+    }
     await client.from('health_e2ee_key_envelopes').insert({
-      'user_id': _userId(),
+      'user_id': owner,
       'device_id': targetDeviceId,
       'sender_device_id': senderDeviceId,
       'envelope': jsonEncode(bundle),
