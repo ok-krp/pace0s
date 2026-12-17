@@ -115,8 +115,14 @@ async function deleteStore(id: string, userId: HealthUserId): Promise<void> {
 }
 
 const legacyMigrationInFlight = new Map<HealthUserId, Promise<void>>();
+const legacyStorageCheckedUsers = new Set<HealthUserId>();
+const activeRegisteredDeviceCache = new Map<HealthUserId, string>();
 
 async function migrateLegacyStoreIfOwned(userId: HealthUserId): Promise<void> {
+  if (legacyStorageCheckedUsers.has(userId)) {
+    await assertCurrentHealthUser(userId);
+    return;
+  }
   const existing = legacyMigrationInFlight.get(userId);
   if (existing) return existing;
 
@@ -127,7 +133,10 @@ async function migrateLegacyStoreIfOwned(userId: HealthUserId): Promise<void> {
     // unless RLS confirms that the row belongs to this authenticated user.
     const legacyDeviceId = await readRawStore<string>(DEVICE_ID_ID);
     await assertCurrentHealthUser(userId);
-    if (!legacyDeviceId) return;
+    if (!legacyDeviceId) {
+      legacyStorageCheckedUsers.add(userId);
+      return;
+    }
 
     const { data: legacyDevice, error } = await (supabase as any)
       .from("health_e2ee_devices")
@@ -136,7 +145,13 @@ async function migrateLegacyStoreIfOwned(userId: HealthUserId): Promise<void> {
       .maybeSingle();
     await assertCurrentHealthUser(userId);
     if (error) throw error;
-    if (!legacyDevice || legacyDevice.user_id !== userId) return;
+    if (!legacyDevice || legacyDevice.user_id !== userId) {
+      const { data: hasConsent, error: consentError } = await (supabase as any)
+        .rpc("has_current_health_e2ee_consent");
+      await assertCurrentHealthUser(userId);
+      if (!consentError && hasConsent === true) legacyStorageCheckedUsers.add(userId);
+      return;
+    }
     if (legacyDevice.revoked_at != null) {
       throw new Error("This Health device was revoked. Use an active device or the recovery key.");
     }
@@ -168,6 +183,7 @@ async function migrateLegacyStoreIfOwned(userId: HealthUserId): Promise<void> {
     for (const legacyId of legacyIds) {
       await deleteRawStore(legacyId);
     }
+    legacyStorageCheckedUsers.add(userId);
   })();
 
   legacyMigrationInFlight.set(userId, migration);
@@ -229,6 +245,7 @@ async function requireRegisteredActiveDevice(userId: HealthUserId): Promise<void
   await prepareHealthE2eeAccount(userId);
   const deviceId = await readStore<string>(DEVICE_ID_ID, userId);
   if (!deviceId) throw new Error("This browser is not registered as a Health E2EE device.");
+  if (activeRegisteredDeviceCache.get(userId) === deviceId) return;
 
   const { data: device, error } = await (supabase as any)
     .from("health_e2ee_devices")
@@ -240,6 +257,7 @@ async function requireRegisteredActiveDevice(userId: HealthUserId): Promise<void
   if (!device || device.id !== deviceId || device.revoked_at != null) {
     throw new Error("The registered Health device is missing or revoked.");
   }
+  activeRegisteredDeviceCache.set(userId, deviceId);
 }
 
 async function createHealthMasterKeyForUser(

@@ -22,11 +22,14 @@ import {
 } from "@/lib/health.functions";
 
 const registeredDeviceInFlight = new Map<string, Promise<{ id: string }>>();
+const registeredDeviceCache = new Map<string, { id: string }>();
 
 export async function registerCurrentHealthDevice(deviceName: string) {
-  const { data: auth, error: authError } = await supabase.auth.getUser();
-  if (authError || !auth.user) throw new Error("Authenticated user required to register this Health device.");
-  const userId = auth.user.id;
+  const { data: auth, error: authError } = await supabase.auth.getSession();
+  if (authError || !auth.session?.user) throw new Error("Authenticated user required to register this Health device.");
+  const userId = auth.session.user.id;
+  const cached = registeredDeviceCache.get(userId);
+  if (cached) return cached;
   const existingTask = registeredDeviceInFlight.get(userId);
   if (existingTask) return existingTask;
 
@@ -73,7 +76,9 @@ export async function registerCurrentHealthDevice(deviceName: string) {
 
   registeredDeviceInFlight.set(userId, task);
   try {
-    return await task;
+    const registered = await task;
+    registeredDeviceCache.set(userId, registered);
+    return registered;
   } finally {
     if (registeredDeviceInFlight.get(userId) === task) {
       registeredDeviceInFlight.delete(userId);
