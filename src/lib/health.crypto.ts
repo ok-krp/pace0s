@@ -116,7 +116,8 @@ async function deleteStore(id: string, userId: HealthUserId): Promise<void> {
 
 const legacyMigrationInFlight = new Map<HealthUserId, Promise<void>>();
 const legacyStorageCheckedUsers = new Set<HealthUserId>();
-const activeRegisteredDeviceCache = new Map<HealthUserId, string>();
+const ACTIVE_DEVICE_CACHE_TTL_MS = 30_000;
+const activeRegisteredDeviceCache = new Map<HealthUserId, { deviceId: string; validatedAt: number }>();
 
 async function migrateLegacyStoreIfOwned(userId: HealthUserId): Promise<void> {
   if (legacyStorageCheckedUsers.has(userId)) {
@@ -261,7 +262,11 @@ async function requireRegisteredActiveDevice(userId: HealthUserId): Promise<void
   await prepareHealthE2eeAccount(userId);
   const deviceId = await readStore<string>(DEVICE_ID_ID, userId);
   if (!deviceId) throw new Error("This browser is not registered as a Health E2EE device.");
-  if (activeRegisteredDeviceCache.get(userId) === deviceId) return;
+  const cachedDevice = activeRegisteredDeviceCache.get(userId);
+  if (
+    cachedDevice?.deviceId === deviceId &&
+    Date.now() - cachedDevice.validatedAt < ACTIVE_DEVICE_CACHE_TTL_MS
+  ) return;
 
   const { data: device, error } = await (supabase as any)
     .from("health_e2ee_devices")
@@ -273,7 +278,7 @@ async function requireRegisteredActiveDevice(userId: HealthUserId): Promise<void
   if (!device || device.id !== deviceId || device.revoked_at != null) {
     throw new Error("The registered Health device is missing or revoked.");
   }
-  activeRegisteredDeviceCache.set(userId, deviceId);
+  activeRegisteredDeviceCache.set(userId, { deviceId, validatedAt: Date.now() });
 }
 
 async function createHealthMasterKeyForUser(
@@ -311,6 +316,7 @@ async function createHealthMasterKeyForUser(
 }
 
 async function requireHealthEncryptionKeyForUser(version: number | undefined, userId: HealthUserId): Promise<CryptoKey> {
+  await prepareHealthE2eeAccount(userId);
   const resolvedVersion = version ?? await getCurrentHealthKeyVersionForUser(userId);
   const key = await getStoredKey(resolvedVersion, userId);
   await assertCurrentHealthUser(userId);

@@ -21,15 +21,18 @@ import {
   upsertHealthE2eeRecoveryEnvelope,
 } from "@/lib/health.functions";
 
+const REGISTERED_DEVICE_CACHE_TTL_MS = 30_000;
 const registeredDeviceInFlight = new Map<string, Promise<{ id: string }>>();
-const registeredDeviceCache = new Map<string, { id: string }>();
+const registeredDeviceCache = new Map<string, { id: string; validatedAt: number }>();
 
 export async function registerCurrentHealthDevice(deviceName: string) {
   const { data: auth, error: authError } = await supabase.auth.getSession();
   if (authError || !auth.session?.user) throw new Error("Authenticated user required to register this Health device.");
   const userId = auth.session.user.id;
   const cached = registeredDeviceCache.get(userId);
-  if (cached) return cached;
+  if (cached && Date.now() - cached.validatedAt < REGISTERED_DEVICE_CACHE_TTL_MS) {
+    return { id: cached.id };
+  }
   const existingTask = registeredDeviceInFlight.get(userId);
   if (existingTask) return existingTask;
 
@@ -77,7 +80,7 @@ export async function registerCurrentHealthDevice(deviceName: string) {
   registeredDeviceInFlight.set(userId, task);
   try {
     const registered = await task;
-    registeredDeviceCache.set(userId, registered);
+    registeredDeviceCache.set(userId, { id: registered.id, validatedAt: Date.now() });
     return registered;
   } finally {
     if (registeredDeviceInFlight.get(userId) === task) {
