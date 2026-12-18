@@ -96,7 +96,7 @@ CREATE OR REPLACE FUNCTION public.create_pairing_session(
   p_ephemeral_pub jsonb,
   p_expires_in_seconds integer DEFAULT 300
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
-AS $ BEGIN RETURN NULL; END $;
+AS $baseline$ BEGIN RETURN NULL; END $baseline$;
 
 CREATE OR REPLACE FUNCTION public.join_pairing_session(
   p_session_id uuid,
@@ -104,7 +104,7 @@ CREATE OR REPLACE FUNCTION public.join_pairing_session(
   p_recipient_device_id uuid,
   p_ephemeral_pub jsonb
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
-AS $ BEGIN RETURN false; END $;
+AS $baseline$ BEGIN RETURN false; END $baseline$;
 
 CREATE OR REPLACE FUNCTION public.get_pairing_session(p_session_id uuid)
 RETURNS TABLE (
@@ -119,13 +119,13 @@ RETURNS TABLE (
   expires_at timestamptz
 )
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
-AS $ BEGIN RETURN; END $;
+AS $baseline$ BEGIN RETURN; END $baseline$;
 
 CREATE OR REPLACE FUNCTION public.confirm_pairing_session(
   p_session_id uuid,
   p_initiator_device_id uuid
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
-AS $ BEGIN RETURN; END $;
+AS $baseline$ BEGIN RETURN; END $baseline$;
 
 CREATE OR REPLACE FUNCTION public.create_pairing_envelope(
   p_session_id uuid,
@@ -135,13 +135,13 @@ CREATE OR REPLACE FUNCTION public.create_pairing_envelope(
   p_key_version integer,
   p_algorithm text
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
-AS $ BEGIN RETURN NULL; END $;
+AS $baseline$ BEGIN RETURN NULL; END $baseline$;
 
 CREATE OR REPLACE FUNCTION public.complete_pairing_session(
   p_session_id uuid,
   p_recipient_device_id uuid
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
-AS $ BEGIN RETURN; END $;
+AS $baseline$ BEGIN RETURN; END $baseline$;
 
 -- Apply the exact migrations committed for this PR against those live signatures.
 \ir ../supabase/migrations/20261218130000_allow_health_e2ee_key_wrap_without_nonce.sql
