@@ -94,7 +94,7 @@ function DailyChat({ conversationId, day }: { conversationId: string; day: strin
 function DailyChatSession({ conversationId, day, initialMessages, failure, setFailure }: { conversationId: string; day: string; initialMessages: UIMessage[]; failure: string | null; setFailure: (value: string | null) => void }) {
   const [nutritionItems, setNutritionItems] = useDomainState<Record<string, MealItem[]>>("nutrition.items", {});
   const [, setNutritionTotals] = useDomainState<Record<string, { kcal: number; p: number; c: number; f: number }>>("nutrition.totals", {});
-  const bottomRef = useRef<HTMLDivElement>(null); const inputRef = useRef<HTMLTextAreaElement>(null); const autoApprovalKeyRef = useRef<string | null>(null); const [input, setInput] = useState("");
+  const bottomRef = useRef<HTMLDivElement>(null); const inputRef = useRef<HTMLTextAreaElement>(null); const autoApprovalKeyRef = useRef<string | null>(null); const sendLockRef = useRef(false); const [input, setInput] = useState("");
   const [localDraft, setLocalDraft] = useState<LocalNutritionDraft | null>(null);
   const [localDraftItems, setLocalDraftItems] = useState<FoodItem[]>([]);
   const [localSaving, setLocalSaving] = useState(false);
@@ -162,7 +162,10 @@ function DailyChatSession({ conversationId, day, initialMessages, failure, setFa
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, status]);
   const send = async () => {
     const text = input.trim();
-    if (!text || busy) return;
+    if (!text || busy || sendLockRef.current) return;
+    // status is React state and updates after the event. A ref closes the
+    // short window where rapid Enter/click events could submit the same text twice.
+    sendLockRef.current = true;
     setInput("");
     setFailure(null);
     setLocalDraft(null);
@@ -233,6 +236,7 @@ function DailyChatSession({ conversationId, day, initialMessages, failure, setFa
         setFailure(error instanceof Error ? error.message : "Le modèle local n’a pas pu traiter cette demande.");
       } finally {
         setLocalSaving(false);
+        sendLockRef.current = false;
       }
       return;
     }
@@ -242,6 +246,8 @@ function DailyChatSession({ conversationId, day, initialMessages, failure, setFa
     } catch (error) {
       setInput(text);
       setFailure(describeChatError(error));
+    } finally {
+      sendLockRef.current = false;
     }
   };
   return <div className="flex flex-col h-[55vh]">
