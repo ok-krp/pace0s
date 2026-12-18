@@ -54,8 +54,8 @@ function canonicalPublicKey(key: JsonWebKey): string {
   });
 }
 
-function contextBytes(context: PairingContext): Uint8Array {
-  return encoder.encode(
+function contextBytes(context: PairingContext): Uint8Array<ArrayBuffer> {
+  const encoded = encoder.encode(
     JSON.stringify([
       HEALTH_PAIRING_PROTOCOL_VERSION,
       context.sessionId.normalize("NFC"),
@@ -67,6 +67,9 @@ function contextBytes(context: PairingContext): Uint8Array {
       canonicalPublicKey(context.recipientEphemeralPublicKey),
     ]),
   );
+  // Copy into an owned ArrayBuffer so the WebCrypto BufferSource type is
+  // explicit and cannot include a SharedArrayBuffer-backed view.
+  return new Uint8Array(encoded);
 }
 
 async function derivePairingBits(
