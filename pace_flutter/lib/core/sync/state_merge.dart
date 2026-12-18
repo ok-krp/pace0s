@@ -4,6 +4,25 @@ import 'dart:convert';
 bool jsonValuesEqual(dynamic left, dynamic right) =>
     _canonicalJson(left) == _canonicalJson(right);
 
+/// Merge daily hydration totals from two device snapshots.
+/// Independent dates are always retained; [preferLocal] resolves only
+/// same-date collisions and is based on the mutation timestamp at the caller.
+Map<String, dynamic> mergeWaterTotals({
+  required dynamic local,
+  required dynamic remote,
+  required bool preferLocal,
+}) {
+  final localMap = local is Map
+      ? local.map((key, value) => MapEntry(key.toString(), value))
+      : <String, dynamic>{};
+  final remoteMap = remote is Map
+      ? remote.map((key, value) => MapEntry(key.toString(), value))
+      : <String, dynamic>{};
+  return preferLocal
+      ? <String, dynamic>{...remoteMap, ...localMap}
+      : <String, dynamic>{...localMap, ...remoteMap};
+}
+
 /// Three-way merge for offline user_state snapshots.
 ///
 /// Stable-ID arrays (Nutrition, Sport sessions, exercises and programs) retain
