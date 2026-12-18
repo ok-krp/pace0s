@@ -496,7 +496,7 @@ export async function handleAiChat(request: Request) {
       system: instructions,
       messages: await convertToModelMessages(safeWindowed),
       tools,
-      toolApproval,
+      toolApproval: toolApproval as any,
       toolChoice: "auto",
       // A food request must trigger an add, but the model must not be forced
       // to call add_food on every subsequent reasoning step.
