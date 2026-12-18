@@ -490,11 +490,6 @@ export async function handleAiChat(request: Request) {
     const mustLogNutrition = agentType === "coach" && preferences.permissions.nutrition && (requestsNutritionAdd(messages) || (nutritionLogMode && describesNutritionMeal(messages)));
     const toolApproval = Object.fromEntries(Object.keys(tools).map((name) => { const permissionEnabled = name === "add_food" ? preferences.permissions.nutrition : ["update_profile", "add_health_sample"].includes(name) ? preferences.permissions.profile : ["create_sport_exercise", "create_sport_program", "create_sport_session"].includes(name) || canonicalSportToolNames.has(name) ? preferences.permissions.sport : true; const explicitNutritionAdd = mustLogNutrition && name === "add_food"; return [name, permissionEnabled && preferences.confirm_actions && !explicitNutritionAdd ? "user-approval" : "not-applicable"]; }));
     const safeWindowed = closeDanglingToolCalls(windowed);
-    const stopAfterRepeatedFoodWrite = ({ steps }) =>
-      steps.some((step) => step.toolResults.some((result) => {
-        if (result.toolName !== "add_food" || !result.output || typeof result.output !== "object") return false;
-        return (result.output as { idempotent?: unknown }).idempotent === true;
-      }));
     const result = streamText({
       maxRetries: 4,
       model: runtime.gateway(runtime.model),
@@ -508,7 +503,13 @@ export async function handleAiChat(request: Request) {
       prepareStep: ({ stepNumber }) => mustLogNutrition && stepNumber === 0
         ? { toolChoice: { type: "tool", toolName: "add_food" } }
         : {},
-      stopWhen: [stepCountIs(50), stopAfterRepeatedFoodWrite],
+      stopWhen: [
+        stepCountIs(50),
+        ({ steps }) => steps.some((step) => step.toolResults.some((result) => {
+          if (result.toolName !== "add_food" || !result.output || typeof result.output !== "object") return false;
+          return (result.output as { idempotent?: unknown }).idempotent === true;
+        })),
+      ],
       onError: ({ error }) => console.error("[ai-chat] erreur de streaming", error instanceof Error ? error.message : error),
     });
     return result.toUIMessageStreamResponse({ headers: { "X-Pace-AI-Model": runtime.model, "X-Pace-AI-Provider": PROVIDER_LABELS[runtime.provider] ?? runtime.provider }, onFinish: async ({ responseMessage, isAborted }) => { if (ephemeral) return; if (!responseMessage?.id || responseMessage.parts.length === 0) return; try { await persistAssistantMessage(client, userId, conversationId, responseMessage); if (isAborted) console.warn("[ai-chat] réponse assistant persistée après déconnexion client"); } catch (error) { console.error("[ai-chat] persistance assistant impossible", error instanceof Error ? error.message : "unknown"); } }, consumeSseStream: consumeStream, onError: describeProviderStreamError });
