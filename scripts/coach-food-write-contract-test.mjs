@@ -52,6 +52,7 @@ assert.ok(chat.includes("!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)"), "server date v
 assert.doesNotMatch(chat, /\\\\\\\\d\{4\}-\\\\\\\\d\{2\}-\\\\\\\\d\{2\}/, "server date validator must not be double escaped");
 assert.match(dailyChat, /nutritionLogMode: true, localDate: day/);
 assert.match(dailyChat, /sendLockRef = useRef\(false\)/, "rapid send events must be serialized before React status updates");
+assert.match(dailyChat, /if \(!text \|\| busy \|\| sendLockRef\.current\) return/, "rapid duplicate send events must be rejected synchronously");
 assert.match(dailyChat, /sendLockRef\.current = true[\s\S]*sendLockRef\.current = false/, "the Nutrition chat send lock must always be released");
 assert.match(generalChat, /const localDate = todayKey\(\)/);
 assert.match(generalChat, /body: \{ conversationId, agentType, ephemeral, localDate \}/);
