@@ -5,8 +5,14 @@ import { webcrypto } from "node:crypto";
 import ts from "typescript";
 
 // Load the production Web pairing module after removing only its account-key
-// storage import. The functions under test are pure WebCrypto operations.
-globalThis.crypto = webcrypto;
+// storage import. Node 22 already exposes WebCrypto; define it only on runtimes
+// where the global is absent (the existing Node global is getter-only).
+if (!globalThis.crypto) {
+  Object.defineProperty(globalThis, "crypto", {
+    value: webcrypto,
+    configurable: true,
+  });
+}
 
 const sourcePath = path.join(process.cwd(), "src/lib/health.pairing.ts");
 const source = fs.readFileSync(sourcePath, "utf8");
