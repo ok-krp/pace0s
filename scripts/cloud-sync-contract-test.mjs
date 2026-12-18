@@ -613,6 +613,11 @@ includes(webHealthSources, "HEALTH_PAIRING_PROTOCOL_VERSION", "Web pairing must 
 includes(webHealthPairing, "ECDH", "Web pairing must derive an ephemeral ECDH shared secret");
 includes(webHealthPairing, "HKDF", "Web pairing must derive purpose-separated HKDF keys");
 includes(webHealthPairing, "AES-KW", "Web pairing must wrap the Health Master Key and Dedupe Root Key with AES-KW");
+includes(webHealthPairing, "pace-health-pairing-v2", "Web pairing must use the bounded-context HKDF protocol version");
+includes(webHealthPairing, "crypto.subtle.digest(\"SHA-256\", contextBytes(context))", "Web pairing must hash the canonical context before HKDF");
+includes(flutterHealthPairing, "pace-health-pairing-v2", "Flutter pairing must use the bounded-context HKDF protocol version");
+includes(flutterHealthPairing, "Sha256().hash(context.contextBytes())", "Flutter pairing must hash the canonical context before HKDF");
+includes(healthPairingExpiryMigration, "set default 'pace-health-pairing-v2'", "New SQL pairing sessions must default to protocol v2");
 includes(webHealthPairing, "generatePairingSAS", "Web pairing must compute the short authentication string");
 includes(healthFunctions, "if (joined !== true)", "The Web server function must reject an unsuccessful pairing join response");
 includes(flutterHealthE2ee, "HealthP256.generateKeyPair", "Flutter pairing must use portable P-256 key generation");
