@@ -88,6 +88,47 @@ void main() {
       expect(merged.single['name'], 'Yaourt grec');
     });
 
+    test('uses the newer local hydration total on same-day conflicts', () {
+      final merged = mergeWaterTotals(
+        local: {
+          '2026-08-03': 2150,
+          '2026-08-04': 1200,
+        },
+        remote: {
+          '2026-08-03': 1800,
+          '2026-08-04': 1500,
+          '2026-08-05': 800,
+        },
+        preferLocal: true,
+      );
+
+      expect(merged, {
+        '2026-08-03': 2150,
+        '2026-08-04': 1200,
+        '2026-08-05': 800,
+      });
+    });
+
+    test('does not let a stale local hydration total roll back a newer remote total', () {
+      final merged = mergeWaterTotals(
+        local: {
+          '2026-08-03': 1800,
+          '2026-08-05': 800,
+        },
+        remote: {
+          '2026-08-03': 2150,
+          '2026-08-04': 1500,
+        },
+        preferLocal: false,
+      );
+
+      expect(merged, {
+        '2026-08-03': 2150,
+        '2026-08-04': 1500,
+        '2026-08-05': 800,
+      });
+    });
+
     test('preserves local same-day water totals and independent remote days', () {
       final base = {
         '2026-08-03': 1800,
