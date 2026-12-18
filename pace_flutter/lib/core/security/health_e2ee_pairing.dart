@@ -16,7 +16,7 @@ class HealthPairingContext {
   final String sessionId, challenge, senderDeviceId, recipientDeviceId;
   final int keyVersion;
   final Map<String, dynamic> senderEphemeralPublicKey, recipientEphemeralPublicKey;
-  List<int> contextBytes() => utf8.encode(jsonEncode(['pace-health-pairing-v1', unorm.nfc(sessionId), unorm.nfc(challenge), unorm.nfc(senderDeviceId), unorm.nfc(recipientDeviceId), keyVersion, _canonicalPublicKey(senderEphemeralPublicKey), _canonicalPublicKey(recipientEphemeralPublicKey)]));
+  List<int> contextBytes() => utf8.encode(jsonEncode([HealthE2eePairing.protocolVersion, unorm.nfc(sessionId), unorm.nfc(challenge), unorm.nfc(senderDeviceId), unorm.nfc(recipientDeviceId), keyVersion, _canonicalPublicKey(senderEphemeralPublicKey), _canonicalPublicKey(recipientEphemeralPublicKey)]));
 }
 
 class HealthPairingSessionMaterial {
