@@ -334,6 +334,9 @@ export const createHealthPairingEnvelope = createServerFn({ method: "POST" })
       },
     );
     if (error) throw new Error("Impossible d'enregistrer l'enveloppe de couplage.");
+    if (typeof envelopeId !== "string" || envelopeId.length === 0) {
+      throw new Error("La session de couplage a expiré avant l’enregistrement de la clé Santé.");
+    }
     return { envelope_id: envelopeId };
   });
 
