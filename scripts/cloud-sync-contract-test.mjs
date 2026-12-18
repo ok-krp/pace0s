@@ -160,7 +160,7 @@ includes(engine, "if (syncRequested && !cancelled && allowed() && navigator.onLi
 
 // Hydration merge behavior must be wired into the production queue-conflict
 // path and the explicit conflict-resolution path, not only modeled in a test.
-includes(engine, "function mergeWaterValues(remoteValue: unknown, localValue: unknown)");
+assert.match(engine, /function mergeWaterValues\\([\\s\\S]*preferLocal = true/, "hydration merge must expose the timestamp-selected same-day precedence");
 includes(dashboard, 'useDomainState<Day<number>>("water", {})', "Dashboard hydration quick-adds must use the same versioned domain store as WaterView");
 excludes(dashboard, 'useLocalState<Day<number>>("pace.water", {})', "Dashboard must not bypass WaterView's versioned hydration store");
 includes(waterView, 'useDomainState<WaterData>("water", {})', "Hydration view must use the same domain store as the dashboard");
