@@ -355,10 +355,9 @@ function mergeNutritionRemoteValue(incomingValue: unknown) {
 }
 
 /**
- * Hydration is a per-day map of totals. During a two-device conflict, preserve
- * independent days and let this device's pending day total win on collisions.
- * A decrement is stored as a lower total (including zero), so it remains an
- * intentional local value rather than being silently replaced by the remote one.
+ * Hydration is a per-day map of totals. Preserve independent days and let the
+ * caller choose same-day precedence: newest mutation for automatic sync, or
+ * local value when the user explicitly selects "merge" in the conflict UI.
  */
 function mergeWaterValues(
   remoteValue: unknown,
