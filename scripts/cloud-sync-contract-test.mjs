@@ -25,6 +25,9 @@ const aiProviderServer = read("src/lib/ai-provider.server.ts");
 const aiChatServer = read("src/lib/ai-chat.server.ts");
 const aiConsentServer = read("src/lib/ai-consent.server.ts");
 const healthFunctions = read("src/lib/health.functions.ts");
+const webHealthPairing = read("src/lib/health.pairing.ts");
+const healthNonceMigration = read("supabase/migrations/20261218130000_allow_health_e2ee_key_wrap_without_nonce.sql");
+const healthPairingExpiryMigration = read("supabase/migrations/20261218130500_harden_health_e2ee_pairing_expiry_state.sql");
 const flutterCompliance = read("pace_flutter/lib/core/compliance/compliance_service.dart");
 const flutterSettings = read("pace_flutter/lib/features/more/more_page.dart");
 const flutterLocalStore = read("pace_flutter/lib/core/storage/local_store.dart");
@@ -597,8 +600,28 @@ includes(webHealthKeyManagement, "target.public_key.x !== targetPublicKey.x", "W
 includes(flutterHealthE2ee, "registeredPublicKey['x'] != targetPublicKey['x']", "Flutter pairing must validate the supplied public key against the registered device key");
 
 includes(webHealthKeyManagement, "ECDH-P256/AES-256-KW/KEY-BUNDLE-V1", "Web key envelopes must use the cross-platform key-bundle protocol");
-includes(webHealthSources, "pairNewHealthDevice", "Web settings must allow an already paired device to send a key bundle");
-includes(webHealthSources, "acceptHealthDevicePairing", "Web settings must allow the new device to import its key bundle");
+// Web and Flutter must use the same session-bound SAS protocol rather than
+// the legacy direct key-bundle transfer, so a browser can pair with a native device.
+includes(webHealthSources, "createPairingSession", "Web must create an authenticated E2EE pairing session");
+includes(webHealthSources, "joinPairing", "Web must join a pairing session from the other device's ticket");
+includes(webHealthSources, "reviewPairingSecurityCode", "Web initiator must calculate and display the SAS for comparison");
+includes(webHealthSources, "confirmAndSendPairingKey", "Web initiator must confirm the matching SAS before sending keys");
+includes(webHealthSources, "receivePairingKey", "Web recipient must retrieve and unwrap the confirmed pairing envelope");
+includes(webHealthSources, "pairing_session_id", "Web recipient must retrieve only the envelope for the active pairing session");
+includes(webHealthSources, "derivePairingSASFromKeys", "Web pairing must derive the SAS from the local ephemeral private key");
+includes(webHealthSources, "HEALTH_PAIRING_PROTOCOL_VERSION", "Web pairing must validate the protocol version in the ticket");
+includes(webHealthPairing, "ECDH", "Web pairing must derive an ephemeral ECDH shared secret");
+includes(webHealthPairing, "HKDF", "Web pairing must derive purpose-separated HKDF keys");
+includes(webHealthPairing, "AES-KW", "Web pairing must wrap the Health Master Key and Dedupe Root Key with AES-KW");
+includes(webHealthPairing, "generatePairingSAS", "Web pairing must compute the short authentication string");
+includes(healthFunctions, "if (joined !== true)", "The Web server function must reject an unsuccessful pairing join response");
+includes(flutterHealthE2ee, "HealthP256.generateKeyPair", "Flutter pairing must use portable P-256 key generation");
+includes(flutterHealthE2ee, "HealthP256.sharedSecret", "Flutter pairing must use portable P-256 ECDH");
+includes(healthNonceMigration, "alter column nonce drop not null", "AES-KW envelopes must support a null nonce");
+includes(healthNonceMigration, "nonce is not null", "Legacy AES-GCM envelopes must continue to require a nonce");
+includes(healthPairingExpiryMigration, "return false;", "Expired or invalid pairing joins must return false without rolling back session state");
+includes(healthPairingExpiryMigration, "expires_at <= now()", "Pairing session reads must invalidate expired sessions");
+includes(healthPairingExpiryMigration, "status = 'expired'", "Expired pairing sessions must release the active-device unique index");
 
 
 
