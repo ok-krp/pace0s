@@ -360,14 +360,18 @@ function mergeNutritionRemoteValue(incomingValue: unknown) {
  * A decrement is stored as a lower total (including zero), so it remains an
  * intentional local value rather than being silently replaced by the remote one.
  */
-function mergeWaterValues(remoteValue: unknown, localValue: unknown): Record<string, unknown> {
+function mergeWaterValues(
+  remoteValue: unknown,
+  localValue: unknown,
+  preferLocal = true,
+): Record<string, unknown> {
   const remote = remoteValue && typeof remoteValue === "object" && !Array.isArray(remoteValue)
     ? remoteValue as Record<string, unknown>
     : {};
   const local = localValue && typeof localValue === "object" && !Array.isArray(localValue)
     ? localValue as Record<string, unknown>
     : {};
-  return { ...remote, ...local };
+  return preferLocal ? { ...remote, ...local } : { ...local, ...remote };
 }
 
 
@@ -641,7 +645,9 @@ export function useCloudSyncEngineInternal() {
               // Water is a daily-total map, not an indivisible scalar snapshot.
               // Merge both devices' dates and re-queue the merged snapshot so a
               // stale pull cannot erase a newly added/subtracted volume.
-              const mergedWater = mergeWaterValues(remoteValue, queued.value);
+              const localMutationTime = Date.parse(queued.updatedAt);
+              const preferLocal = Number.isFinite(localMutationTime) && localMutationTime > sourceTime;
+              const mergedWater = mergeWaterValues(remoteValue, queued.value, preferLocal);
               if (serialize(mergedWater) === serialize(remoteValue)) {
                 unqueueIfMutation(key, queued.updatedAt, user.id);
               } else {
