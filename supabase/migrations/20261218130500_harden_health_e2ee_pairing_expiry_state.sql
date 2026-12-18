@@ -211,12 +211,12 @@ begin
     raise exception 'Health E2EE consent required' using errcode = '42501';
   end if;
 
-  update public.health_e2ee_pairing_sessions
+  update public.health_e2ee_pairing_sessions as pairing_session
   set status = 'expired', updated_at = now()
-  where id = p_session_id
-    and user_id = auth.uid()
-    and status in ('pending','joined','confirmed')
-    and expires_at <= now();
+  where pairing_session.id = p_session_id
+    and pairing_session.user_id = auth.uid()
+    and pairing_session.status in ('pending','joined','confirmed')
+    and pairing_session.expires_at <= now();
 
   return query
   select
