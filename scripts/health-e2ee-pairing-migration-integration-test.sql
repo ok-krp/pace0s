@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 
 -- Disposable PostgreSQL integration test. This fixture never connects to Supabase.
+CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE SCHEMA IF NOT EXISTS auth;
 
