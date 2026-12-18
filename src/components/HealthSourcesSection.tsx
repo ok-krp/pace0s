@@ -80,6 +80,9 @@ function parsePairingSession(value: unknown): PairingSessionRecord {
     throw new Error("La session de couplage Santé est introuvable.");
   }
   const row = value as Record<string, unknown>;
+  if (row.protocol_version !== HEALTH_PAIRING_PROTOCOL_VERSION) {
+    throw new Error("Cette session Santé utilise une version de couplage non prise en charge. Créez un nouveau ticket.");
+  }
   if (
     typeof row.id !== "string" ||
     typeof row.initiator_device_id !== "string" ||
