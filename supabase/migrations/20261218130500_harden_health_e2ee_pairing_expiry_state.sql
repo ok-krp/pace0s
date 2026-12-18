@@ -237,11 +237,248 @@ begin
 end;
 $$;
 
+create or replace function public.confirm_pairing_session(
+  p_session_id uuid,
+  p_initiator_device_id uuid
+) returns void
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_session public.health_e2ee_pairing_sessions%rowtype;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+  if not public.has_current_health_e2ee_consent() then
+    raise exception 'Health E2EE consent required' using errcode = '42501';
+  end if;
+
+  select *
+  into v_session
+  from public.health_e2ee_pairing_sessions
+  where id = p_session_id
+    and user_id = auth.uid()
+    and initiator_device_id = p_initiator_device_id
+  for update;
+
+  if not found or v_session.status <> 'joined' then
+    raise exception 'Invalid session or state';
+  end if;
+
+  if v_session.expires_at <= now() then
+    update public.health_e2ee_pairing_sessions
+    set status = 'expired', updated_at = now()
+    where id = p_session_id;
+    return;
+  end if;
+
+  if (
+    select count(*)
+    from public.health_e2ee_devices d
+    where d.id in (v_session.initiator_device_id, v_session.recipient_device_id)
+      and d.user_id = auth.uid()
+      and d.revoked_at is null
+      and d.algorithm = 'ECDH-P256'
+  ) <> 2 then
+    raise exception 'Pairing devices must be active';
+  end if;
+
+  update public.health_e2ee_pairing_sessions
+  set status = 'confirmed',
+      confirmed_at = now(),
+      updated_at = now()
+  where id = p_session_id;
+end;
+$;
+
+create or replace function public.create_pairing_envelope(
+  p_session_id uuid,
+  p_sender_device_id uuid,
+  p_recipient_device_id uuid,
+  p_envelope text,
+  p_key_version integer,
+  p_algorithm text
+) returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_session public.health_e2ee_pairing_sessions%rowtype;
+  v_current_version integer;
+  v_envelope_id uuid;
+  v_envelope_bundle jsonb;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+  if not public.has_current_health_e2ee_consent() then
+    raise exception 'Health E2EE consent required' using errcode = '42501';
+  end if;
+
+  if p_envelope is null
+     or pg_catalog.length(p_envelope) < 1
+     or pg_catalog.length(p_envelope) > 100000 then
+    raise exception 'Invalid pairing envelope size' using errcode = '22023';
+  end if;
+  if p_key_version is null or p_key_version < 1 or p_key_version > 100 then
+    raise exception 'Invalid pairing key version' using errcode = '22023';
+  end if;
+
+  begin
+    v_envelope_bundle := p_envelope::jsonb;
+  exception when others then
+    raise exception 'Invalid pairing envelope JSON' using errcode = '22023';
+  end;
+
+  if pg_catalog.jsonb_typeof(v_envelope_bundle) is distinct from 'object'
+     or (v_envelope_bundle->>'version') is distinct from '1'
+     or pg_catalog.jsonb_typeof(v_envelope_bundle->'health_master_key') is distinct from 'object'
+     or pg_catalog.jsonb_typeof(v_envelope_bundle->'dedupe_root_key') is distinct from 'object'
+     or pg_catalog.length(coalesce(v_envelope_bundle #>> '{health_master_key,wrapped_key}', '')) < 16
+     or pg_catalog.length(coalesce(v_envelope_bundle #>> '{health_master_key,wrapped_key}', '')) > 512
+     or pg_catalog.length(coalesce(v_envelope_bundle #>> '{dedupe_root_key,wrapped_key}', '')) < 16
+     or pg_catalog.length(coalesce(v_envelope_bundle #>> '{dedupe_root_key,wrapped_key}', '')) > 512
+     or (v_envelope_bundle #>> '{health_master_key,key_version}') is distinct from p_key_version::text then
+    raise exception 'Invalid pairing key bundle' using errcode = '22023';
+  end if;
+
+  select *
+  into v_session
+  from public.health_e2ee_pairing_sessions
+  where id = p_session_id
+    and user_id = auth.uid()
+  for update;
+
+  if not found or v_session.status <> 'confirmed' then
+    raise exception 'Pairing session is not confirmed';
+  end if;
+
+  if v_session.expires_at <= now() then
+    update public.health_e2ee_pairing_sessions
+    set status = 'expired', updated_at = now()
+    where id = p_session_id;
+    return null;
+  end if;
+
+  if v_session.initiator_device_id <> p_sender_device_id
+     or v_session.recipient_device_id <> p_recipient_device_id then
+    raise exception 'Pairing device mismatch';
+  end if;
+
+  select current_key_version
+  into v_current_version
+  from public.health_e2ee_key_versions
+  where user_id = auth.uid();
+
+  if coalesce(v_current_version, 1) <> p_key_version then
+    raise exception 'Pairing key version is not current';
+  end if;
+
+  if p_algorithm <> 'ECDH-P256/HKDF-SHA256/AES-256-KW' then
+    raise exception 'Invalid pairing algorithm';
+  end if;
+
+  if (
+    select count(*)
+    from public.health_e2ee_devices d
+    where d.id in (p_sender_device_id, p_recipient_device_id)
+      and d.user_id = auth.uid()
+      and d.revoked_at is null
+      and d.algorithm = 'ECDH-P256'
+  ) <> 2 then
+    raise exception 'Pairing devices must be active';
+  end if;
+
+  insert into public.health_e2ee_key_envelopes (
+    user_id,
+    device_id,
+    sender_device_id,
+    envelope,
+    nonce,
+    algorithm,
+    key_version,
+    pairing_session_id
+  )
+  values (
+    auth.uid(),
+    p_recipient_device_id,
+    p_sender_device_id,
+    p_envelope,
+    null,
+    p_algorithm,
+    p_key_version,
+    p_session_id
+  )
+  returning id into v_envelope_id;
+
+  return v_envelope_id;
+end;
+$;
+
+create or replace function public.complete_pairing_session(
+  p_session_id uuid,
+  p_recipient_device_id uuid
+) returns void
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_session public.health_e2ee_pairing_sessions%rowtype;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+  if not public.has_current_health_e2ee_consent() then
+    raise exception 'Health E2EE consent required' using errcode = '42501';
+  end if;
+
+  select *
+  into v_session
+  from public.health_e2ee_pairing_sessions
+  where id = p_session_id
+    and user_id = auth.uid()
+    and recipient_device_id = p_recipient_device_id
+  for update;
+
+  if not found or v_session.status <> 'confirmed' then
+    raise exception 'Invalid session or state';
+  end if;
+
+  if v_session.expires_at <= now() then
+    update public.health_e2ee_pairing_sessions
+    set status = 'expired', updated_at = now()
+    where id = p_session_id;
+    return;
+  end if;
+
+  update public.health_e2ee_pairing_sessions
+  set status = 'completed',
+      completed_at = now(),
+      updated_at = now(),
+      secret_hash = pg_catalog.encode(
+        extensions.digest(extensions.gen_random_bytes(32), 'sha256'),
+        'hex'
+      )
+  where id = p_session_id;
+end;
+$;
+
 revoke all on function public.create_pairing_session(uuid,text,text,jsonb,integer) from public, anon;
 revoke all on function public.join_pairing_session(uuid,text,uuid,jsonb) from public, anon;
 revoke all on function public.get_pairing_session(uuid) from public, anon;
 grant execute on function public.create_pairing_session(uuid,text,text,jsonb,integer) to authenticated;
 grant execute on function public.join_pairing_session(uuid,text,uuid,jsonb) to authenticated;
 grant execute on function public.get_pairing_session(uuid) to authenticated;
+
+revoke all on function public.confirm_pairing_session(uuid,uuid) from public, anon;
+revoke all on function public.create_pairing_envelope(uuid,uuid,uuid,text,integer,text) from public, anon;
+revoke all on function public.complete_pairing_session(uuid,uuid) from public, anon;
+grant execute on function public.confirm_pairing_session(uuid,uuid) to authenticated;
+grant execute on function public.create_pairing_envelope(uuid,uuid,uuid,text,integer,text) to authenticated;
+grant execute on function public.complete_pairing_session(uuid,uuid) to authenticated;
 
 commit;
