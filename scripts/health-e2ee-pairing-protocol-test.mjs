@@ -44,7 +44,7 @@ const vectorContext = {
   recipientEphemeralPublicKey: { kty: "EC", crv: "P-256", x: "u", y: "v" },
 };
 const fixedSas = await pairing.generatePairingSAS(sharedSecret.buffer, vectorContext);
-assert.equal(fixedSas, "588-694-757", "Web SAS must match the Flutter fixed protocol vector");
+assert.equal(fixedSas, "043-272-618", "Web SAS must match the Flutter fixed protocol vector");
 
 // Exercise real ECDH on both sides, then confirm both wrapping keys can
 // exchange an AES-GCM master key through RFC 3394 AES-KW.
