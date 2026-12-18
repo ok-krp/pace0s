@@ -32,6 +32,7 @@ const flutterCompliance = read("pace_flutter/lib/core/compliance/compliance_serv
 const flutterSettings = read("pace_flutter/lib/features/more/more_page.dart");
 const flutterLocalStore = read("pace_flutter/lib/core/storage/local_store.dart");
 const flutterSync = read("pace_flutter/lib/core/sync/sync_service.dart");
+const flutterStateMerge = read("pace_flutter/lib/core/sync/state_merge.dart");
 const flutterHealthPage = read("pace_flutter/lib/features/health/health_page.dart");
 const flutterPaceApp = read("pace_flutter/lib/app/pace_app.dart");
 const flutterHealthAdapter = read("pace_flutter/lib/core/platform/native_health_adapter.dart");
@@ -673,6 +674,10 @@ includes(flutterLocalStore, "acknowledgeOperationForAccount");
 includes(flutterSync, "rpc('upsert_user_state_cas'");
 includes(flutterSync, "p_expected_updated_at");
 includes(flutterSync, "mergeUserStateValues");
+includes(flutterSync, "key == 'pace.water'");
+includes(flutterSync, "mergeWaterTotals(");
+includes(flutterSync, "queuedAt.isAfter(remoteTime)");
+includes(flutterStateMerge, "Map<String, dynamic> mergeWaterTotals");
 includes(flutterSync, "newestServerUpdatedAt");
 includes(flutterSync, "baseValue: row['value']");
 includes(flutterSync, "__cloud_sync_last_pull_at_v2");
