@@ -14,6 +14,8 @@ const authProvider = read("src/hooks/use-auth.tsx");
 const supabaseClient = read("src/integrations/supabase/client.ts");
 const supabaseAuthMiddleware = read("src/integrations/supabase/auth-middleware.ts");
 const domainStore = read("src/lib/domain-store.ts");
+const dashboard = read("src/routes/index.tsx");
+const waterView = read("src/components/WaterView.tsx");
 const appSidebar = read("src/components/AppSidebar.tsx");
 const appStyles = read("src/styles.css");
 const nutritionAi = read("src/lib/nutrition-ai.functions.ts");
@@ -159,6 +161,9 @@ includes(engine, "if (syncRequested && !cancelled && allowed() && navigator.onLi
 // Hydration merge behavior must be wired into the production queue-conflict
 // path and the explicit conflict-resolution path, not only modeled in a test.
 includes(engine, "function mergeWaterValues(remoteValue: unknown, localValue: unknown)");
+includes(dashboard, 'useDomainState<Day<number>>("water", {})', "Dashboard hydration quick-adds must use the same versioned domain store as WaterView");
+excludes(dashboard, 'useLocalState<Day<number>>("pace.water", {})', "Dashboard must not bypass WaterView's versioned hydration store");
+includes(waterView, 'useDomainState<WaterData>("water", {})', "Hydration view must use the same domain store as the dashboard");
 includes(engine, "const preferLocal = Number.isFinite(localMutationTime) && localMutationTime > sourceTime");
 includes(engine, "const mergedWater = mergeWaterValues(remoteValue, queued.value, preferLocal)");
 includes(engine, "mergeWaterValues(conflict.remoteValue, conflict.localValue)");
