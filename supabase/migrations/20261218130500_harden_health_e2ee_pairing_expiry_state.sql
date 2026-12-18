@@ -244,7 +244,7 @@ create or replace function public.confirm_pairing_session(
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $health_confirm$
 declare
   v_session public.health_e2ee_pairing_sessions%rowtype;
 begin
@@ -291,7 +291,7 @@ begin
       updated_at = now()
   where id = p_session_id;
 end;
-$;
+as $health_confirm$
 
 create or replace function public.create_pairing_envelope(
   p_session_id uuid,
@@ -304,7 +304,7 @@ create or replace function public.create_pairing_envelope(
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $health_envelope$
 declare
   v_session public.health_e2ee_pairing_sessions%rowtype;
   v_current_version integer;
@@ -416,7 +416,7 @@ begin
 
   return v_envelope_id;
 end;
-$;
+as $health_envelope$
 
 create or replace function public.complete_pairing_session(
   p_session_id uuid,
@@ -425,7 +425,7 @@ create or replace function public.complete_pairing_session(
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $health_complete$
 declare
   v_session public.health_e2ee_pairing_sessions%rowtype;
 begin
@@ -465,7 +465,7 @@ begin
       )
   where id = p_session_id;
 end;
-$;
+as $health_complete$
 
 revoke all on function public.create_pairing_session(uuid,text,text,jsonb,integer) from public, anon;
 revoke all on function public.join_pairing_session(uuid,text,uuid,jsonb) from public, anon;
