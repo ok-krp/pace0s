@@ -139,6 +139,12 @@ function isIOS() { return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navi
 
 export function HealthSourcesSection() {
   const insert = useServerFn(insertEncryptedHealthSamples);
+  const createPairingSession = useServerFn(createHealthPairingSession);
+  const joinPairingSession = useServerFn(joinHealthPairingSession);
+  const getPairingSession = useServerFn(getHealthPairingSession);
+  const confirmPairingSession = useServerFn(confirmHealthPairingSession);
+  const createPairingEnvelope = useServerFn(createHealthPairingEnvelope);
+  const completePairingSession = useServerFn(completeHealthPairingSession);
   const [healthConnectAvailable, setHealthConnectAvailable] = useState(false);
   const [healthKitBridgeAvailable, setHealthKitBridgeAvailable] = useState(false);
   const [appleSyncing, setAppleSyncing] = useState(false);
@@ -147,6 +153,8 @@ export function HealthSourcesSection() {
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingCode, setPairingCode] = useState("");
   const [targetPairingCode, setTargetPairingCode] = useState("");
+  const [pairingFlow, setPairingFlow] = useState<PairingFlowState | null>(null);
+  const [pairingSecurityCode, setPairingSecurityCode] = useState("");
   const platform = useMemo(() => (isAndroid() ? "android" : isIOS() ? "ios" : "web"), []);
   useEffect(() => {
     let active = true;
