@@ -8,7 +8,7 @@ import {
 
 const encoder = new TextEncoder();
 
-export const HEALTH_PAIRING_PROTOCOL_VERSION = "pace-health-pairing-v1";
+export const HEALTH_PAIRING_PROTOCOL_VERSION = "pace-health-pairing-v2";
 export const HEALTH_PAIRING_ALGORITHM =
   "ECDH-P256/HKDF-SHA256/AES-256-KW" as const;
 
@@ -92,7 +92,10 @@ async function derivePairingBits(
       hash: "SHA-256",
       salt,
       info: encoder.encode(
-        JSON.stringify([purpose, Array.from(contextBytes(context))]),
+        JSON.stringify([
+          purpose,
+          Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", contextBytes(context)))),
+        ]),
       ),
     },
     ikm,
