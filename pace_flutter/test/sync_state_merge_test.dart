@@ -87,5 +87,34 @@ void main() {
 
       expect(merged.single['name'], 'Yaourt grec');
     });
+
+    test('preserves local same-day water totals and independent remote days', () {
+      final base = {
+        '2026-08-03': 1800,
+        '2026-08-04': 1200,
+      };
+      final local = {
+        '2026-08-03': 2150,
+        '2026-08-04': 1200,
+      };
+      final remote = {
+        '2026-08-03': 1800,
+        '2026-08-04': 1500,
+        '2026-08-05': 800,
+      };
+
+      final merged = mergeUserStateValues(
+        base: base,
+        hasBase: true,
+        local: local,
+        remote: remote,
+      ) as Map;
+
+      expect(merged, {
+        '2026-08-03': 2150,
+        '2026-08-04': 1500,
+        '2026-08-05': 800,
+      });
+    });
   });
 }
