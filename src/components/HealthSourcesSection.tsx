@@ -521,29 +521,69 @@ export function HealthSourcesSection() {
         <SourceRow icon={<Smartphone className="size-4" />} title="Mi Fitness" description="Pas de connexion privée Xiaomi : les données passent par les APIs officielles du téléphone." status={platform === "android" ? "Via Health Connect" : platform === "ios" ? "Via Apple Santé" : "Via l'application mobile"} action="Voir le parcours" onClick={() => toast.info("Mi Fitness : active les données tierces puis synchronise vers Health Connect sur Android ou Apple Santé sur iPhone.")} />
         <div className="mt-4 rounded-xl border border-border p-3 space-y-3">
           <div>
-            <div className="text-sm font-medium">Appareils Santé et chiffrement</div>
+            <div className="text-sm font-medium">Appareils Santé et chiffrement de bout en bout</div>
             <p className="text-xs text-muted-foreground mt-1">
-              Sur l’appareil déjà appairé, préparez d’abord la clé avant d’enregistrer le nouvel appareil.
-              Sur le nouvel appareil, préparez ensuite son code puis récupérez le bundle envoyé par la source.
-              Le code contient uniquement un identifiant et une clé publique ; la clé de santé reste chiffrée pour le destinataire.
+              Sur l’appareil source, créez un ticket puis transmettez-le par un canal privé.
+              Sur le nouvel appareil, rejoignez la session avec ce ticket. Les deux appareils affichent ensuite un code de sécurité identique.
+              La clé Santé n’est envoyée qu’après comparaison et confirmation explicite sur l’appareil source.
             </p>
           </div>
           <Button size="sm" variant="secondary" disabled={pairingBusy || !healthConsent || !cloudHealthConsent} onClick={preparePairingDevice}>
-            {pairingBusy ? "Opération…" : "Préparer cet appareil"}
+            {pairingBusy ? "Opération…" : "Créer une session de couplage"}
           </Button>
           {pairingCode && (
             <div className="space-y-2">
-              <textarea readOnly value={pairingCode} aria-label="Code de préparation de l’appareil Santé" className="w-full min-h-20 rounded-lg border border-border bg-muted/40 p-2 text-xs font-mono" />
-              <Button size="sm" variant="outline" onClick={copyPairingCode}>Copier le code</Button>
+              <textarea readOnly value={pairingCode} aria-label="Ticket privé de couplage Santé" className="w-full min-h-20 rounded-lg border border-border bg-muted/40 p-2 text-xs font-mono" />
+              <Button size="sm" variant="outline" onClick={copyPairingCode}>Copier le ticket privé</Button>
+            </div>
+          )}
+          {pairingFlow?.role === "initiator" && (
+            <Button size="sm" variant="outline" disabled={pairingBusy} onClick={reviewPairingSecurityCode}>
+              Afficher le code à comparer
+            </Button>
+          )}
+          {pairingSecurityCode && (
+            <div className="rounded-lg border border-primary/30 bg-muted/30 p-3 space-y-2">
+              <div className="text-xs font-medium">Code de sécurité à comparer sur les deux appareils</div>
+              <div className="text-2xl font-mono font-semibold tracking-wider text-center" aria-live="polite">
+                {pairingSecurityCode}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Ne confirmez pas si les neuf chiffres ne correspondent pas exactement.
+              </p>
+              {pairingFlow?.role === "initiator" && (
+                <Button size="sm" disabled={pairingBusy} onClick={confirmAndSendPairingKey}>
+                  Les deux codes correspondent — confirmer et envoyer
+                </Button>
+              )}
+              {pairingFlow?.role === "recipient" && (
+                <Button size="sm" variant="outline" disabled={pairingBusy} onClick={receivePairingKey}>
+                  Récupérer la clé après confirmation de la source
+                </Button>
+              )}
             </div>
           )}
           <div className="space-y-2">
-            <label className="block text-xs font-medium" htmlFor="health-target-pairing-code">Code de l’autre appareil</label>
-            <textarea id="health-target-pairing-code" value={targetPairingCode} onChange={(event) => setTargetPairingCode(event.target.value)} placeholder="Collez ici le code généré sur le nouvel appareil" className="w-full min-h-20 rounded-lg border border-border bg-background p-2 text-xs font-mono" />
-            <Button size="sm" disabled={pairingBusy || !healthConsent || !cloudHealthConsent || !targetPairingCode.trim()} onClick={sendPairingKey}>Envoyer la clé à cet appareil</Button>
-            <Button size="sm" variant="outline" disabled={pairingBusy || !healthConsent || !cloudHealthConsent} onClick={receivePairingKey}>Récupérer la clé sur cet appareil</Button>
+            <label className="block text-xs font-medium" htmlFor="health-target-pairing-code">Ticket de l’appareil source</label>
+            <textarea
+              id="health-target-pairing-code"
+              value={targetPairingCode}
+              onChange={(event) => setTargetPairingCode(event.target.value)}
+              placeholder="Collez ici le ticket généré sur l’appareil source"
+              className="w-full min-h-20 rounded-lg border border-border bg-background p-2 text-xs font-mono"
+            />
+            <Button
+              size="sm"
+              disabled={pairingBusy || !healthConsent || !cloudHealthConsent || !targetPairingCode.trim()}
+              onClick={joinPairing}
+            >
+              Rejoindre le couplage
+            </Button>
           </div>
-          <p className="text-[11px] text-muted-foreground">Échangez le code directement entre vos appareils, via un canal privé. Ne le publiez pas dans un espace partagé.</p>
+          <p className="text-[11px] text-muted-foreground">
+            Gardez les deux écrans ouverts pendant le couplage : les clés éphémères restent en mémoire sur chaque appareil.
+            Le ticket et le code de sécurité ne doivent jamais être publiés dans un espace partagé.
+          </p>
         </div>
         <div className="border-t border-dashed border-border/70 pt-3 text-[11px] text-muted-foreground leading-relaxed"><strong className="text-foreground">Aucune donnée simulée.</strong> Une source n'est indiquée comme connectée que lorsqu'une passerelle native réelle est disponible.</div>
       </div>
