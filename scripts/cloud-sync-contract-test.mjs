@@ -158,16 +158,29 @@ includes(engine, "if (syncRequested && !cancelled && allowed() && navigator.onLi
 // Hydration merge behavior must be wired into the production queue-conflict
 // path and the explicit conflict-resolution path, not only modeled in a test.
 includes(engine, "function mergeWaterValues(remoteValue: unknown, localValue: unknown)");
-includes(engine, "const mergedWater = mergeWaterValues(remoteValue, queued.value)");
+includes(engine, "const preferLocal = Number.isFinite(localMutationTime) && localMutationTime > sourceTime");
+includes(engine, "const mergedWater = mergeWaterValues(remoteValue, queued.value, preferLocal)");
 includes(engine, "mergeWaterValues(conflict.remoteValue, conflict.localValue)");
-const mergeWater = (remote, local) => ({ ...(remote ?? {}), ...(local ?? {}) });
+const mergeWater = (remote, local, preferLocal = true) => preferLocal
+  ? { ...(remote ?? {}), ...(local ?? {}) }
+  : { ...(local ?? {}), ...(remote ?? {}) };
 assert.deepEqual(
   mergeWater(
-    { "2026-08-03": 1800, "2026-08-04": 1200, "2026-08-05": 800 },
+    { "2026-08-03": 1800, "2026-08-04": 1500, "2026-08-05": 800 },
     { "2026-08-03": 2150, "2026-08-04": 1200 },
+    true,
   ),
   { "2026-08-03": 2150, "2026-08-04": 1200, "2026-08-05": 800 },
-  "hydration conflict merge must preserve the local same-day total and remote-only days",
+  "newer local hydration totals must win same-day conflicts while preserving remote-only days",
+);
+assert.deepEqual(
+  mergeWater(
+    { "2026-08-03": 2150, "2026-08-04": 1500 },
+    { "2026-08-03": 1800, "2026-08-05": 800 },
+    false,
+  ),
+  { "2026-08-03": 2150, "2026-08-04": 1500, "2026-08-05": 800 },
+  "stale local hydration snapshots must not roll back a newer remote same-day total",
 );
 
 // Functional consent is reconciled with the latest server-side legal_consent row.
