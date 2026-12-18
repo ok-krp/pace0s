@@ -131,6 +131,7 @@ export async function registerHealthDeviceForPairing(deviceName: string) {
     return { id: existingId, publicKey };
   }
 
+  const activeDevicesBeforeRegistration = devices.filter((device) => device.revoked_at === null);
   const device = await registerHealthE2eeDevice({
     data: { device_name: deviceName, public_key: publicKey },
   });
@@ -140,6 +141,16 @@ export async function registerHealthDeviceForPairing(deviceName: string) {
   }
   await setRegisteredHealthDeviceId(device.id);
   registeredDeviceCache.set(userId, { id: device.id, validatedAt: Date.now() });
+
+  // First device on a new account initializes the account keys. A newly added
+  // device on an account that already has active devices must receive the keys
+  // only through the authenticated pairing envelope.
+  if (activeDevicesBeforeRegistration.length === 0) {
+    const version = await getCurrentHealthKeyVersion();
+    await createHealthMasterKey(version);
+    await getHealthDedupeRootKey();
+  }
+
   return { id: device.id, publicKey };
 }
 
