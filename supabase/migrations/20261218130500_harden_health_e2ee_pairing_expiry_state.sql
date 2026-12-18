@@ -3,6 +3,11 @@
 -- UPDATE in the same PostgreSQL transaction.
 begin;
 
+-- New sessions use the bounded-context HKDF protocol. Existing v1 sessions
+-- retain their recorded version and naturally expire without being reinterpreted.
+alter table public.health_e2ee_pairing_sessions
+  alter column protocol_version set default 'pace-health-pairing-v2';
+
 create or replace function public.create_pairing_session(
   p_initiator_device_id uuid,
   p_secret_hash text,
