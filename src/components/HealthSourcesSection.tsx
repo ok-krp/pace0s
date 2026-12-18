@@ -193,32 +193,226 @@ export function HealthSourcesSection() {
     setPairingBusy(true);
     try {
       const device = await registerHealthDeviceForPairing("Pace Web");
-      setPairingCode(JSON.stringify({ version: 1, deviceId: device.id, publicKey: device.publicKey }));
-      toast.success("Code de cet appareil Santé prêt. Transférez-le à l’autre appareil par un canal privé.");
+      const material = await createPairingSessionMaterial();
+      const ephemeralPair = await generatePairingEphemeralKeyPair();
+      const ephemeralPublicKey = await exportPairingPublicKey(ephemeralPair.publicKey);
+      const keyVersion = await getCurrentHealthKeyVersion();
+      const created = await createPairingSession({
+        data: {
+          initiator_device_id: device.id,
+          secret_hash: material.secretHash,
+          challenge: material.challenge,
+          ephemeral_public_key: ephemeralPublicKey,
+          expires_in_seconds: 300,
+        },
+      });
+      if (!created.session_id || typeof created.session_id !== "string") {
+        throw new Error("Supabase n’a pas retourné l’identifiant de session.");
+      }
+      const ticket = {
+        version: 2,
+        protocol: HEALTH_PAIRING_PROTOCOL_VERSION,
+        sessionId: created.session_id,
+        secret: material.secret,
+        challenge: material.challenge,
+        keyVersion,
+        initiatorDeviceId: device.id,
+        initiatorEphemeralPublicKey: ephemeralPublicKey,
+      };
+      setPairingCode(JSON.stringify(ticket));
+      setTargetPairingCode("");
+      setPairingSecurityCode("");
+      setPairingFlow({
+        role: "initiator",
+        sessionId: created.session_id,
+        challenge: material.challenge,
+        keyVersion,
+        localDeviceId: device.id,
+        localEphemeralPrivateKey: ephemeralPair.privateKey,
+      });
+      toast.success("Session de couplage Santé créée. Transférez le ticket par un canal privé.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Impossible de préparer cet appareil Santé.");
+      toast.error(error instanceof Error ? error.message : "Impossible de créer la session Santé.");
     } finally {
       setPairingBusy(false);
     }
   };
 
-  const sendPairingKey = async () => {
+  const joinPairing = async () => {
     if (!requirePairingConsent() || pairingBusy) return;
     setPairingBusy(true);
     try {
-      const parsed = JSON.parse(targetPairingCode) as { version?: number; deviceId?: string; publicKey?: JsonWebKey };
+      const parsed = JSON.parse(targetPairingCode) as {
+        version?: number;
+        protocol?: string;
+        sessionId?: string;
+        secret?: string;
+        challenge?: string;
+        keyVersion?: number;
+        initiatorDeviceId?: string;
+        initiatorEphemeralPublicKey?: JsonWebKey;
+      };
       if (
-        parsed.version !== 1 ||
-        typeof parsed.deviceId !== "string" ||
-        !/^[0-9a-f-]{36}$/i.test(parsed.deviceId) ||
-        !parsed.publicKey ||
-        parsed.publicKey.kty !== "EC" ||
-        parsed.publicKey.crv !== "P-256" ||
-        typeof parsed.publicKey.x !== "string" ||
-        typeof parsed.publicKey.y !== "string"
-      ) throw new Error("Le code de l’autre appareil est invalide.");
-      await pairNewHealthDevice(parsed.deviceId, parsed.publicKey);
-      toast.success("Clé Santé chiffrée envoyée. Sur le nouvel appareil, utilisez « Récupérer la clé ».");
+        parsed.version !== 2 ||
+        parsed.protocol !== HEALTH_PAIRING_PROTOCOL_VERSION ||
+        typeof parsed.sessionId !== "string" ||
+        !/^[0-9a-f-]{36}$/i.test(parsed.sessionId) ||
+        typeof parsed.secret !== "string" ||
+        !/^[A-Za-z0-9_-]{43}$/.test(parsed.secret) ||
+        typeof parsed.challenge !== "string" ||
+        !/^[A-Za-z0-9_-]{43}$/.test(parsed.challenge) ||
+        !Number.isInteger(parsed.keyVersion) ||
+        (parsed.keyVersion ?? 0) < 1 ||
+        typeof parsed.initiatorDeviceId !== "string" ||
+        !/^[0-9a-f-]{36}$/i.test(parsed.initiatorDeviceId)
+      ) {
+        throw new Error("Le ticket de couplage Santé est invalide.");
+      }
+      const ticketPublicKey = parsePairingPublicKey(
+        parsed.initiatorEphemeralPublicKey,
+        "La clé éphémère source",
+      );
+
+      const device = await registerHealthDeviceForPairing("Pace Web");
+      const ephemeralPair = await generatePairingEphemeralKeyPair();
+      const ephemeralPublicKey = await exportPairingPublicKey(ephemeralPair.publicKey);
+      const joined = await joinPairingSession({
+        data: {
+          session_id: parsed.sessionId,
+          secret_plaintext: parsed.secret,
+          recipient_device_id: device.id,
+          ephemeral_public_key: ephemeralPublicKey,
+        },
+      });
+      if (!joined.joined) {
+        throw new Error("Le nouvel appareil n’a pas pu rejoindre la session de couplage.");
+      }
+
+      const response = await getPairingSession({ data: { session_id: parsed.sessionId } });
+      const session = parsePairingSession(response.session);
+      if (
+        session.status !== "joined" ||
+        session.initiator_device_id !== parsed.initiatorDeviceId ||
+        session.recipient_device_id !== device.id ||
+        session.challenge !== parsed.challenge ||
+        session.initiator_ephemeral_public_key.x !== ticketPublicKey.x ||
+        session.initiator_ephemeral_public_key.y !== ticketPublicKey.y
+      ) {
+        throw new Error("Le ticket ne correspond pas à la session enregistrée.");
+      }
+      const context = createPairingContext(session, parsed.keyVersion!);
+      const securityCode = await derivePairingSASFromKeys(
+        ephemeralPair.privateKey,
+        context.senderEphemeralPublicKey,
+        context,
+      );
+      setPairingFlow({
+        role: "recipient",
+        sessionId: session.id,
+        challenge: session.challenge,
+        keyVersion: parsed.keyVersion!,
+        localDeviceId: device.id,
+        localEphemeralPrivateKey: ephemeralPair.privateKey,
+      });
+      setPairingSecurityCode(securityCode);
+      setPairingCode("");
+      setTargetPairingCode("");
+      toast.success("Appareil ajouté à la session. Comparez le code de sécurité sur les deux appareils.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Impossible de rejoindre le couplage Santé.");
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  const reviewPairingSecurityCode = async () => {
+    if (!requirePairingConsent() || pairingBusy || pairingFlow?.role !== "initiator") return;
+    setPairingBusy(true);
+    try {
+      const response = await getPairingSession({
+        data: { session_id: pairingFlow.sessionId },
+      });
+      const session = parsePairingSession(response.session);
+      if (
+        session.status !== "joined" ||
+        session.initiator_device_id !== pairingFlow.localDeviceId ||
+        session.challenge !== pairingFlow.challenge
+      ) {
+        throw new Error("Le nouvel appareil n’a pas encore rejoint cette session, ou le ticket a expiré.");
+      }
+      const context = createPairingContext(session, pairingFlow.keyVersion);
+      const securityCode = await derivePairingSASFromKeys(
+        pairingFlow.localEphemeralPrivateKey,
+        context.recipientEphemeralPublicKey,
+        context,
+      );
+      setPairingSecurityCode(securityCode);
+      toast.info("Comparez ce code avec celui du nouvel appareil. Confirmez uniquement s’ils sont identiques.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Impossible de vérifier le code de sécurité.");
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  const confirmAndSendPairingKey = async () => {
+    if (
+      !requirePairingConsent() ||
+      pairingBusy ||
+      pairingFlow?.role !== "initiator" ||
+      !pairingSecurityCode
+    ) return;
+    setPairingBusy(true);
+    try {
+      const response = await getPairingSession({
+        data: { session_id: pairingFlow.sessionId },
+      });
+      const session = parsePairingSession(response.session);
+      if (
+        (session.status !== "joined" && session.status !== "confirmed") ||
+        session.initiator_device_id !== pairingFlow.localDeviceId ||
+        session.challenge !== pairingFlow.challenge
+      ) {
+        throw new Error("La session n’est plus disponible pour la confirmation.");
+      }
+      const context = createPairingContext(session, pairingFlow.keyVersion);
+      const currentCode = await derivePairingSASFromKeys(
+        pairingFlow.localEphemeralPrivateKey,
+        context.recipientEphemeralPublicKey,
+        context,
+      );
+      if (currentCode !== pairingSecurityCode) {
+        throw new Error("Le code de sécurité a changé. Vérifiez à nouveau les deux appareils.");
+      }
+
+      if (session.status === "joined") {
+        await confirmPairingSession({
+          data: {
+            session_id: pairingFlow.sessionId,
+            initiator_device_id: pairingFlow.localDeviceId,
+          },
+        });
+      }
+      const wrappingKey = await derivePairingWrappingKey(
+        pairingFlow.localEphemeralPrivateKey,
+        context.recipientEphemeralPublicKey,
+        context,
+      );
+      const envelope = await wrapHealthKeyBundle(wrappingKey, pairingFlow.keyVersion);
+      await createPairingEnvelope({
+        data: {
+          session_id: pairingFlow.sessionId,
+          sender_device_id: context.senderDeviceId,
+          recipient_device_id: context.recipientDeviceId,
+          envelope: JSON.stringify(envelope),
+          key_version: pairingFlow.keyVersion,
+          algorithm: HEALTH_PAIRING_ALGORITHM,
+        },
+      });
+      setPairingFlow(null);
+      setPairingCode("");
+      setPairingSecurityCode("");
+      toast.success("Codes confirmés. La clé Santé chiffrée est prête sur le nouvel appareil.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Impossible d’envoyer la clé Santé.");
     } finally {
@@ -227,12 +421,58 @@ export function HealthSourcesSection() {
   };
 
   const receivePairingKey = async () => {
-    if (!requirePairingConsent() || pairingBusy) return;
+    if (!requirePairingConsent() || pairingBusy || pairingFlow?.role !== "recipient") return;
     setPairingBusy(true);
     try {
-      const device = await registerHealthDeviceForPairing("Pace Web");
-      await acceptHealthDevicePairing(device.id);
-      toast.success("Clé Santé récupérée. Cet appareil peut maintenant déchiffrer l’historique partagé.");
+      const response = await getPairingSession({
+        data: { session_id: pairingFlow.sessionId },
+      });
+      const session = parsePairingSession(response.session);
+      if (
+        session.status !== "confirmed" ||
+        session.recipient_device_id !== pairingFlow.localDeviceId ||
+        session.challenge !== pairingFlow.challenge
+      ) {
+        throw new Error("L’appareil source n’a pas encore confirmé le code de sécurité.");
+      }
+      const context = createPairingContext(session, pairingFlow.keyVersion);
+      const auth = await supabase.auth.getUser();
+      if (auth.error || !auth.data.user) {
+        throw new Error("Session utilisateur indisponible.");
+      }
+      const { data: row, error } = await supabase
+        .from("health_e2ee_key_envelopes")
+        .select("envelope,algorithm,key_version")
+        .eq("user_id", auth.data.user.id)
+        .eq("device_id", pairingFlow.localDeviceId)
+        .eq("pairing_session_id", pairingFlow.sessionId)
+        .maybeSingle();
+      if (error) throw new Error("Impossible de charger l’enveloppe chiffrée Santé.");
+      if (
+        !row ||
+        row.algorithm !== HEALTH_PAIRING_ALGORITHM ||
+        row.key_version !== pairingFlow.keyVersion ||
+        typeof row.envelope !== "string"
+      ) {
+        throw new Error("L’enveloppe E2EE de cette session est introuvable ou invalide.");
+      }
+      const parsedEnvelope = JSON.parse(row.envelope) as HealthPairingEnvelope;
+      const wrappingKey = await derivePairingWrappingKey(
+        pairingFlow.localEphemeralPrivateKey,
+        context.senderEphemeralPublicKey,
+        context,
+      );
+      await unwrapHealthKeyBundle(wrappingKey, parsedEnvelope);
+      await completePairingSession({
+        data: {
+          session_id: pairingFlow.sessionId,
+          recipient_device_id: pairingFlow.localDeviceId,
+        },
+      });
+      setPairingFlow(null);
+      setPairingSecurityCode("");
+      window.dispatchEvent(new Event("pace.health.changed"));
+      toast.success("Clé Santé récupérée et couplage terminé. Cet appareil peut déchiffrer l’historique partagé.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Aucune clé Santé disponible pour cet appareil.");
     } finally {
@@ -244,9 +484,9 @@ export function HealthSourcesSection() {
     if (!pairingCode) return;
     try {
       await navigator.clipboard.writeText(pairingCode);
-      toast.success("Code Santé copié.");
+      toast.success("Ticket de couplage Santé copié.");
     } catch {
-      toast.info("Sélectionnez le code affiché pour le copier manuellement.");
+      toast.info("Sélectionnez le ticket affiché pour le copier manuellement.");
     }
   };
 
