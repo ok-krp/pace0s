@@ -622,6 +622,12 @@ includes(healthNonceMigration, "nonce is not null", "Legacy AES-GCM envelopes mu
 includes(healthPairingExpiryMigration, "return false;", "Expired or invalid pairing joins must return false without rolling back session state");
 includes(healthPairingExpiryMigration, "expires_at <= now()", "Pairing session reads must invalidate expired sessions");
 includes(healthPairingExpiryMigration, "status = 'expired'", "Expired pairing sessions must release the active-device unique index");
+includes(healthPairingExpiryMigration, "create or replace function public.confirm_pairing_session", "Expired confirmation must persist the expired state");
+includes(healthPairingExpiryMigration, "create or replace function public.create_pairing_envelope", "Expired envelope creation must persist the expired state");
+includes(healthPairingExpiryMigration, "return null;", "Expired pairing envelope creation must return no envelope ID");
+includes(healthPairingExpiryMigration, "create or replace function public.complete_pairing_session", "Expired completion must persist the expired state");
+includes(healthFunctions, "typeof envelopeId !== \"string\"", "Web must reject a pairing envelope that was not actually persisted");
+includes(flutterHealthE2ee, "envelopeId is! String", "Flutter must reject a pairing envelope that was not actually persisted");
 
 
 
