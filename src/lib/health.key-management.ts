@@ -97,8 +97,13 @@ export async function registerHealthDeviceForPairing(deviceName: string) {
   const userId = auth.session.user.id;
   const existingId = await getRegisteredHealthDeviceId();
   const publicKey = await getHealthDevicePublicKey();
-  const { devices: rawDevices } = await listHealthE2eeDevices();
-  const devices = rawDevices as Array<{
+  const { data: rawDevices, error: devicesError } = await supabase
+    .from("health_e2ee_devices")
+    .select("id,public_key,revoked_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false });
+  if (devicesError) throw new Error("Impossible de vérifier les appareils Santé du compte.");
+  const devices = (rawDevices ?? []) as Array<{
     id: string;
     public_key: JsonWebKey;
     revoked_at: string | null;
@@ -132,6 +137,9 @@ export async function registerHealthDeviceForPairing(deviceName: string) {
   }
 
   const activeDevicesBeforeRegistration = devices.filter((device) => device.revoked_at === null);
+  if (devices.length > 0 && activeDevicesBeforeRegistration.length === 0) {
+    throw new Error("Les anciens appareils Santé sont révoqués. Restaurez d’abord la clé Santé avec votre clé de récupération avant d’enregistrer un nouvel appareil.");
+  }
   const device = await registerHealthE2eeDevice({
     data: { device_name: deviceName, public_key: publicKey },
   });
@@ -145,7 +153,7 @@ export async function registerHealthDeviceForPairing(deviceName: string) {
   // First device on a new account initializes the account keys. A newly added
   // device on an account that already has active devices must receive the keys
   // only through the authenticated pairing envelope.
-  if (activeDevicesBeforeRegistration.length === 0) {
+  if (devices.length === 0) {
     const version = await getCurrentHealthKeyVersion();
     await createHealthMasterKey(version);
     await getHealthDedupeRootKey();
