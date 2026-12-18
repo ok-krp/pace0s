@@ -2,20 +2,136 @@ import { useEffect, useMemo, useState } from "react";
 import { Activity, Apple, CheckCircle2, ExternalLink, HeartPulse, Smartphone } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
-import { insertEncryptedHealthSamples } from "@/lib/health.functions";
 import {
-  acceptHealthDevicePairing,
-  pairNewHealthDevice,
+  completeHealthPairingSession,
+  confirmHealthPairingSession,
+  createHealthPairingEnvelope,
+  createHealthPairingSession,
+  getHealthPairingSession,
+  insertEncryptedHealthSamples,
+  joinHealthPairingSession,
+} from "@/lib/health.functions";
+import {
   registerCurrentHealthDevice,
   registerHealthDeviceForPairing,
 } from "@/lib/health.key-management";
-import { encryptHealthPayload } from "@/lib/health.crypto";
+import {
+  getCurrentHealthKeyVersion,
+  encryptHealthPayload,
+} from "@/lib/health.crypto";
+import {
+  HEALTH_PAIRING_ALGORITHM,
+  HEALTH_PAIRING_PROTOCOL_VERSION,
+  createPairingSessionMaterial,
+  derivePairingSASFromKeys,
+  derivePairingWrappingKey,
+  exportPairingPublicKey,
+  generatePairingEphemeralKeyPair,
+  unwrapHealthKeyBundle,
+  wrapHealthKeyBundle,
+  type HealthPairingEnvelope,
+  type PairingContext,
+} from "@/lib/health.pairing";
 import type { NativeHealthConnect } from "@/lib/health-connect-bridge";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { LEGAL_VERSIONS } from "@/lib/legal";
 
 type AppleHealthBridge = { _receive?: (payload: { ok?: boolean; status?: string; error?: string; samples?: Array<{ ts: string; type: string; value: number; source: string }> }) => void };
+
+type PairingSessionRecord = {
+  id: string;
+  initiator_device_id: string;
+  recipient_device_id: string | null;
+  protocol_version: string;
+  status: "pending" | "joined" | "confirmed" | "completed" | "rejected" | "expired" | "locked";
+  challenge: string;
+  initiator_ephemeral_public_key: JsonWebKey;
+  recipient_ephemeral_public_key: JsonWebKey | null;
+  expires_at: string;
+};
+
+type PairingFlowState = {
+  role: "initiator" | "recipient";
+  sessionId: string;
+  challenge: string;
+  keyVersion: number;
+  localDeviceId: string;
+  localEphemeralPrivateKey: CryptoKey;
+};
+
+function parsePairingPublicKey(value: unknown, label: string): JsonWebKey {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    (value as JsonWebKey).kty !== "EC" ||
+    (value as JsonWebKey).crv !== "P-256" ||
+    typeof (value as JsonWebKey).x !== "string" ||
+    typeof (value as JsonWebKey).y !== "string"
+  ) {
+    throw new Error(`${label} est invalide.`);
+  }
+  const key = value as JsonWebKey;
+  return { kty: "EC", crv: "P-256", x: key.x, y: key.y };
+}
+
+function parsePairingSession(value: unknown): PairingSessionRecord {
+  if (!value || typeof value !== "object") {
+    throw new Error("La session de couplage Santé est introuvable.");
+  }
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row.id !== "string" ||
+    typeof row.initiator_device_id !== "string" ||
+    (row.recipient_device_id !== null && typeof row.recipient_device_id !== "string") ||
+    typeof row.protocol_version !== "string" ||
+    typeof row.status !== "string" ||
+    typeof row.challenge !== "string" ||
+    typeof row.expires_at !== "string"
+  ) {
+    throw new Error("La session de couplage Santé est incomplète.");
+  }
+  const statuses = ["pending", "joined", "confirmed", "completed", "rejected", "expired", "locked"];
+  if (!statuses.includes(row.status)) {
+    throw new Error("État de session Santé non reconnu.");
+  }
+  return {
+    id: row.id,
+    initiator_device_id: row.initiator_device_id,
+    recipient_device_id: row.recipient_device_id as string | null,
+    protocol_version: row.protocol_version,
+    status: row.status as PairingSessionRecord["status"],
+    challenge: row.challenge,
+    initiator_ephemeral_public_key: parsePairingPublicKey(
+      row.initiator_ephemeral_public_key,
+      "La clé éphémère source",
+    ),
+    recipient_ephemeral_public_key:
+      row.recipient_ephemeral_public_key == null
+        ? null
+        : parsePairingPublicKey(row.recipient_ephemeral_public_key, "La clé éphémère destinataire"),
+    expires_at: row.expires_at,
+  };
+}
+
+function createPairingContext(
+  session: PairingSessionRecord,
+  keyVersion: number,
+): PairingContext {
+  if (!session.recipient_device_id || !session.recipient_ephemeral_public_key) {
+    throw new Error("Le nouvel appareil n’a pas encore rejoint la session.");
+  }
+  return {
+    sessionId: session.id,
+    challenge: session.challenge,
+    senderDeviceId: session.initiator_device_id,
+    recipientDeviceId: session.recipient_device_id,
+    keyVersion,
+    senderEphemeralPublicKey: session.initiator_ephemeral_public_key,
+    recipientEphemeralPublicKey: session.recipient_ephemeral_public_key,
+  };
+}
+
 
 declare global { interface Window { PaceAppleHealth?: AppleHealthBridge; webkit?: { messageHandlers?: { paceHealthKit?: { postMessage: (message: unknown) => void } } }; } }
 function isAndroid() { return /Android/i.test(navigator.userAgent); }
