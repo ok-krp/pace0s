@@ -53,7 +53,7 @@ function stableNutritionToolCallId(
   // Tool-call IDs are regenerated when the model repeats an action. Anchor the
   // ledger key to this user's message and the semantic food/meal identity so
   // repeated calls for the same dish in one turn resolve to the original row.
-  return `message:${messageId}:${encodeURIComponent(normalizedMeal)}:${encodeURIComponent(normalizeFoodName(name))}`;
+  return `message:${messageId}:${encodeURIComponent(normalizedMeal)}:${encodeURIComponent(normalizeNutritionFoodIdentity(name))}`;
 }
 function latestUserIntent(messages: readonly unknown[]) {
   const lastUser = [...messages].reverse().find((message) => (message as { role?: unknown } | null)?.role === "user");
@@ -87,7 +87,24 @@ function describesNutritionMeal(messages: readonly unknown[]) {
   return hasQuantity && hasFood;
 }
 function explicitlyDeletesWholeMeal(messages: readonly unknown[]) { const text = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); if (!text || /\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(text)) return false; return /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\s+(?:ce|cet|cette|le|la|les|mon|ma|mes)\s+(?:repas|plat)\b/i.test(text); }
-function normalizeFoodName(name: string) { return name.replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "").replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim().toLocaleLowerCase("fr-FR"); }
+function normalizeFoodName(name: string) {
+  return name
+    .replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "")
+    .replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "")
+    .trim()
+    .toLocaleLowerCase("fr-FR");
+}
+function normalizeNutritionFoodIdentity(name: string) {
+  return normalizeFoodName(name)
+    // The amount is stored separately in grams/macros. Portion descriptions
+    // must not turn a replay into a new food identity.
+    .replace(/\s*\([^)]*(?:\d|½|demi|moiti[ée]|portion|barquette|bo[iî]te|assiette)[^)]*\)\s*$/iu, "")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[^\p{Letter}\p{Number}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 function componentList(meta: Json | null | undefined): NutritionComponent[] { if (!meta || typeof meta !== "object" || Array.isArray(meta)) return []; const raw = (meta as Record<string, unknown>).ai_components; return Array.isArray(raw) ? raw.filter((x): x is NutritionComponent => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).name === "string" && typeof (x as Record<string, unknown>).grams === "number" && typeof (x as Record<string, unknown>).kcal === "number" && typeof (x as Record<string, unknown>).protein_g === "number" && typeof (x as Record<string, unknown>).carbs_g === "number" && typeof (x as Record<string, unknown>).fat_g === "number") : []; }
 function round1(n: number) { return Math.round(n * 10) / 10; }
 function componentTotals(list: NutritionComponent[]) { return list.reduce((a, x) => ({ grams: a.grams + Number(x.grams || 0), kcal: a.kcal + Number(x.kcal || 0), protein_g: a.protein_g + Number(x.protein_g || 0), carbs_g: a.carbs_g + Number(x.carbs_g || 0), fat_g: a.fat_g + Number(x.fat_g || 0), fiber_g: a.fiber_g + Number(x.fiber_g || 0), sugar_g: a.sugar_g + Number(x.sugar_g || 0), sodium_mg: a.sodium_mg + Number(x.sodium_mg || 0) }), { grams: 0, kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, sodium_mg: 0 }); }
@@ -340,7 +357,17 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         inserted: result.inserted !== false,
       };
       try { await mirrorAiFoodToNutritionState(client, userId, { id: inserted.id, log_date: String(inserted.log_date ?? day), name, meal, kcal: input.kcal, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, fiber_g: input.fiber_g, sugar_g: input.sugar_g, sodium_mg: input.sodium_mg, grams: input.grams }); } catch (syncError) { await logAction(client, userId, conversationId, "coach", "add_food_sync", "Synchronisation Nutrition", { ...input, food_log_id: inserted.id, toolCallId }, "failed"); console.error("[ai-tool] sync Nutrition", syncError instanceof Error ? syncError.message : "unknown"); return { ok: false, message: "Aliment enregistré côté serveur, mais la synchronisation Nutrition a échoué." }; }
-      const successMessage = inserted.inserted === false ? `${name} était déjà ajouté à ce message IA` : `${name} ajouté au journal Nutrition`; await logAction(client, userId, conversationId, "coach", "add_food", successMessage, { ...input, food_log_id: inserted.id, toolCallId, idempotent: inserted.inserted === false }, "executed"); return { ok: true, message: successMessage };
+      const idempotent = inserted.inserted === false;
+      const successMessage = idempotent
+        ? `${name} était déjà ajouté à ce message IA`
+        : `${name} ajouté au journal Nutrition`;
+      await logAction(client, userId, conversationId, "coach", "add_food", successMessage, {
+        ...input,
+        food_log_id: inserted.id,
+        toolCallId,
+        idempotent,
+      }, "executed");
+      return { ok: true, message: successMessage, idempotent };
     }) }),
     add_health_sample: tool({ description: "Enregistrer une mesure de santé comme le poids ou la masse grasse.", inputSchema: z.object({ type: z.string(), value: z.number() }), execute: withToolLogging("add_health_sample", async (input) => { if (!permissions.profile) return { ok: false, message: "Permission Profil désactivée." };
       let healthConsentGranted = false;
@@ -462,7 +489,28 @@ export async function handleAiChat(request: Request) {
     const canonicalSportToolNames = new Set(["create_exercise", "update_exercise", "delete_exercise", "create_program", "update_program", "add_exercise_to_program", "remove_exercise_from_program", "start_workout", "add_workout_exercise", "add_workout_set", "update_workout_set", "finish_workout", "get_workout_history", "get_exercise_progress"]);
     const mustLogNutrition = agentType === "coach" && preferences.permissions.nutrition && (requestsNutritionAdd(messages) || (nutritionLogMode && describesNutritionMeal(messages)));
     const toolApproval = Object.fromEntries(Object.keys(tools).map((name) => { const permissionEnabled = name === "add_food" ? preferences.permissions.nutrition : ["update_profile", "add_health_sample"].includes(name) ? preferences.permissions.profile : ["create_sport_exercise", "create_sport_program", "create_sport_session"].includes(name) || canonicalSportToolNames.has(name) ? preferences.permissions.sport : true; const explicitNutritionAdd = mustLogNutrition && name === "add_food"; return [name, permissionEnabled && preferences.confirm_actions && !explicitNutritionAdd ? "user-approval" : "not-applicable"]; }));
-    const safeWindowed = closeDanglingToolCalls(windowed); const result = streamText({ maxRetries: 4, model: runtime.gateway(runtime.model), system: instructions, messages: await convertToModelMessages(safeWindowed), tools, toolApproval, toolChoice: (mustLogNutrition ? { type: "tool", toolName: "add_food" } : "auto") as any, stopWhen: stepCountIs(50), onError: ({ error }) => console.error("[ai-chat] erreur de streaming", error instanceof Error ? error.message : error) });
+    const safeWindowed = closeDanglingToolCalls(windowed);
+    const stopAfterRepeatedFoodWrite = ({ steps }) =>
+      steps.some((step) => step.toolResults.some((result) => {
+        if (result.toolName !== "add_food" || !result.output || typeof result.output !== "object") return false;
+        return (result.output as { idempotent?: unknown }).idempotent === true;
+      }));
+    const result = streamText({
+      maxRetries: 4,
+      model: runtime.gateway(runtime.model),
+      system: systemInstructions,
+      messages: await convertToModelMessages(safeWindowed),
+      tools,
+      toolApproval,
+      toolChoice: "auto",
+      // A food request must trigger an add, but the model must not be forced
+      // to call add_food on every subsequent reasoning step.
+      prepareStep: ({ stepNumber }) => mustLogNutrition && stepNumber === 0
+        ? { toolChoice: { type: "tool", toolName: "add_food" } }
+        : {},
+      stopWhen: [stepCountIs(50), stopAfterRepeatedFoodWrite],
+      onError: ({ error }) => console.error("[ai-chat] erreur de streaming", error instanceof Error ? error.message : error),
+    });
     return result.toUIMessageStreamResponse({ headers: { "X-Pace-AI-Model": runtime.model, "X-Pace-AI-Provider": PROVIDER_LABELS[runtime.provider] ?? runtime.provider }, onFinish: async ({ responseMessage, isAborted }) => { if (ephemeral) return; if (!responseMessage?.id || responseMessage.parts.length === 0) return; try { await persistAssistantMessage(client, userId, conversationId, responseMessage); if (isAborted) console.warn("[ai-chat] réponse assistant persistée après déconnexion client"); } catch (error) { console.error("[ai-chat] persistance assistant impossible", error instanceof Error ? error.message : "unknown"); } }, consumeSseStream: consumeStream, onError: describeProviderStreamError });
   } catch (error) { return errorResponse(error, startedAt); }
 }
