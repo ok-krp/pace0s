@@ -220,6 +220,14 @@ BEGIN
   v_session := public.create_pairing_session(
     v_sender, v_hash, repeat('C', 43), v_public_key, 300
   );
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.health_e2ee_pairing_sessions
+    WHERE id = v_session
+      AND protocol_version = 'pace-health-pairing-v2'
+  ) THEN
+    RAISE EXCEPTION 'New pairing sessions must use protocol v2';
+  END IF;
 
   -- A second active session for the same initiator remains forbidden.
   BEGIN
