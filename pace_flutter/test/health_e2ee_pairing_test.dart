@@ -95,17 +95,17 @@ void main() {
     );
     expect(
       _hex(wrap),
-      'f25e983db5136bae11f78f5e7ea4b854b9b949858cc98c41327c6146f988dea7',
+      '0bf7146cbe3908676d0e492a246e669ccd5a70dfe681c13009e400d71ed608bd',
     );
 
     final sas = await pairing.derivePairingSasFromSharedSecret(
       sharedSecret: shared,
       context: context,
     );
-    expect(sas, '285-396-110');
+    expect(sas, '588-694-757');
 
     final expectedContext = jsonEncode([
-      'pace-health-pairing-v1',
+      'pace-health-pairing-v2',
       context.sessionId,
       context.challenge,
       context.senderDeviceId,
