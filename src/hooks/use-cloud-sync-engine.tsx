@@ -354,6 +354,22 @@ function mergeNutritionRemoteValue(incomingValue: unknown) {
   return sanitizeNutritionItems(unwrapNutritionValue(incomingValue));
 }
 
+/**
+ * Hydration is a per-day map of totals. During a two-device conflict, preserve
+ * independent days and let this device's pending day total win on collisions.
+ * A decrement is stored as a lower total (including zero), so it remains an
+ * intentional local value rather than being silently replaced by the remote one.
+ */
+function mergeWaterValues(remoteValue: unknown, localValue: unknown): Record<string, unknown> {
+  const remote = remoteValue && typeof remoteValue === "object" && !Array.isArray(remoteValue)
+    ? remoteValue as Record<string, unknown>
+    : {};
+  const local = localValue && typeof localValue === "object" && !Array.isArray(localValue)
+    ? localValue as Record<string, unknown>
+    : {};
+  return { ...remote, ...local };
+}
+
 
 export function useCloudSyncEngineInternal() {
   const { user, session } = useAuth();
@@ -621,6 +637,28 @@ export function useCloudSyncEngineInternal() {
               continue;
             }
             rememberServerVersion(key, expectedServerVersion);
+            if (key === "pace.water") {
+              // Water is a daily-total map, not an indivisible scalar snapshot.
+              // Merge both devices' dates and re-queue the merged snapshot so a
+              // stale pull cannot erase a newly added/subtracted volume.
+              const mergedWater = mergeWaterValues(remoteValue, queued.value);
+              if (serialize(mergedWater) === serialize(remoteValue)) {
+                unqueueIfMutation(key, queued.updatedAt, user.id);
+              } else {
+                const mergedAt = new Date(Math.max(Date.now(), sourceTime + 1)).toISOString();
+                applyRemoteAndRemember(key, mergedWater, mergedAt);
+                queueItem({
+                  key,
+                  value: mergedWater,
+                  updatedAt: mergedAt,
+                  mutationId: typeof crypto !== "undefined" && crypto.randomUUID
+                    ? crypto.randomUUID()
+                    : `${mergedAt}-water-merge`,
+                }, user.id);
+              }
+              newest = newest && Date.parse(newest) > sourceTime ? newest : updatedAt;
+              continue;
+            }
             recordConflict(key, queued.value, remoteValue, updatedAt);
             continue;
           }
@@ -1084,7 +1122,11 @@ export function useCloudSyncEngineInternal() {
 
   const resolveConflict = useCallback(async (conflictId: string, choice: "local" | "remote" | "merge") => {
     const userId = user?.id; if (!userId) return; const conflict = readConflicts(userId).find((item) => item.id === conflictId); if (!conflict) return;
-    const merged = choice === "merge" ? mergeRecoveredValues(conflict.remoteValue, conflict.localValue) : choice === "local" ? conflict.localValue : conflict.remoteValue;
+    const merged = choice === "merge"
+      ? conflict.key === "pace.water"
+        ? mergeWaterValues(conflict.remoteValue, conflict.localValue)
+        : mergeRecoveredValues(conflict.remoteValue, conflict.localValue)
+      : choice === "local" ? conflict.localValue : conflict.remoteValue;
     if (choice === "remote") { applyRemoteWrite(conflict.key, conflict.remoteValue, conflict.remoteUpdatedAt); unqueueIfMutation(conflict.key, getQueued(conflict.key, userId)?.updatedAt ?? "", userId); markVersion(conflict.key, conflict.remoteUpdatedAt, userId); }
     else { const updatedAt = new Date().toISOString(); applyRemoteWrite(conflict.key, merged, updatedAt); queueItem({ key: conflict.key, value: merged, updatedAt, mutationId: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : updatedAt }, userId); }
     const remaining = readConflicts(userId).filter((item) => item.id !== conflictId); writeConflicts(remaining, userId); setConflicts(remaining); window.dispatchEvent(new Event("pace.sync.conflict.resolved"));
