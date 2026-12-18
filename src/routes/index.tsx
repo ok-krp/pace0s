@@ -6,6 +6,7 @@ import { Moon, Droplets, Dumbbell, Briefcase, Wallet, Flame, CheckCircle2, Scale
 import { LineChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageHeader, StatCard } from "@/components/Stat";
 import { useLocalState, lastNDays, todayKey } from "@/lib/storage";
+import { useDomainState } from "@/lib/domain-store";
 import { useUserGoals } from "@/hooks/use-user-goals";
 import { useHealthToday } from "@/hooks/use-health";
 import { DashboardDialogs, type DashDialog } from "@/components/DashboardDialogs";
@@ -65,7 +66,10 @@ function Dashboard() {
   const [now, setNow] = useState<Date | null>(null);
   const { data: health } = useHealthToday();
   const [sleep] = useLocalState<Day<SleepEntry>>("pace.sleep", {});
-  const [water, setWater] = useLocalState<Day<number>>("pace.water", {});
+  // Hydration shares the versioned domain store with WaterView. Keeping this
+  // on useLocalState lets dashboard writes race with the dedicated hydration
+  // screen, which uses useDomainState for the same underlying key.
+  const [water, setWater] = useDomainState<Day<number>>("water", {});
   const [waterLog, setWaterLog] = useLocalState<Day<number[]>>("pace.water.log", {});
   const goals = useUserGoals();
   const [nutrition] = useLocalState<Day<{ kcal: number; p: number; c: number; f: number }>>("pace.nutrition.totals", {});
