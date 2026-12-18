@@ -87,7 +87,63 @@ CREATE TABLE public.health_e2ee_key_versions (
   current_key_version integer NOT NULL DEFAULT 1
 );
 
--- Apply the exact migrations committed for this PR.
+-- Reproduce the function signatures already installed on PaceOS Preview.
+-- CREATE OR REPLACE must work against these existing return types.
+CREATE OR REPLACE FUNCTION public.create_pairing_session(
+  p_initiator_device_id uuid,
+  p_secret_hash text,
+  p_challenge text,
+  p_ephemeral_pub jsonb,
+  p_expires_in_seconds integer DEFAULT 300
+) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $ BEGIN RETURN NULL; END $;
+
+CREATE OR REPLACE FUNCTION public.join_pairing_session(
+  p_session_id uuid,
+  p_secret_plaintext text,
+  p_recipient_device_id uuid,
+  p_ephemeral_pub jsonb
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $ BEGIN RETURN false; END $;
+
+CREATE OR REPLACE FUNCTION public.get_pairing_session(p_session_id uuid)
+RETURNS TABLE (
+  id uuid,
+  initiator_device_id uuid,
+  recipient_device_id uuid,
+  protocol_version text,
+  status text,
+  challenge text,
+  initiator_ephemeral_public_key jsonb,
+  recipient_ephemeral_public_key jsonb,
+  expires_at timestamptz
+)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $ BEGIN RETURN; END $;
+
+CREATE OR REPLACE FUNCTION public.confirm_pairing_session(
+  p_session_id uuid,
+  p_initiator_device_id uuid
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $ BEGIN RETURN; END $;
+
+CREATE OR REPLACE FUNCTION public.create_pairing_envelope(
+  p_session_id uuid,
+  p_sender_device_id uuid,
+  p_recipient_device_id uuid,
+  p_envelope text,
+  p_key_version integer,
+  p_algorithm text
+) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $ BEGIN RETURN NULL; END $;
+
+CREATE OR REPLACE FUNCTION public.complete_pairing_session(
+  p_session_id uuid,
+  p_recipient_device_id uuid
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $ BEGIN RETURN; END $;
+
+-- Apply the exact migrations committed for this PR against those live signatures.
 \ir ../supabase/migrations/20261218130000_allow_health_e2ee_key_wrap_without_nonce.sql
 \ir ../supabase/migrations/20261218130500_harden_health_e2ee_pairing_expiry_state.sql
 
@@ -99,6 +155,12 @@ DECLARE
   v_session uuid;
   v_next_session uuid;
   v_expired_join uuid;
+  v_expired_confirm uuid;
+  v_expired_envelope uuid;
+  v_expired_complete uuid;
+  v_valid_session uuid;
+  v_envelope_id uuid;
+  v_envelope_json text := '{"version":1,"health_master_key":{"wrapped_key":"abcdefghijklmnop","key_version":1},"dedupe_root_key":{"wrapped_key":"abcdefghijklmnop"}}';
   v_secret text := repeat('S', 43);
   v_wrong_secret text := repeat('X', 43);
   v_hash text := pg_catalog.encode(
@@ -242,6 +304,119 @@ BEGIN
   FROM public.health_e2ee_pairing_sessions WHERE id = v_session;
   IF v_status <> 'expired' THEN
     RAISE EXCEPTION 'Expired session read did not persist its terminal state';
+  END IF;
+
+  -- Expired confirmation must persist expiry instead of rolling it back.
+  v_expired_confirm := public.create_pairing_session(
+    v_sender, v_hash, repeat('H', 43), v_public_key, 300
+  );
+  UPDATE public.health_e2ee_pairing_sessions
+  SET status = 'joined',
+      recipient_device_id = v_recipient,
+      recipient_ephemeral_public_key = v_public_key,
+      expires_at = now() - interval '1 second'
+  WHERE id = v_expired_confirm;
+  PERFORM public.confirm_pairing_session(v_expired_confirm, v_sender);
+  SELECT status INTO v_status
+  FROM public.health_e2ee_pairing_sessions WHERE id = v_expired_confirm;
+  IF v_status <> 'expired' THEN
+    RAISE EXCEPTION 'Expired confirmation did not persist the expired state';
+  END IF;
+
+  -- Expired envelope creation must return NULL after committing expiry.
+  v_expired_envelope := public.create_pairing_session(
+    v_sender, v_hash, repeat('I', 43), v_public_key, 300
+  );
+  UPDATE public.health_e2ee_pairing_sessions
+  SET status = 'confirmed',
+      recipient_device_id = v_recipient,
+      recipient_ephemeral_public_key = v_public_key,
+      expires_at = now() - interval '1 second'
+  WHERE id = v_expired_envelope;
+  v_envelope_id := public.create_pairing_envelope(
+    v_expired_envelope,
+    v_sender,
+    v_recipient,
+    v_envelope_json,
+    1,
+    'ECDH-P256/HKDF-SHA256/AES-256-KW'
+  );
+  IF v_envelope_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Expired envelope creation must return NULL';
+  END IF;
+  SELECT status INTO v_status
+  FROM public.health_e2ee_pairing_sessions WHERE id = v_expired_envelope;
+  IF v_status <> 'expired' THEN
+    RAISE EXCEPTION 'Expired envelope write did not persist the expired state';
+  END IF;
+  SELECT count(*) INTO v_rows
+  FROM public.health_e2ee_key_envelopes
+  WHERE pairing_session_id = v_expired_envelope;
+  IF v_rows <> 0 THEN
+    RAISE EXCEPTION 'Expired envelope write must not insert key material';
+  END IF;
+
+  -- Expired completion must persist expiry rather than roll it back.
+  v_expired_complete := public.create_pairing_session(
+    v_sender, v_hash, repeat('J', 43), v_public_key, 300
+  );
+  UPDATE public.health_e2ee_pairing_sessions
+  SET status = 'confirmed',
+      recipient_device_id = v_recipient,
+      recipient_ephemeral_public_key = v_public_key,
+      expires_at = now() - interval '1 second'
+  WHERE id = v_expired_complete;
+  PERFORM public.complete_pairing_session(v_expired_complete, v_recipient);
+  SELECT status INTO v_status
+  FROM public.health_e2ee_pairing_sessions WHERE id = v_expired_complete;
+  IF v_status <> 'expired' THEN
+    RAISE EXCEPTION 'Expired completion did not persist the expired state';
+  END IF;
+
+  -- Full successful SQL contract: create, join, compare/confirm, envelope, complete.
+  v_valid_session := public.create_pairing_session(
+    v_sender, v_hash, repeat('K', 43), v_public_key, 300
+  );
+  v_joined := public.join_pairing_session(
+    v_valid_session, v_secret, v_recipient, v_public_key
+  );
+  IF v_joined IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Valid pairing secret must successfully join the session';
+  END IF;
+
+  PERFORM public.confirm_pairing_session(v_valid_session, v_sender);
+  SELECT status INTO v_status
+  FROM public.health_e2ee_pairing_sessions WHERE id = v_valid_session;
+  IF v_status <> 'confirmed' THEN
+    RAISE EXCEPTION 'Valid pairing session did not reach confirmed state';
+  END IF;
+
+  v_envelope_id := public.create_pairing_envelope(
+    v_valid_session,
+    v_sender,
+    v_recipient,
+    v_envelope_json,
+    1,
+    'ECDH-P256/HKDF-SHA256/AES-256-KW'
+  );
+  IF v_envelope_id IS NULL THEN
+    RAISE EXCEPTION 'Valid pairing envelope was not persisted';
+  END IF;
+
+  PERFORM public.complete_pairing_session(v_valid_session, v_recipient);
+  SELECT status INTO v_status
+  FROM public.health_e2ee_pairing_sessions WHERE id = v_valid_session;
+  IF v_status <> 'completed' THEN
+    RAISE EXCEPTION 'Valid pairing session did not reach completed state';
+  END IF;
+  SELECT count(*) INTO v_rows
+  FROM public.health_e2ee_key_envelopes
+  WHERE id = v_envelope_id
+    AND pairing_session_id = v_valid_session
+    AND nonce IS NULL
+    AND algorithm = 'ECDH-P256/HKDF-SHA256/AES-256-KW';
+  IF v_rows <> 1 THEN
+    RAISE EXCEPTION 'Valid AES-KW pairing envelope was not stored without a nonce';
   END IF;
 END;
 $verify$;
