@@ -28,7 +28,7 @@ class HealthE2eePairing {
   HealthE2eePairing({required this.client, required this.healthE2ee, FlutterSecureStorage? secureStorage})
       : _secureStorage = secureStorage ?? const FlutterSecureStorage(),
         _ownerUserId = client.auth.currentUser?.id;
-  static const protocolVersion = 'pace-health-pairing-v1';
+  static const protocolVersion = 'pace-health-pairing-v2';
   static const algorithm = 'ECDH-P256/HKDF-SHA256/AES-256-KW';
   static const _prefix = 'pace.health.e2ee.pairing.v1.';
   final SupabaseClient client; final HealthE2eeService healthE2ee; final FlutterSecureStorage _secureStorage;
@@ -132,7 +132,10 @@ class HealthE2eePairing {
   Future<List<int>> derivePairingBits({required List<int> sharedSecret, required HealthPairingContext context, required String purpose}) async {
     if(purpose!='wrap' && purpose!='sas') throw ArgumentError.value(purpose,'purpose');
     final salt=utf8.encode('$protocolVersion/$purpose/${context.sessionId}');
-    final info=utf8.encode(jsonEncode([purpose,context.contextBytes()]));
+    // Hash the canonical context before placing it in HKDF info so WebCrypto's
+    // 1024-byte info limit is respected on every platform.
+    final contextHash = await Sha256().hash(context.contextBytes());
+    final info=utf8.encode(jsonEncode([purpose, contextHash.bytes]));
     final key=await Hkdf(hmac:Hmac.sha256(),outputLength:32).deriveKey(secretKey:SecretKeyData(sharedSecret),nonce:salt,info:info);
     return key.extractBytes();
   }
