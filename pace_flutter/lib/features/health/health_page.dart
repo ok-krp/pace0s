@@ -494,6 +494,9 @@ class _HealthPageState extends State<HealthPage> {
     Map<String, dynamic> session, {
     required int keyVersion,
   }) {
+    if (session['protocol_version'] != HealthE2eePairing.protocolVersion) {
+      throw StateError('Cette session Santé utilise une version de couplage non prise en charge. Créez un nouveau ticket.');
+    }
     final sessionId = session['id'];
     final challenge = session['challenge'];
     final senderDeviceId = session['initiator_device_id'];
