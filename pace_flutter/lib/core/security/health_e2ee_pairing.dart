@@ -161,8 +161,21 @@ class HealthE2eePairing {
   }
   Future<void> createEnvelope({required String sessionId,required String senderDeviceId,required String recipientDeviceId,required Map<String,dynamic> envelope,required int keyVersion}) async {
     _userId();
-    await client.rpc('create_pairing_envelope',params:{'p_session_id':sessionId,'p_sender_device_id':senderDeviceId,'p_recipient_device_id':recipientDeviceId,'p_envelope':jsonEncode(envelope),'p_key_version':keyVersion,'p_algorithm':algorithm});
+    final envelopeId = await client.rpc(
+      'create_pairing_envelope',
+      params: {
+        'p_session_id': sessionId,
+        'p_sender_device_id': senderDeviceId,
+        'p_recipient_device_id': recipientDeviceId,
+        'p_envelope': jsonEncode(envelope),
+        'p_key_version': keyVersion,
+        'p_algorithm': algorithm,
+      },
+    );
     _userId();
+    if (envelopeId is! String || envelopeId.isEmpty) {
+      throw StateError('La session de couplage a expiré avant l’enregistrement de la clé Santé.');
+    }
   }
   Future<List<int>> _shared(
     KeyPair privateKey,
