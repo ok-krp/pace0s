@@ -627,7 +627,7 @@ includes(healthPairingExpiryMigration, "create or replace function public.create
 includes(healthPairingExpiryMigration, "return null;", "Expired pairing envelope creation must return no envelope ID");
 includes(healthPairingExpiryMigration, "create or replace function public.complete_pairing_session", "Expired completion must persist the expired state");
 includes(healthFunctions, "typeof envelopeId !== \"string\"", "Web must reject a pairing envelope that was not actually persisted");
-includes(flutterHealthE2ee, "envelopeId is! String", "Flutter must reject a pairing envelope that was not actually persisted");
+includes(flutterHealthPairing, "envelopeId is! String", "Flutter must reject a pairing envelope that was not actually persisted");
 
 
 
