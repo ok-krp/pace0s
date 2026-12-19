@@ -5,6 +5,7 @@ const chat = fs.readFileSync("src/lib/ai-chat.server.ts", "utf8");
 const dailyChat = fs.readFileSync("src/components/NutritionDailyAiChat.tsx", "utf8");
 const generalChat = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx", "utf8");
 const consent = fs.readFileSync("src/lib/ai-consent.server.ts", "utf8");
+const nutritionLog = fs.readFileSync("src/lib/nutrition-log.ts", "utf8");
 const migrations = fs.readdirSync("supabase/migrations").filter((name) => name.includes("fix_coach_ai_food_rpc_security"));
 const clearDayMigration = fs.readFileSync("supabase/migrations/20261219123000_clear_coach_ai_nutrition_day.sql", "utf8");
 const chatHandlerStart = chat.indexOf("export async function handleAiChat");
@@ -19,6 +20,9 @@ assert.doesNotMatch(chat, /Aucune suppression effectuée : la demande ne demande
 assert.match(clearDayMigration, /auth\.uid\(\) <> p_user_id/, "day deletion must be account-scoped at the database boundary");
 assert.match(clearDayMigration, /DELETE FROM public\.food_log[\s\S]*log_date = p_log_date/, "the RPC must delete only canonical entries for the requested date");
 assert.match(clearDayMigration, /pace\.nutrition\.items[\s\S]*pace\.nutrition\.totals/, "the RPC must clear both synchronized Nutrition projections");
+assert.match(clearDayMigration, /pace\.nutrition\.deleted_ids[\s\S]*removed_ids/, "the RPC must publish remote tombstones for cleared entries");
+assert.match(nutritionLog, /async function syncRemoteDeletedNutritionIds/);
+assert.match(nutritionLog, /await syncRemoteDeletedNutritionIds\(user\.id\)/, "Nutrition snapshot bridges must load cloud tombstones before syncing stale local entries");
 assert.match(clearDayMigration, /REVOKE ALL ON FUNCTION[\s\S]*GRANT EXECUTE[\s\S]*authenticated/, "the RPC must be callable only by authenticated users");
 assert.match(chat, /function latestUserMessageId\(messages: readonly unknown\[\]\)/, "food idempotency must be scoped to the latest user message");
 assert.match(chat, /function normalizeNutritionFoodIdentity\([\s\S]*demi\|moiti\[ée\]\|portion/, "portion wording must not create a new food identity during a model retry");
