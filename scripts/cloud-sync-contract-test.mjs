@@ -689,6 +689,8 @@ includes(flutterSync, "baseValue: row['value']");
 includes(flutterSync, "__cloud_sync_last_pull_at_v2");
 includes(flutterSync, "_hasCachedCloudSyncConsent");
 includes(flutterSync, "food_log");
+includes(flutterSync, "pace.nutrition.deleted_ids", "Flutter must read account-scoped cloud Nutrition tombstones");
+assert.match(flutterSync, /remoteDeletionRow[\\s\\S]*deletedIds\.addAll[\\s\\S]*for \(final rawItem in initialCurrentDay/, "Flutter must import remote Nutrition tombstones before retrying pending local food inserts");
 excludes(flutterSync, "upsert_user_state_if_newer", "Flutter sync must not use the legacy timestamp-only RPC");
 
 const sportStateHardening = read("supabase/migrations/20261213210000_harden_legacy_sport_state_sync.sql");
