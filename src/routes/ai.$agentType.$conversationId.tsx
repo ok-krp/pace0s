@@ -16,6 +16,7 @@ import { createAiConversation, deleteAiConversation, getAiConversation, listAiCo
 import type { AgentType, AiConversation } from "@/lib/ai-history.types";
 import { clearPendingMessage, describeChatError, logAiDebug, readPendingMessage, savePendingMessage } from "@/lib/ai-debug";
 import { generateLocalAi, getLocalAiProfile, localAiSupported, type LocalAiMessage } from "@/lib/local-ai";
+import { todayKey } from "@/lib/storage";
 
 export const Route = createFileRoute("/ai/$agentType/$conversationId")({
   validateSearch: (search: Record<string, unknown>) => search.mode === "sport" ? { mode: "sport" as const } : {},
@@ -119,7 +120,7 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
         throw fetchError instanceof Error ? new Error(described) : new Error(described);
       } finally { clearTimeout(timeout); }
     },
-    prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30) } }),
+    prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30), localDate: todayKey() } }),
     body: { conversationId, agentType, ephemeral, contextArea: mode },
   }), [agentType, conversationId, ephemeral, mode]);
   const sendAutomaticallyWhen = useMemo(() => ({ messages }: { messages: UIMessage[] }) => {
