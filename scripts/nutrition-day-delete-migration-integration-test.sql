@@ -23,7 +23,7 @@ AS $function$
   SELECT NULLIF(pg_catalog.current_setting('request.jwt.claim.sub', true), '')::uuid;
 $function$;
 
-CREATE TABLE public.user_state (
+CREATE TABLE IF NOT EXISTS public.user_state (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL,
   key text NOT NULL,
@@ -33,7 +33,7 @@ CREATE TABLE public.user_state (
   UNIQUE (user_id, key)
 );
 
-CREATE TABLE public.food_log (
+CREATE TABLE IF NOT EXISTS public.food_log (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL,
   log_date date NOT NULL,
@@ -42,6 +42,8 @@ CREATE TABLE public.food_log (
 
 ALTER TABLE public.user_state ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.food_log ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS test_nutrition_state_owner ON public.user_state;
+DROP POLICY IF EXISTS test_nutrition_food_owner ON public.food_log;
 CREATE POLICY test_nutrition_state_owner ON public.user_state
   FOR ALL TO authenticated
   USING (user_id = (SELECT auth.uid()))
