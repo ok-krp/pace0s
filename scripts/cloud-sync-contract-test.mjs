@@ -781,12 +781,12 @@ assert.ok(
   "Dedicated Nutrition chat must force a log action for meal descriptions",
 );
 assert.ok(
-  nutritionAi.includes('const explicitNutritionAdd = mustLogNutrition && name === "add_food"'),
-  "Explicit Nutrition additions must not be blocked by a redundant tool approval",
+  nutritionAi.includes('const explicitNutritionAction = (mustLogNutrition || mustDeleteNutritionDay) && name === "add_food"'),
+  "Explicit Nutrition actions must not be blocked by a redundant tool approval",
 );
 assert.ok(
-  nutritionAi.includes('toolChoice: mustLogNutrition ? { type: "tool", toolName: "add_food" } : "auto"'),
-  "Meal logging requests must force add_food rather than relying on model discretion",
+  nutritionAi.includes('prepareStep: ({ stepNumber }) => stepNumber === 0 && (mustLogNutrition || mustDeleteNutritionDay)'),
+  "Nutrition mutations must force add_food on the first step, without forcing the tool on subsequent steps",
 );
 assert.ok(nutritionAi.includes("hasCurrentAiProcessingConsent(client, userId)"), "Coach and Nutrition AI must share the same server-side consent decision");
 assert.ok(
