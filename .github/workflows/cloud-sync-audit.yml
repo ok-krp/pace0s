@@ -13,6 +13,8 @@ on:
       - "src/components/RecipesView.tsx"
       - "supabase/migrations/**"
       - "scripts/cloud-sync-contract-test.mjs"
+      - "scripts/nutrition-day-delete-contract-test.mjs"
+      - "scripts/nutrition-day-delete-migration-integration-test.sql"
       - "package.json"
       - "bun.lock"
       - ".github/workflows/cloud-sync-audit.yml"
@@ -29,6 +31,8 @@ on:
       - "src/components/RecipesView.tsx"
       - "supabase/migrations/**"
       - "scripts/cloud-sync-contract-test.mjs"
+      - "scripts/nutrition-day-delete-contract-test.mjs"
+      - "scripts/nutrition-day-delete-migration-integration-test.sql"
       - "package.json"
       - ".github/workflows/cloud-sync-audit.yml"
 
@@ -38,6 +42,19 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: paceos_sync_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d paceos_sync_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -49,6 +66,13 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
+      - name: Test Nutrition day deletion on disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          psql -h localhost -U postgres -d paceos_sync_test -v ON_ERROR_STOP=1 -f scripts/nutrition-day-delete-migration-integration-test.sql
       - run: npm run test:sync
       # TanStack Router generates src/routeTree.gen.ts during the Vite build.
       # Run the build before typecheck so newly added file routes are included.
