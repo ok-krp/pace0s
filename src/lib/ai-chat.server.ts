@@ -79,11 +79,16 @@ function describesNutritionMeal(messages: readonly unknown[]) {
 function explicitlyDeletesNutritionDay(messages: readonly unknown[]) {
   const text = normalizeNutritionIntent(messages);
   if (!text || /\bne\b[^.!?]{0,48}\b(?:pas|jamais|plus|rien|aucun|aucune)\b/i.test(text) || /\bn['’][^.!?]{0,48}\b(?:pas|jamais|plus|rien|aucun|aucune)\b/i.test(text)) return false;
+  // A singular meal/item request must never be expanded into a whole-day delete.
+  const singleItem = /\b(?:un|une|ce|cet|cette|mon|ma|le|la)\s+(?:repas|plat|aliment|entree)\b/i.test(text)
+    || /\bl['’](?:repas|plat|aliment|entree)\b/i.test(text);
+  if (singleItem) return false;
   const removes = /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enleve|enlever|vide|vider|nettoie|nettoyer)\b/i.test(text);
   const wholeDay = /\b(?:tout|tous|toutes|l'ensemble|la totalite)\b/i.test(text);
-  const nutritionTarget = /\b(?:journal|nutrition|repas|aliments?|entrees?)\b/i.test(text);
+  const allEntries = /\b(?:les|mes|tous les|toutes les)\s+(?:repas|aliments?|entrees?)\b/i.test(text);
+  const nutritionJournal = /\b(?:journal|nutrition)\b/i.test(text);
   const today = /\b(?:aujourd[' ]?hui|ajourd[' ]?hui|ce jour|du jour|de la journee|pour la journee|journee entiere)\b/i.test(text);
-  return removes && today && (wholeDay || nutritionTarget);
+  return removes && today && (wholeDay || allEntries || nutritionJournal);
 }
 function explicitlyDeletesWholeMeal(messages: readonly unknown[]) { const text = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); if (!text || /\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(text)) return false; return /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\s+(?:ce|cet|cette|le|la|les|mon|ma|mes)\s+(?:repas|plat)\b/i.test(text); }
 function normalizeFoodName(name: string) { return name.replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "").replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim().toLocaleLowerCase("fr-FR"); }
