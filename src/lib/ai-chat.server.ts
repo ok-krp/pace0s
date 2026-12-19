@@ -86,10 +86,19 @@ function describesNutritionMeal(messages: readonly unknown[]) {
   const hasFood = /\b(?:pates?|spaghetti|riz|brocoli|courgettes?|creme|mars|poulet|dinde|boeuf|steak|poisson|oeufs?|pain|tartines?|yaourt|fromage|salade|legumes|pommes?|bananes?|fruits?|sandwich|pizza|gateau|cereales|compote|lait|sauce)\b/i.test(intent);
   return hasQuantity && hasFood;
 }
+function normalizeNutritionIntent(messages: readonly unknown[]) {
+  return latestUserIntent(messages)
+    .toLocaleLowerCase("fr-FR")
+    .replace(/[’']/g, "'")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 function explicitlyDeletesWholeMeal(messages: readonly unknown[]) { const text = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); if (!text || /\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(text)) return false; return /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\s+(?:ce|cet|cette|le|la|les|mon|ma|mes)\s+(?:repas|plat)\b/i.test(text); }
 function explicitlyDeletesNutritionDay(messages: readonly unknown[]) {
   const text = normalizeNutritionIntent(messages);
-  if (!text || /\bne\b[^.!?]{0,32}\bpas\b/i.test(text)) return false;
+  if (!text || /\bne\b[^.!?]{0,48}\b(?:pas|jamais|plus|rien|aucun|aucune)\b/i.test(text) || /\bn[\x27’][^.!?]{0,48}\b(?:pas|jamais|plus|rien|aucun|aucune)\b/i.test(text)) return false;
   const removes = /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enleve|enlever|vide|vider|nettoie|nettoyer)\b/i.test(text);
   const wholeDay = /\b(?:tout|tous|toutes|l'ensemble|la totalite)\b/i.test(text);
   const nutritionTarget = /\b(?:journal|nutrition|repas|aliments?|entrees?)\b/i.test(text);
