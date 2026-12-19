@@ -18,7 +18,7 @@ assert.match(chat, /operation === "delete_day"[\s\S]*clear_coach_ai_nutrition_da
 assert.match(chat, /default\(explicitlyDeletesNutritionDay\(requestMessages\) \? "delete_day" : "add"\)/, "an explicit whole-day clear must default to delete_day, never add");
 assert.match(chat, /requestedDayDelete && input\.operation !== "delete_day"[\s\S]*Aucune entrée n’a été modifiée/, "the server must block any attempt to downgrade a whole-day delete into an add or edit");
 assert.match(chat, /mustDeleteNutritionDay[\s\S]*mustLogNutrition[\s\S]*stepNumber === 0 && \(mustLogNutrition \|\| mustDeleteNutritionDay\)/, "the first model step must be forced to call the Nutrition tool for explicit full-day deletion");
-assert.match(chat, /!requestsNutritionDayDelete && \(requestsNutritionAdd/, "a delete-day request must not be forced into the automatic add path");
+assert.match(chat, /!mustDeleteNutritionDay && \(requestsNutritionAdd/, "a delete-day request must not be forced into the automatic add path");
 assert.match(chat, /output\.idempotent === true \|\| output\.terminal === true/, "a completed deletion must terminate the model tool loop");
 assert.match(chat, /ok: false, message: "Suppression refusée : la demande ne demande pas explicitement/, "a refused deletion must not be reported as a successful no-op");
 assert.match(clearDayMigration, /auth\.uid\(\) <> p_user_id/, "day deletion must be account-scoped at the database boundary");
