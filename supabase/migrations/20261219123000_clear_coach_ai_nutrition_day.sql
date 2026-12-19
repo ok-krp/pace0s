@@ -13,7 +13,6 @@ DECLARE
   day_key text;
   committed_at timestamptz := pg_catalog.clock_timestamp();
   deleted_count integer := 0;
-  cleared_items_count integer := 0;
 BEGIN
   IF p_user_id IS NULL OR auth.uid() IS NULL OR auth.uid() <> p_user_id THEN
     RAISE EXCEPTION 'nutrition day owner mismatch' USING ERRCODE = '42501';
