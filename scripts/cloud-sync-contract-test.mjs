@@ -666,7 +666,8 @@ includes(healthPairingExpiryMigration, "create or replace function public.create
 includes(healthPairingExpiryMigration, "return null;", "Expired pairing envelope creation must return no envelope ID");
 includes(healthPairingExpiryMigration, "create or replace function public.complete_pairing_session", "Expired completion must persist the expired state");
 includes(healthFunctions, "typeof envelopeId !== \"string\"", "Web must reject a pairing envelope that was not actually persisted");
-includes(flutterHealthPairing, "envelopeId is! String", "Flutter must reject a pairing envelope that was not actually persisted");
+includes(flutterHealthPairing, "static bool isEnvelopeRpcSuccess(Object? response)", "Flutter must define a strict success predicate for persisted pairing envelope writes");
+includes(flutterHealthPairing, "if (!isEnvelopeRpcSuccess(envelopeId))", "Flutter must reject a pairing envelope that was not actually persisted");
 
 
 
