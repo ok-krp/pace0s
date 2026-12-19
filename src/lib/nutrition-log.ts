@@ -91,6 +91,26 @@ function readDeletedNutritionIds(userId: string): Set<string> {
   return readDeletedNutritionState(userId).ids;
 }
 
+async function syncRemoteDeletedNutritionIds(userId: string): Promise<void> {
+  if (typeof window === "undefined" || activeNutritionAccountId() !== userId ||
+      !isLegalCategoryAllowed("sync_cloud")) return;
+  const { data, error } = await supabase.from("user_state")
+    .select("value")
+    .eq("user_id", userId)
+    .eq("key", "pace.nutrition.deleted_ids")
+    .maybeSingle();
+  if (error) throw error;
+  if (activeNutritionAccountId() !== userId || !isLegalCategoryAllowed("sync_cloud")) return;
+  const value = data?.value;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const remoteIds = Object.values(value as Record<string, unknown>)
+    .flatMap((ids) => Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string" && id.length > 0) : []);
+  if (!remoteIds.length) return;
+  const state = readDeletedNutritionState(userId);
+  for (const id of remoteIds) state.ids.add(id);
+  writeDeletedNutritionState(userId, state);
+}
+
 function rememberDeletedNutritionId(userId: string, id: string, pendingCloudDelete = false) {
   if (!id) return;
   const state = readDeletedNutritionState(userId);
@@ -259,6 +279,7 @@ async function bridgeNutritionSnapshot(value: unknown, userId: string): Promise<
     lastBridgedNutrition = readNutritionItems();
   }
 
+  await syncRemoteDeletedNutritionIds(user.id);
   const deletedIds = readDeletedNutritionIds(user.id);
   const nextRows = nutritionRows(value).filter(({ id }) => isFoodLogUuid(id) && !deletedIds.has(id));
   const previousById = new Map(nutritionRows(lastBridgedNutrition).map((row) => [row.id, row.item]));
@@ -376,6 +397,7 @@ export function refreshNutritionFromFoodLog(
   // The query may have started before an explicit delete and returned
   // a stale canonical row after the DELETE completed. Filter the database
   // response against the account's tombstones before rebuilding the view.
+  await syncRemoteDeletedNutritionIds(user.id);
   const deletedIds = readDeletedNutritionIds(user.id);
   const rows: NutritionItem[] = (data ?? [])
     .filter((row) => !deletedIds.has(row.id))
