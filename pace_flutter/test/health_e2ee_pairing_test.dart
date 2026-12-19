@@ -13,6 +13,27 @@ void main() {
     expect(HealthE2eePairing.isJoinRpcSuccess(false), isFalse);
   });
 
+  test('pairing envelope writes require a persisted envelope UUID', () {
+    expect(
+      HealthE2eePairing.isEnvelopeRpcSuccess(
+        '00000000-0000-4000-8000-000000000001',
+      ),
+      isTrue,
+    );
+    expect(HealthE2eePairing.isEnvelopeRpcSuccess(null), isFalse);
+    expect(HealthE2eePairing.isEnvelopeRpcSuccess(''), isFalse);
+    expect(HealthE2eePairing.isEnvelopeRpcSuccess(true), isFalse);
+  });
+
+  test('received key bundle and row must match the session key version', () {
+    expect(HealthE2eePairing.isEnvelopeKeyVersionMatch(7, 7), isTrue);
+    expect(HealthE2eePairing.isEnvelopeKeyVersionMatch('7', 7), isTrue);
+    expect(HealthE2eePairing.isEnvelopeKeyVersionMatch(8, 7), isFalse);
+    expect(HealthE2eePairing.isEnvelopeKeyVersionMatch(null, 7), isFalse);
+    expect(HealthE2eePairing.isEnvelopeKeyVersionMatch(0, 7), isFalse);
+    expect(HealthE2eePairing.isEnvelopeKeyVersionMatch(7, 0), isFalse);
+  });
+
   test('two ephemeral devices derive the same SAS for an identical session context', () async {
     final client = SupabaseClient('https://example.invalid', 'anon');
     final service = HealthE2eeService(client: client);
