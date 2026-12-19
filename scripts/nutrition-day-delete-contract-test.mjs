@@ -10,6 +10,7 @@ const migration = fs.readFileSync("supabase/migrations/20261219123000_clear_coac
 const integration = fs.readFileSync("scripts/nutrition-day-delete-migration-integration-test.sql", "utf8");
 
 assert.match(chat, /function explicitlyDeletesNutritionDay[\s\S]*ajourd/, "recognize explicit full-day deletion, including the reported French typo");
+assert.match(chat, /const singleItem = \/[\s\S]*if \(singleItem\) return false/, "a request naming one meal or food must never trigger a whole-day deletion");
 assert.match(chat, /default\(explicitlyDeletesNutritionDay\(requestMessages\) \? "delete_day" : "add"\)/, "the schema must default explicit day deletion to delete_day");
 assert.match(chat, /requestedDayDelete && input\.operation !== "delete_day"[\s\S]*terminal: true/, "the server must never downgrade a full-day delete into an add or edit");
 assert.match(chat, /operation === "delete_day"[\s\S]*clear_coach_ai_nutrition_day_v1/, "whole-day deletion must use the dedicated atomic RPC");
