@@ -70,6 +70,18 @@ class HealthE2eePairing {
   static bool isJoinRpcSuccess(Object? response) =>
       response == null || response == true;
 
+  /// Accepts only a well-formed envelope UUID response from the SQL RPC.
+  /// A null response means the session expired before the envelope was stored.
+  static bool isEnvelopeRpcSuccess(Object? response) =>
+      response is String && response.isNotEmpty;
+
+  /// Both the row metadata and the wrapped key bundle must match the key
+  /// version bound into the pairing SAS/HKDF context.
+  static bool isEnvelopeKeyVersionMatch(Object? value, int expectedVersion) {
+    final actualVersion = value == null ? null : int.tryParse(value.toString());
+    return expectedVersion > 0 && actualVersion == expectedVersion;
+  }
+
   Future<void> joinSession({required String sessionId, required String secret, required String recipientDeviceId, required Map<String,dynamic> ephemeralPublicKey}) async {
     _userId();
     final result = await client.rpc('join_pairing_session', params: {'p_session_id':sessionId,'p_secret_plaintext':secret,'p_recipient_device_id':recipientDeviceId,'p_ephemeral_pub':ephemeralPublicKey});
@@ -157,7 +169,10 @@ class HealthE2eePairing {
   }
   Future<int> unwrapKeyBundle({required KeyPair localEphemeralKey,required Map<String,dynamic> peerEphemeralPublicKey,required HealthPairingContext context,required Map<String,dynamic> envelope}) async {
     if(envelope['version']!=1) throw StateError('Invalid health pairing envelope.'); final mk=envelope['health_master_key']; final dk=envelope['dedupe_root_key']; if(mk is! Map || dk is! Map) throw StateError('Invalid health pairing envelope.');
-    final version=int.parse(mk['key_version'].toString()); if(version<1) throw StateError('Invalid health pairing key version.');
+    if (!isEnvelopeKeyVersionMatch(mk['key_version'], context.keyVersion)) {
+      throw StateError('La version de clé de l’enveloppe ne correspond pas à la session confirmée.');
+    }
+    final version = context.keyVersion;
     final kek=await (await derivePairingWrappingKey(privateKey:localEphemeralKey,peerPublicKey:peerEphemeralPublicKey,context:context)).extractBytes();
     final master=AesKeyWrap.unwrap(kek,_b64UrlDecode(mk['wrapped_key'] as String)); final dedupe=AesKeyWrap.unwrap(kek,_b64UrlDecode(dk['wrapped_key'] as String));
     await healthE2ee.importPairingKeys(masterVersion:version,masterKey:master,dedupeRootKey:dedupe); return version;
@@ -176,7 +191,7 @@ class HealthE2eePairing {
       },
     );
     _userId();
-    if (envelopeId is! String || envelopeId.isEmpty) {
+    if (!isEnvelopeRpcSuccess(envelopeId)) {
       throw StateError('La session de couplage a expiré avant l’enregistrement de la clé Santé.');
     }
   }
