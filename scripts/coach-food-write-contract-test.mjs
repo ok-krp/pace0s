@@ -32,7 +32,7 @@ assert.match(clearDayMigration, /REVOKE ALL ON FUNCTION[\s\S]*GRANT EXECUTE[\s\S
 assert.match(chat, /function latestUserMessageId\(messages: readonly unknown\[\]\)/, "food idempotency must be scoped to the latest user message");
 assert.match(chat, /function normalizeNutritionFoodIdentity\([\s\S]*demi\|moiti\[ée\]\|portion/, "portion wording must not create a new food identity during a model retry");
 assert.match(chat, /function stableNutritionToolCallId\([\s\S]*normalizeNutritionFoodIdentity\(name\)/, "repeated calls for the same food and meal must share a stable idempotency key");
-assert.match(chat, /prepareStep: \(\{ stepNumber \}\) => mustLogNutrition && stepNumber === 0/, "Coach must force add_food only on the first model step");
+assert.match(chat, /prepareStep: \(\{ stepNumber \}\) => stepNumber === 0 && \(mustLogNutrition \|\| mustDeleteNutritionDay\)/, "Coach must force Nutrition add/delete only on the first model step");
 assert.match(chat, /stopWhen:\s*\[\s*stepCountIs\(50\),\s*\(\{\s*steps\s*\}\)\s*=>\s*steps\.some\(\(step\)\s*=>\s*step\.toolResults\.some\(\(result\)\s*=>[\s\S]*result\.toolName !== "add_food"[\s\S]*idempotent === true/, "a repeated idempotent food call must stop the model loop");
 assert.match(chat, /return \{ ok: true, message: successMessage, idempotent \}/, "the tool must expose idempotent replays to the loop controller");
 assert.doesNotMatch(chat, /toolChoice: \(mustLogNutrition \? \{ type: "tool", toolName: "add_food" \}/, "Nutrition must not force add_food on every model step");
