@@ -14,9 +14,23 @@ DECLARE
   committed_at timestamptz := pg_catalog.clock_timestamp();
   deleted_count integer := 0;
   removed_ids jsonb := '[]'::jsonb;
+  v_sync_cloud_allowed boolean := false;
 BEGIN
   IF p_user_id IS NULL OR auth.uid() IS NULL OR auth.uid() <> p_user_id THEN
     RAISE EXCEPTION 'nutrition day owner mismatch' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT COALESCE(lc.opts @> '{"sync_cloud": true}'::jsonb, false)
+    INTO v_sync_cloud_allowed
+  FROM public.legal_consent AS lc
+  WHERE lc.user_id = p_user_id
+    AND lc.eula_version = '2026-07-10'
+    AND lc.privacy_version = '2026-07-10'
+  ORDER BY lc.consented_at DESC
+  LIMIT 1;
+
+  IF NOT COALESCE(v_sync_cloud_allowed, false) THEN
+    RAISE EXCEPTION 'cloud sync consent required' USING ERRCODE = '42501';
   END IF;
 
   IF p_log_date IS NULL THEN
