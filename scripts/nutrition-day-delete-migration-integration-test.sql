@@ -1,5 +1,7 @@
 \set ON_ERROR_STOP on
 
+BEGIN;
+
 -- Disposable PostgreSQL contract test. This file must never target Supabase.
 CREATE SCHEMA IF NOT EXISTS auth;
 
@@ -248,3 +250,5 @@ $verify$;
 RESET ROLE;
 
 SELECT 'Nutrition day-delete migration integration test: PASS' AS result;
+
+ROLLBACK;
