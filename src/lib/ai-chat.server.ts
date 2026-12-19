@@ -299,7 +299,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       if (destructive) {
         const intent = latestUserIntent(requestMessages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
         const explicitRemoval = /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(intent) && !/\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(intent);
-        if (!explicitRemoval) return { ok: true, message: "Aucune suppression effectuée : la demande ne demande pas explicitement de supprimer ou retirer un aliment." };
+        if (!explicitRemoval) return { ok: false, message: "Suppression refusée : la demande ne demande pas explicitement de supprimer ou retirer un aliment. Aucune entrée n’a été modifiée." };
       }
       
       if (!permissions.nutrition) return { ok: false, message: "Permission Nutrition désactivée." };
