@@ -6,10 +6,20 @@ const dailyChat = fs.readFileSync("src/components/NutritionDailyAiChat.tsx", "ut
 const generalChat = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx", "utf8");
 const consent = fs.readFileSync("src/lib/ai-consent.server.ts", "utf8");
 const migrations = fs.readdirSync("supabase/migrations").filter((name) => name.includes("fix_coach_ai_food_rpc_security"));
+const clearDayMigration = fs.readFileSync("supabase/migrations/20261219123000_clear_coach_ai_nutrition_day.sql", "utf8");
 const chatHandlerStart = chat.indexOf("export async function handleAiChat");
 const chatHandler = chat.slice(chatHandlerStart);
 
 assert.match(chat, /rpc\("insert_coach_ai_food_idempotent_v2"/);
+assert.match(chat, /function explicitlyDeletesNutritionDay[\s\S]*ajourd/, "whole-day deletion must recognize the explicit French request, including the reported typo");
+assert.match(chat, /operation === "delete_day"[\s\S]*clear_coach_ai_nutrition_day_v1/, "whole-day deletion must use its dedicated atomic operation");
+assert.match(chat, /!requestsNutritionDayDelete && \(requestsNutritionAdd/, "a delete-day request must not be forced into the automatic add path");
+assert.match(chat, /output\.idempotent === true \|\| output\.terminal === true/, "a completed deletion must terminate the model tool loop");
+assert.doesNotMatch(chat, /Aucune suppression effectuée : la demande ne demande pas explicitement/, "a refused deletion must not be reported as a successful no-op");
+assert.match(clearDayMigration, /auth\.uid\(\) <> p_user_id/, "day deletion must be account-scoped at the database boundary");
+assert.match(clearDayMigration, /DELETE FROM public\.food_log[\s\S]*log_date = p_log_date/, "the RPC must delete only canonical entries for the requested date");
+assert.match(clearDayMigration, /pace\.nutrition\.items[\s\S]*pace\.nutrition\.totals/, "the RPC must clear both synchronized Nutrition projections");
+assert.match(clearDayMigration, /REVOKE ALL ON FUNCTION[\s\S]*GRANT EXECUTE[\s\S]*authenticated/, "the RPC must be callable only by authenticated users");
 assert.match(chat, /function latestUserMessageId\(messages: readonly unknown\[\]\)/, "food idempotency must be scoped to the latest user message");
 assert.match(chat, /function normalizeNutritionFoodIdentity\([\s\S]*demi\|moiti\[ée\]\|portion/, "portion wording must not create a new food identity during a model retry");
 assert.match(chat, /function stableNutritionToolCallId\([\s\S]*normalizeNutritionFoodIdentity\(name\)/, "repeated calls for the same food and meal must share a stable idempotency key");
