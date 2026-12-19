@@ -19,6 +19,7 @@ assert.match(chat, /!requestsNutritionDayDelete && \(requestsNutritionAdd/, "a d
 assert.match(chat, /output\.idempotent === true \|\| output\.terminal === true/, "a completed deletion must terminate the model tool loop");
 assert.match(chat, /ok: false, message: "Suppression refusée : la demande ne demande pas explicitement/, "a refused deletion must not be reported as a successful no-op");
 assert.match(clearDayMigration, /auth\.uid\(\) <> p_user_id/, "day deletion must be account-scoped at the database boundary");
+assert.match(clearDayMigration, /public\.legal_consent[\s\S]*sync_cloud/, "day deletion must enforce the current cloud-sync consent at the database boundary");
 assert.match(clearDayMigration, /DELETE FROM public\.food_log[\s\S]*log_date = p_log_date/, "the RPC must delete only canonical entries for the requested date");
 assert.match(clearDayMigration, /pace\.nutrition\.items[\s\S]*pace\.nutrition\.totals/, "the RPC must clear both synchronized Nutrition projections");
 assert.match(clearDayMigration, /pace\.nutrition\.deleted_ids[\s\S]*removed_ids/, "the RPC must publish remote tombstones for cleared entries");
