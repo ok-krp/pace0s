@@ -16,7 +16,7 @@ assert.match(chat, /function explicitlyDeletesNutritionDay[\s\S]*ajourd/, "whole
 assert.match(chat, /operation === "delete_day"[\s\S]*clear_coach_ai_nutrition_day_v1/, "whole-day deletion must use its dedicated atomic operation");
 assert.match(chat, /!requestsNutritionDayDelete && \(requestsNutritionAdd/, "a delete-day request must not be forced into the automatic add path");
 assert.match(chat, /output\.idempotent === true \|\| output\.terminal === true/, "a completed deletion must terminate the model tool loop");
-assert.doesNotMatch(chat, /Aucune suppression effectuée : la demande ne demande pas explicitement/, "a refused deletion must not be reported as a successful no-op");
+assert.match(chat, /ok: false, message: "Suppression refusée : la demande ne demande pas explicitement/, "a refused deletion must not be reported as a successful no-op");
 assert.match(clearDayMigration, /auth\.uid\(\) <> p_user_id/, "day deletion must be account-scoped at the database boundary");
 assert.match(clearDayMigration, /DELETE FROM public\.food_log[\s\S]*log_date = p_log_date/, "the RPC must delete only canonical entries for the requested date");
 assert.match(clearDayMigration, /pace\.nutrition\.items[\s\S]*pace\.nutrition\.totals/, "the RPC must clear both synchronized Nutrition projections");
