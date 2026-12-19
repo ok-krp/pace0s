@@ -699,7 +699,32 @@ class SyncService {
           ? List<dynamic>.from(initialItemsByDay[day] as List)
           : <dynamic>[];
 
+      final remoteDeletionRow = await client!
+          .from('user_state')
+          .select('value')
+          .eq('user_id', userId)
+          .eq('key', 'pace.nutrition.deleted_ids')
+          .maybeSingle();
+      if (!isCurrentLocalAccount(userId) ||
+          !_hasCachedCloudSyncConsent(userId)) {
+        return false;
+      }
       final deletedIds = _readDeletedNutritionIds(userId);
+      final remoteDeletionValue = remoteDeletionRow?['value'];
+      if (remoteDeletionValue is Map) {
+        for (final rawIds in remoteDeletionValue.values) {
+          if (rawIds is List) {
+            deletedIds.addAll(
+              rawIds.whereType<String>().where((id) => id.isNotEmpty),
+            );
+          }
+        }
+      }
+      await _writeDeletedNutritionIds(
+        userId,
+        deletedIds,
+        pendingIds: _readPendingNutritionDeleteIds(userId),
+      );
 
       // Retry pending native inserts using the snapshot present at request
       // start. Deleted IDs are never reinserted, including after an offline
