@@ -89,12 +89,12 @@ function describesNutritionMeal(messages: readonly unknown[]) {
 function explicitlyDeletesWholeMeal(messages: readonly unknown[]) { const text = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); if (!text || /\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(text)) return false; return /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\s+(?:ce|cet|cette|le|la|les|mon|ma|mes)\s+(?:repas|plat)\b/i.test(text); }
 function explicitlyDeletesNutritionDay(messages: readonly unknown[]) {
   const text = normalizeNutritionIntent(messages);
-  if (!text || /\\bne\\b[^.!?]{0,32}\\bpas\\b/i.test(text)) return false;
-  const removes = /\\b(?:supprime|supprimer|efface|effacer|retire|retirer|enleve|enlever|vide|vider|nettoie|nettoyer)\\b/i.test(text);
-  const wholeDay = /\\b(?:tout|tous|toutes|l'ensemble|la totalite)\\b/i.test(text);
-  const nutritionTarget = /\\b(?:journal|nutrition|repas|aliments?|entrees?)\\b/i.test(text);
+  if (!text || /\bne\b[^.!?]{0,32}\bpas\b/i.test(text)) return false;
+  const removes = /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enleve|enlever|vide|vider|nettoie|nettoyer)\b/i.test(text);
+  const wholeDay = /\b(?:tout|tous|toutes|l'ensemble|la totalite)\b/i.test(text);
+  const nutritionTarget = /\b(?:journal|nutrition|repas|aliments?|entrees?)\b/i.test(text);
   // Accept the common typo "ajourd'hui" as well as today's canonical spelling.
-  const today = /\\b(?:aujourd[' ]?hui|ajourd[' ]?hui|ce jour|du jour|de la journee|pour la journee|journee entiere)\\b/i.test(text);
+  const today = /\b(?:aujourd[' ]?hui|ajourd[' ]?hui|ce jour|du jour|de la journee|pour la journee|journee entiere)\b/i.test(text);
   return removes && today && (wholeDay || nutritionTarget);
 }
 function normalizeFoodName(name: string) {
