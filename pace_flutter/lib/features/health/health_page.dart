@@ -835,8 +835,12 @@ class _HealthPageState extends State<HealthPage> {
           .maybeSingle();
       if (!_isCurrentUser(userId)) return;
       if (envelopeRow == null ||
-          envelopeRow['algorithm'] != HealthE2eePairing.algorithm) {
-        throw StateError('L’enveloppe chiffrée de cette session est introuvable ou invalide.');
+          envelopeRow['algorithm'] != HealthE2eePairing.algorithm ||
+          !HealthE2eePairing.isEnvelopeKeyVersionMatch(
+            envelopeRow['key_version'],
+            keyVersion,
+          )) {
+        throw StateError('L’enveloppe chiffrée de cette session est introuvable, invalide ou associée à une autre version de clé.');
       }
       final rawEnvelope = envelopeRow['envelope'];
       if (rawEnvelope is! String) {
