@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS public.legal_consent (
 
 ALTER TABLE public.user_state ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.food_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.legal_consent ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS test_nutrition_consent_owner ON public.legal_consent;
+CREATE POLICY test_nutrition_consent_owner ON public.legal_consent
+  FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
 DROP POLICY IF EXISTS test_nutrition_state_owner ON public.user_state;
 DROP POLICY IF EXISTS test_nutrition_food_owner ON public.food_log;
 CREATE POLICY test_nutrition_state_owner ON public.user_state
@@ -65,6 +71,7 @@ GRANT USAGE ON SCHEMA auth TO authenticated;
 GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.user_state TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.food_log TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.legal_consent TO authenticated;
 
 \ir ../supabase/migrations/20261219123000_clear_coach_ai_nutrition_day.sql
 
