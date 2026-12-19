@@ -74,7 +74,7 @@ BEGIN
         THEN current_state.value - day_key
       ELSE '{}'::jsonb
     END,
-    updated_at = committed_at,
+    updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
     updated_by = 'coach_ai';
 
   INSERT INTO public.user_state AS current_state (user_id, key, value, updated_at, updated_by)
@@ -113,7 +113,7 @@ BEGIN
         THEN current_state.value - day_key
       ELSE '{}'::jsonb
     END,
-    updated_at = committed_at,
+    updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
     updated_by = 'coach_ai';
 
   RETURN pg_catalog.jsonb_build_object(
