@@ -13,6 +13,7 @@ const chatHandler = chat.slice(chatHandlerStart);
 
 assert.match(chat, /rpc\("insert_coach_ai_food_idempotent_v2"/);
 assert.match(chat, /function explicitlyDeletesNutritionDay[\s\S]*ajourd/, "whole-day deletion must recognize the explicit French request, including the reported typo");
+assert.match(chat, /function normalizeNutritionIntent\([\s\S]*latestUserIntent\(messages\)[\s\S]*normalize\("NFD"\)/, "whole-day delete intent must be normalized before matching");
 assert.match(chat, /operation === "delete_day"[\s\S]*clear_coach_ai_nutrition_day_v1/, "whole-day deletion must use its dedicated atomic operation");
 assert.match(chat, /!requestsNutritionDayDelete && \(requestsNutritionAdd/, "a delete-day request must not be forced into the automatic add path");
 assert.match(chat, /output\.idempotent === true \|\| output\.terminal === true/, "a completed deletion must terminate the model tool loop");
