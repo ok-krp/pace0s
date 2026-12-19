@@ -40,6 +40,14 @@ CREATE TABLE IF NOT EXISTS public.food_log (
   name text NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS public.legal_consent (
+  user_id uuid NOT NULL,
+  eula_version text NOT NULL,
+  privacy_version text NOT NULL,
+  opts jsonb NOT NULL,
+  consented_at timestamptz NOT NULL DEFAULT now()
+);
+
 ALTER TABLE public.user_state ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.food_log ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS test_nutrition_state_owner ON public.user_state;
@@ -59,6 +67,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.user_state TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.food_log TO authenticated;
 
 \ir ../supabase/migrations/20261219123000_clear_coach_ai_nutrition_day.sql
+
+INSERT INTO public.legal_consent(user_id, eula_version, privacy_version, opts, consented_at) VALUES
+  ('00000000-0000-4000-8000-000000000101', '2026-07-10', '2026-07-10', '{"sync_cloud":true}'::jsonb, '2026-12-19T12:00:00Z'),
+  ('00000000-0000-4000-8000-000000000102', '2026-07-10', '2026-07-10', '{"sync_cloud":true}'::jsonb, '2026-12-19T12:00:00Z');
 
 INSERT INTO public.food_log(id, user_id, log_date, name) VALUES
   ('00000000-0000-4000-8000-000000002001', '00000000-0000-4000-8000-000000000101', '2026-12-19', 'Tartine Écolier'),
@@ -190,6 +202,22 @@ BEGIN
   v_result := public.clear_coach_ai_nutrition_day_v1(v_user_a, v_today);
   IF (v_result ->> 'deleted_count')::integer <> 0 THEN
     RAISE EXCEPTION 'A repeated clear should not delete additional canonical rows: %', v_result;
+  END IF;
+
+  -- The latest consent snapshot is authoritative for cloud deletion.
+  INSERT INTO public.legal_consent(user_id, eula_version, privacy_version, opts, consented_at)
+  VALUES (v_user_a, '2026-07-10', '2026-07-10', '{"sync_cloud":false}'::jsonb, '2026-12-19T13:00:00Z');
+  BEGIN
+    PERFORM public.clear_coach_ai_nutrition_day_v1(v_user_a, DATE '2026-12-18');
+    RAISE EXCEPTION 'Day deletion unexpectedly succeeded after cloud-sync consent was revoked';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.food_log
+    WHERE user_id = v_user_a AND log_date = DATE '2026-12-18'
+  ) THEN
+    RAISE EXCEPTION 'A refused deletion modified data after consent was revoked';
   END IF;
 
   -- A second account cannot invoke the RPC against the first account.
