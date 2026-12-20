@@ -2,6 +2,7 @@ import { todayKey, onLocalWrite } from "@/lib/storage";
 import { writeDomain, readDomain } from "@/lib/domain-store";
 import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
 import { isLegalCategoryAllowed } from "@/lib/legal";
+import type { Json } from "@/integrations/supabase/types";
 
 export type NutritionItem = {
   id: string;
@@ -200,7 +201,7 @@ export async function persistNutritionItem(
   }
   const meta = { ...(item.meta ?? {}), client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } };
   const foodLogSource = source === "photo_ai" ? "photo" : source;
-  const { data, error } = await supabase.from("food_log").upsert({ id, user_id: expectedUserId, log_date: logDate, meal: item.meal, name: item.name, kcal: item.kcal, protein_g: item.p, carbs_g: item.c, fat_g: item.f, fiber_g: item.fiber ?? 0, sugar_g: item.sugar ?? 0, sodium_mg: item.sodium ?? 0, source: foodLogSource, health_score: item.healthScore ?? null, meta }, { onConflict: "id" }).select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,health_score,meta").single();
+  const { data, error } = await supabase.from("food_log").upsert({ id, user_id: expectedUserId, log_date: logDate, meal: item.meal, name: item.name, kcal: item.kcal, protein_g: item.p, carbs_g: item.c, fat_g: item.f, fiber_g: item.fiber ?? 0, sugar_g: item.sugar ?? 0, sodium_mg: item.sodium ?? 0, source: foodLogSource, health_score: item.healthScore ?? null, meta: meta as Json }, { onConflict: "id" }).select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,health_score,meta").single();
   if (error || !data) throw new Error(error?.message ?? "Enregistrement nutritionnel impossible.");
   const returnedMeta = data.meta && typeof data.meta === "object" && !Array.isArray(data.meta) ? data.meta as Record<string, unknown> : meta;
   const returnedScore = data.health_score === "green" || data.health_score === "orange" || data.health_score === "red" ? data.health_score : item.healthScore;
@@ -307,7 +308,7 @@ async function bridgeNutritionSnapshot(value: unknown, userId: string): Promise<
     const pendingSource = item.pendingFoodLogSource === "photo_ai"
       ? "photo"
       : item.pendingFoodLogSource ?? "manual";
-    const payload = { id, user_id: user.id, log_date: day, meal: item.meal, name: item.name, kcal: Number(item.kcal || 0), protein_g: Number(item.p || 0), carbs_g: Number(item.c || 0), fat_g: Number(item.f || 0), fiber_g: Number(item.fiber || 0), sugar_g: Number(item.sugar || 0), sodium_mg: Number(item.sodium || 0), source: existingIds.has(id) ? undefined : pendingSource, health_score: item.healthScore ?? null, meta: { ...(item.meta ?? {}), client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } } };
+    const payload = { id, user_id: user.id, log_date: day, meal: item.meal, name: item.name, kcal: Number(item.kcal || 0), protein_g: Number(item.p || 0), carbs_g: Number(item.c || 0), fat_g: Number(item.f || 0), fiber_g: Number(item.fiber || 0), sugar_g: Number(item.sugar || 0), sodium_mg: Number(item.sodium || 0), source: existingIds.has(id) ? undefined : pendingSource, health_score: item.healthScore ?? null, meta: { ...(item.meta ?? {}), client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } } as Json };
     if (existingIds.has(id)) {
       const { source: _source, ...update } = payload;
       const { error } = await supabase.from("food_log").update(update).eq("id", id).eq("user_id", user.id);
