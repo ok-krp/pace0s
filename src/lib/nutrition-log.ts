@@ -21,7 +21,7 @@ export type NutritionItem = {
   vitC?: number;
   qty: number;
   pendingFoodLog?: boolean;
-  pendingFoodLogSource?: "manual" | "barcode" | "photo_ai";
+  pendingFoodLogSource?: "manual" | "barcode" | "photo_ai" | "recipe";
 };
 
 const DOMAIN_ITEMS = "nutrition.items";
@@ -177,7 +177,7 @@ export function repairNutritionTotals(): void {
 
 repairNutritionTotals();
 
-type PersistedNutritionSource = "manual" | "barcode" | "photo_ai";
+type PersistedNutritionSource = "manual" | "barcode" | "photo_ai" | "recipe";
 
 export async function persistNutritionItem(
   item: Omit<NutritionItem, "id" | "qty"> & { qty?: number },
