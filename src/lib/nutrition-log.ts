@@ -19,6 +19,8 @@ export type NutritionItem = {
   iron?: number;
   calcium?: number;
   vitC?: number;
+  healthScore?: "green" | "orange" | "red";
+  meta?: Record<string, unknown>;
   qty: number;
   pendingFoodLog?: boolean;
   pendingFoodLogSource?: "manual" | "barcode" | "photo_ai" | "recipe";
@@ -196,11 +198,13 @@ export async function persistNutritionItem(
       !isLegalCategoryAllowed("sync_cloud")) {
     throw new Error("La session ou le consentement a changé ; l'ajout Nutrition a été interrompu.");
   }
-  const meta = { client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } };
+  const meta = { ...(item.meta ?? {}), client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } };
   const foodLogSource = source === "photo_ai" ? "photo" : source;
-  const { data, error } = await supabase.from("food_log").upsert({ id, user_id: expectedUserId, log_date: logDate, meal: item.meal, name: item.name, kcal: item.kcal, protein_g: item.p, carbs_g: item.c, fat_g: item.f, fiber_g: item.fiber ?? 0, sugar_g: item.sugar ?? 0, sodium_mg: item.sodium ?? 0, source: foodLogSource, meta }, { onConflict: "id" }).select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg").single();
+  const { data, error } = await supabase.from("food_log").upsert({ id, user_id: expectedUserId, log_date: logDate, meal: item.meal, name: item.name, kcal: item.kcal, protein_g: item.p, carbs_g: item.c, fat_g: item.f, fiber_g: item.fiber ?? 0, sugar_g: item.sugar ?? 0, sodium_mg: item.sodium ?? 0, source: foodLogSource, health_score: item.healthScore ?? null, meta }, { onConflict: "id" }).select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,health_score,meta").single();
   if (error || !data) throw new Error(error?.message ?? "Enregistrement nutritionnel impossible.");
-  return { id: data.id ?? id, name: data.name, meal: data.meal, kcal: Number(data.kcal ?? 0), p: Number(data.protein_g ?? 0), c: Number(data.carbs_g ?? 0), f: Number(data.fat_g ?? 0), fiber: Number(data.fiber_g ?? 0), sugar: Number(data.sugar_g ?? 0), sodium: Number(data.sodium_mg ?? 0), sat: item.sat, salt: item.salt, iron: item.iron, calcium: item.calcium, vitC: item.vitC, qty: item.qty ?? 1 };
+  const returnedMeta = data.meta && typeof data.meta === "object" && !Array.isArray(data.meta) ? data.meta as Record<string, unknown> : meta;
+  const returnedScore = data.health_score === "green" || data.health_score === "orange" || data.health_score === "red" ? data.health_score : item.healthScore;
+  return { id: data.id ?? id, name: data.name, meal: data.meal, kcal: Number(data.kcal ?? 0), p: Number(data.protein_g ?? 0), c: Number(data.carbs_g ?? 0), f: Number(data.fat_g ?? 0), fiber: Number(data.fiber_g ?? 0), sugar: Number(data.sugar_g ?? 0), sodium: Number(data.sodium_mg ?? 0), sat: item.sat, salt: item.salt, iron: item.iron, calcium: item.calcium, vitC: item.vitC, healthScore: returnedScore, meta: returnedMeta, qty: item.qty ?? 1 };
 }
 
 export async function deletePersistedNutritionItem(
@@ -303,7 +307,7 @@ async function bridgeNutritionSnapshot(value: unknown, userId: string): Promise<
     const pendingSource = item.pendingFoodLogSource === "photo_ai"
       ? "photo"
       : item.pendingFoodLogSource ?? "manual";
-    const payload = { id, user_id: user.id, log_date: day, meal: item.meal, name: item.name, kcal: Number(item.kcal || 0), protein_g: Number(item.p || 0), carbs_g: Number(item.c || 0), fat_g: Number(item.f || 0), fiber_g: Number(item.fiber || 0), sugar_g: Number(item.sugar || 0), sodium_mg: Number(item.sodium || 0), source: existingIds.has(id) ? undefined : pendingSource, meta: { client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } } };
+    const payload = { id, user_id: user.id, log_date: day, meal: item.meal, name: item.name, kcal: Number(item.kcal || 0), protein_g: Number(item.p || 0), carbs_g: Number(item.c || 0), fat_g: Number(item.f || 0), fiber_g: Number(item.fiber || 0), sugar_g: Number(item.sugar || 0), sodium_mg: Number(item.sodium || 0), source: existingIds.has(id) ? undefined : pendingSource, health_score: item.healthScore ?? null, meta: { ...(item.meta ?? {}), client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } } };
     if (existingIds.has(id)) {
       const { source: _source, ...update } = payload;
       const { error } = await supabase.from("food_log").update(update).eq("id", id).eq("user_id", user.id);
@@ -387,7 +391,7 @@ export function refreshNutritionFromFoodLog(
         activeNutritionAccountId() !== expectedUserId ||
         !isLegalCategoryAllowed("sync_cloud")) return;
     const { data, error } = await supabase.from("food_log")
-      .select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,meta")
+      .select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,health_score,meta")
       .eq("user_id", expectedUserId).eq("log_date", day).order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
     // An in-flight read for account A must never be projected into account B's
@@ -411,6 +415,8 @@ export function refreshNutritionFromFoodLog(
       sodium: Number(row.sodium_mg ?? 0), sat: Number(nutrients.sat ?? 0) || undefined,
       salt: Number(nutrients.salt ?? 0) || undefined, iron: Number(nutrients.iron ?? 0) || undefined,
       calcium: Number(nutrients.calcium ?? 0) || undefined, vitC: Number(nutrients.vitC ?? 0) || undefined,
+      healthScore: row.health_score === "green" || row.health_score === "orange" || row.health_score === "red" ? row.health_score : undefined,
+      meta,
       qty: 1,
     };
   });
