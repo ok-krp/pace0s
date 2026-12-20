@@ -28,6 +28,7 @@ const SEED: Recipe[] = [
 ];
 
 const DEFAULT_CATS = ["Petit déjeuner", "Déjeuner", "Goûter", "Dîner"];
+const MEAL_DESTINATIONS = [...DEFAULT_CATS, "Collation"];
 
 async function cropTo1x1(file: File, size = 512): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -198,7 +199,7 @@ export function RecipesView() {
           <h2 className="font-display text-lg font-semibold mb-3 flex items-center gap-2">
             <Heart className="size-4 text-destructive fill-current" /> Favoris
           </h2>
-          <RecipeGrid list={favList} favs={favs} setFavs={setFavs} onEdit={openEdit} onView={setViewing} onRemove={remove} onAddToLog={addToLog} addingRecipeIds={addingRecipeIds} defaultMeals={DEFAULT_CATS} />
+          <RecipeGrid list={favList} favs={favs} setFavs={setFavs} onEdit={openEdit} onView={setViewing} onRemove={remove} onAddToLog={addToLog} addingRecipeIds={addingRecipeIds} defaultMeals={MEAL_DESTINATIONS} />
         </div>
       )}
 
@@ -214,7 +215,7 @@ export function RecipesView() {
             {list.length === 0 ? (
               <div className="text-xs text-muted-foreground italic">Aucune recette.</div>
             ) : (
-              <RecipeGrid list={list} favs={favs} setFavs={setFavs} onEdit={openEdit} onView={setViewing} onRemove={remove} onAddToLog={addToLog} addingRecipeIds={addingRecipeIds} defaultMeals={DEFAULT_CATS} />
+              <RecipeGrid list={list} favs={favs} setFavs={setFavs} onEdit={openEdit} onView={setViewing} onRemove={remove} onAddToLog={addToLog} addingRecipeIds={addingRecipeIds} defaultMeals={MEAL_DESTINATIONS} />
             )}
           </div>
         );
@@ -319,7 +320,7 @@ function RecipeGrid({ list, favs, setFavs, onEdit, onView, onRemove, onAddToLog,
             <Button size="sm" variant="ghost" onClick={() => onView(r)} className="h-8 rounded-lg px-2" aria-label="Voir la recette">
               <BookOpen className="size-3.5" />
             </Button>
-            <Select disabled={addingRecipeIds.includes(r.id)} onValueChange={(v) => { void onAddToLog(r, v); }}>
+            <Select value="" disabled={addingRecipeIds.includes(r.id)} onValueChange={(v) => { void onAddToLog(r, v); }}>
               <SelectTrigger className="h-8 text-xs rounded-lg flex-1"><SelectValue placeholder={addingRecipeIds.includes(r.id) ? "Ajout en cours…" : "Ajouter à…"} /></SelectTrigger>
               <SelectContent>{defaultMeals.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
             </Select>
