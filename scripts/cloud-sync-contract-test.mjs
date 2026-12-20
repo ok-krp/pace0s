@@ -1397,7 +1397,7 @@ assert.ok(
   "Nutrition photo input must request storage-safe formats and upload the normalized file type",
 );
 assert.ok(
-  scanRoute.includes('accept="image*"') &&
+  scanRoute.includes('accept="image/*"') &&
     scanRoute.includes("const analysisFile = await preparePhotoForAi(file);"),
   "The dedicated scanner must accept mobile camera formats and normalize them before Storage upload",
 );
