@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { addNutritionItem, isNutritionDeviceSyncEnabled } from "@/lib/nutrition-log";
+import { recipeToNutritionItem } from "@/lib/recipe-nutrition";
 import { toast } from "sonner";
 
 type Recipe = {
@@ -64,6 +65,8 @@ export function RecipesView() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [newCat, setNewCat] = useState("");
   const [query, setQuery] = useState("");
+  const [addingRecipeIds, setAddingRecipeIds] = useState<string[]>([]);
+  const addingRecipeIdsRef = useRef(new Set<string>());
 
   const cats = [...DEFAULT_CATS, ...extraCats];
   const all = [
@@ -99,10 +102,35 @@ export function RecipesView() {
     setCustom((p) => p.filter((x) => x.id !== id));
   };
 
-  const addToLog = (r: Recipe, meal: string) => {
-    void addNutritionItem({ name: `${r.emoji} ${r.name}`, meal, kcal: r.kcal, p: r.p, c: r.c, f: r.f })
-      .then((saved) => { if (saved) { if (isNutritionDeviceSyncEnabled()) toast.success("Repas enregistré ; synchronisation entre appareils en cours."); else toast.info("Repas enregistré sur cet appareil. Active « Fonctionnel — Synchronisation » dans les consentements pour le retrouver sur tes autres appareils."); } })
-      .catch((error) => toast.error(error instanceof Error ? error.message : "Enregistrement du repas impossible."));
+  const addToLog = async (r: Recipe, meal: string): Promise<void> => {
+    if (addingRecipeIdsRef.current.has(r.id)) return;
+    if (!meal.trim()) {
+      toast.error("Choisis un repas de destination.");
+      return;
+    }
+
+    // Lock synchronously before the React state update to prevent rapid
+    // repeated selections from inserting the same recipe twice.
+    addingRecipeIdsRef.current.add(r.id);
+    setAddingRecipeIds((current) => [...current, r.id]);
+    try {
+      const item = recipeToNutritionItem(r, meal);
+      const saved = await addNutritionItem(item, undefined, "recipe");
+      if (!saved) {
+        toast.info("Cette recette a déjà été prise en compte.");
+        return;
+      }
+      if (isNutritionDeviceSyncEnabled()) {
+        toast.success(r.name + " ajouté à " + meal + " ; synchronisation entre appareils en cours.");
+      } else {
+        toast.info(r.name + " ajouté à " + meal + " sur cet appareil. Active « Fonctionnel — Synchronisation » pour le retrouver sur tes autres appareils.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Enregistrement de la recette impossible.");
+    } finally {
+      addingRecipeIdsRef.current.delete(r.id);
+      setAddingRecipeIds((current) => current.filter((id) => id !== r.id));
+    }
   };
 
   const addCat = () => {
@@ -170,7 +198,7 @@ export function RecipesView() {
           <h2 className="font-display text-lg font-semibold mb-3 flex items-center gap-2">
             <Heart className="size-4 text-destructive fill-current" /> Favoris
           </h2>
-          <RecipeGrid list={favList} favs={favs} setFavs={setFavs} onEdit={openEdit} onView={setViewing} onRemove={remove} onAddToLog={addToLog} defaultMeals={DEFAULT_CATS} />
+          <RecipeGrid list={favList} favs={favs} setFavs={setFavs} onEdit={openEdit} onView={setViewing} onRemove={remove} onAddToLog={addToLog} addingRecipeIds={addingRecipeIds} defaultMeals={DEFAULT_CATS} />
         </div>
       )}
 
@@ -186,7 +214,7 @@ export function RecipesView() {
             {list.length === 0 ? (
               <div className="text-xs text-muted-foreground italic">Aucune recette.</div>
             ) : (
-              <RecipeGrid list={list} favs={favs} setFavs={setFavs} onEdit={openEdit} onView={setViewing} onRemove={remove} onAddToLog={addToLog} defaultMeals={DEFAULT_CATS} />
+              <RecipeGrid list={list} favs={favs} setFavs={setFavs} onEdit={openEdit} onView={setViewing} onRemove={remove} onAddToLog={addToLog} addingRecipeIds={addingRecipeIds} defaultMeals={DEFAULT_CATS} />
             )}
           </div>
         );
@@ -239,14 +267,15 @@ export function RecipesView() {
   );
 }
 
-function RecipeGrid({ list, favs, setFavs, onEdit, onView, onRemove, onAddToLog, defaultMeals }: {
+function RecipeGrid({ list, favs, setFavs, onEdit, onView, onRemove, onAddToLog, addingRecipeIds, defaultMeals }: {
   list: Recipe[];
   favs: string[];
   setFavs: (v: string[] | ((p: string[]) => string[])) => void;
   onEdit: (r: Recipe) => void;
   onView: (r: Recipe) => void;
   onRemove: (id: string) => void;
-  onAddToLog: (r: Recipe, meal: string) => void;
+  onAddToLog: (r: Recipe, meal: string) => Promise<void>;
+  addingRecipeIds: string[];
   defaultMeals: string[];
 }) {
   return (
@@ -290,8 +319,8 @@ function RecipeGrid({ list, favs, setFavs, onEdit, onView, onRemove, onAddToLog,
             <Button size="sm" variant="ghost" onClick={() => onView(r)} className="h-8 rounded-lg px-2" aria-label="Voir la recette">
               <BookOpen className="size-3.5" />
             </Button>
-            <Select onValueChange={(v) => onAddToLog(r, v)}>
-              <SelectTrigger className="h-8 text-xs rounded-lg flex-1"><SelectValue placeholder="Ajouter à…" /></SelectTrigger>
+            <Select disabled={addingRecipeIds.includes(r.id)} onValueChange={(v) => { void onAddToLog(r, v); }}>
+              <SelectTrigger className="h-8 text-xs rounded-lg flex-1"><SelectValue placeholder={addingRecipeIds.includes(r.id) ? "Ajout en cours…" : "Ajouter à…"} /></SelectTrigger>
               <SelectContent>{defaultMeals.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
             </Select>
           </div>
