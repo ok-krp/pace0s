@@ -97,6 +97,7 @@ function ScanPage() {
   const [aiItems, setAiItems] = useState<FoodItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [savingToLog, setSavingToLog] = useState(false);
+  const savingToLogRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [nutCols] = useNutritionCols();
 
@@ -221,10 +222,11 @@ function ScanPage() {
   };
 
   const addProductToLog = async () => {
-    if (!product || !scoreInfo || savingToLog) return;
+    if (!product || !scoreInfo || savingToLogRef.current) return;
     const grams = Number(productGrams);
     if (!Number.isFinite(grams) || grams <= 0) { toast.error("Indique une quantité supérieure à 0 g."); return; }
     const factor = grams / 100;
+    savingToLogRef.current = true;
     setSavingToLog(true);
     try {
       await addNutritionItem({
@@ -246,14 +248,16 @@ function ScanPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Ajout du produit impossible.");
     } finally {
+      savingToLogRef.current = false;
       setSavingToLog(false);
     }
   };
 
   const addAiToLog = async () => {
-    if (!aiResult || aiItems.length === 0 || savingToLog) return;
+    if (!aiResult || aiItems.length === 0 || savingToLogRef.current) return;
     const t = sumItems(aiItems);
     if (!Number.isFinite(t.grams) || t.grams <= 0) { toast.error("Aucune portion valide à enregistrer."); return; }
+    savingToLogRef.current = true;
     setSavingToLog(true);
     try {
       await addNutritionItem({
@@ -275,6 +279,7 @@ function ScanPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Ajout du repas impossible.");
     } finally {
+      savingToLogRef.current = false;
       setSavingToLog(false);
     }
   };
