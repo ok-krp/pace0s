@@ -22,7 +22,7 @@ assert.match(photo, /healthScore: aiResult\.health_score[\s\S]*quality: aiResult
 assert.match(photo, /savingToLog[\s\S]*finally[\s\S]*setSavingToLog\(false\)/, "photo AI save must release its pending state even after a failure");
 assert.match(photo, /savingToLogRef\.current\) return[\s\S]*savingToLogRef\.current = true[\s\S]*finally[\s\S]*savingToLogRef\.current = false/, "photo AI save must synchronously block duplicate taps before React rerenders");
 assert.doesNotMatch(scan, /from\(["']food_log["']\)\.insert/, "scan results must not bypass the account-scoped Nutrition writer");
-assert.match(scan, /accept="image\*"/, "the camera picker must allow supported mobile formats before normalization");
+assert.match(scan, /accept="image\/\*"/, "the camera picker must allow supported mobile formats before normalization");
 
 assert.match(nutritionLog, /type PersistedNutritionSource = "manual" \| "barcode" \| "photo_ai" \| "recipe"/);
 assert.match(nutritionLog, /source: foodLogSource, health_score: item\.healthScore \?\? null, meta: meta as Json/, "canonical cloud writes must preserve source, health score and metadata");
