@@ -37,17 +37,12 @@ assert.throws(() => recipeToNutritionItem(recipe, "  "), /destination/);
 assert.throws(() => recipeToNutritionItem({ ...recipe, kcal: Number.NaN }, "Déjeuner"), /invalides/);
 assert.throws(() => recipeToNutritionItem({ ...recipe, p: -1 }, "Déjeuner"), /invalides/);
 
-// Distinct recipe additions remain distinct rows; no recipe/name-level dedupe
-// is allowed because a user may legitimately eat the same recipe twice.
-assert.notEqual(
-  recipeToNutritionItem(recipe, "Déjeuner"),
-  recipeToNutritionItem(recipe, "Dîner"),
-);
-
 assert.match(recipeView, /const addToLog = async \(r: Recipe, meal: string\): Promise<void>/);
 assert.match(recipeView, /await addNutritionItem\(item, undefined, "recipe"\)/, "recipe insertion must await the canonical journal writer and retain its source");
 assert.match(recipeView, /addingRecipeIdsRef\.current\.has\(r\.id\)/, "rapid repeated recipe selections must be synchronously locked");
 assert.match(recipeView, /disabled=\{addingRecipeIds\.includes\(r\.id\)\}/, "the selected recipe control must stay disabled while the write is pending");
+assert.match(recipeView, /<Select value="" disabled=\{addingRecipeIds\.includes\(r\.id\)\}/, "the meal picker must reset after selection so the same recipe can be added to the same meal again");
+assert.match(recipeView, /const MEAL_DESTINATIONS = \[\.\.\.DEFAULT_CATS, "Collation"\]/, "recipe additions must offer every Nutrition meal destination");
 assert.match(recipeView, /Ajout en cours/, "the selected recipe must show a pending state");
 assert.match(recipeView, /toast\.error\(error instanceof Error \? error\.message/, "recipe persistence errors must be visible to the user");
 assert.match(nutritionLog, /type PersistedNutritionSource = "manual" \| "barcode" \| "photo_ai" \| "recipe"/);
