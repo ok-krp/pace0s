@@ -1397,9 +1397,9 @@ assert.ok(
   "Nutrition photo input must request storage-safe formats and upload the normalized file type",
 );
 assert.ok(
-  scanRoute.includes('accept="image/jpeg,image/png,image/webp"') &&
+  scanRoute.includes('accept="image*"') &&
     scanRoute.includes("const analysisFile = await preparePhotoForAi(file);"),
-  "The dedicated scanner must use the same normalized photo pipeline",
+  "The dedicated scanner must accept mobile camera formats and normalize them before Storage upload",
 );
 assert.ok(nutritionPhoto.includes("const MAX_NUTRITION_UPLOAD_BYTES = 6.5 * 1024 * 1024;"),
   "Both nutrition photo entry points must share the 6.5 MiB compressed upload target");
