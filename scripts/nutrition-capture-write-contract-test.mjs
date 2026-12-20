@@ -16,9 +16,11 @@ const photo = scan.slice(photoStart, pageReturn);
 assert.match(barcode, /await addNutritionItem\([\s\S]*undefined, "barcode"\)/, "barcode meals must use the canonical local-first writer");
 assert.match(barcode, /healthScore: scoreInfo\.score[\s\S]*meta: \{ grams \}/, "barcode source, score and consumed portion metadata must be preserved");
 assert.match(barcode, /savingToLog[\s\S]*finally[\s\S]*setSavingToLog\(false\)/, "barcode save must release its pending state even after a failure");
+assert.match(barcode, /savingToLogRef\.current\) return[\s\S]*savingToLogRef\.current = true[\s\S]*finally[\s\S]*savingToLogRef\.current = false/, "barcode save must synchronously block duplicate taps before React rerenders");
 assert.match(photo, /await addNutritionItem\([\s\S]*undefined, "photo_ai"\)/, "photo AI meals must use the canonical local-first writer");
 assert.match(photo, /healthScore: aiResult\.health_score[\s\S]*quality: aiResult\.quality[\s\S]*items: aiItems/, "photo AI quality, confidence, score and detected items must be preserved");
 assert.match(photo, /savingToLog[\s\S]*finally[\s\S]*setSavingToLog\(false\)/, "photo AI save must release its pending state even after a failure");
+assert.match(photo, /savingToLogRef\.current\) return[\s\S]*savingToLogRef\.current = true[\s\S]*finally[\s\S]*savingToLogRef\.current = false/, "photo AI save must synchronously block duplicate taps before React rerenders");
 assert.doesNotMatch(scan, /from\(["']food_log["']\)\.insert/, "scan results must not bypass the account-scoped Nutrition writer");
 assert.match(scan, /accept="image\*"/, "the camera picker must allow supported mobile formats before normalization");
 
