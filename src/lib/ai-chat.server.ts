@@ -98,23 +98,51 @@ function explicitlyDeletesNutritionDay(messages: readonly unknown[]) {
   return removes && today && (wholeDay || allEntries || nutritionJournal);
 }
 function explicitlyDeletesWholeMeal(messages: readonly unknown[]) { const text = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); if (!text || /\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(text)) return false; return /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\s+(?:ce|cet|cette|le|la|les|mon|ma|mes)\s+(?:repas|plat)\b/i.test(text); }
+type NutritionBatchItem = {
+  name: string;
+  meal: string;
+  kcal: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g?: number;
+  sugar_g?: number;
+  sodium_mg?: number;
+  grams: number;
+  components?: NutritionComponent[];
+};
 function normalizeFoodName(name: string) { return name.replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "").replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim().normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr-FR"); }
-async function stableNutritionItemKey(baseKey: string, item: { name: string; meal: string; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; grams: number; components?: NutritionComponent[] }) {
-  // Macros are estimates and may vary slightly between model retries. Identity
-  // is the normalized dish, meal, portion and component names/weights.
-  const components = (item.components ?? []).map((component) => [
-    normalizeFoodName(component.name),
-    Math.round(component.grams),
-  ]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+async function stableNutritionItemKey(baseKey: string, item: Pick<NutritionBatchItem, "name" | "meal">) {
+  // A retry can alter its estimated quantity/macros. The same dish in the
+  // same meal of the same user message must still resolve to the same key.
   const canonical = JSON.stringify({
     name: normalizeFoodName(item.name),
-    meal: item.meal.trim().normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr-FR"),
-    grams: Math.round(item.grams),
-    components,
+    meal: normalizeFoodName(item.meal),
   });
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `${baseKey}:item:${fingerprint}`;
+}
+function aggregateNutritionItems(items: NutritionBatchItem[]) {
+  const grouped = new Map<string, NutritionBatchItem>();
+  for (const item of items) {
+    const key = `${normalizeFoodName(item.name)}::${normalizeFoodName(item.meal)}`;
+    const current = grouped.get(key);
+    if (!current) {
+      grouped.set(key, { ...item, components: item.components ? [...item.components] : undefined });
+      continue;
+    }
+    current.grams += item.grams;
+    current.kcal += item.kcal;
+    current.protein_g += item.protein_g;
+    current.carbs_g += item.carbs_g;
+    current.fat_g += item.fat_g;
+    current.fiber_g = (current.fiber_g ?? 0) + (item.fiber_g ?? 0);
+    current.sugar_g = (current.sugar_g ?? 0) + (item.sugar_g ?? 0);
+    current.sodium_mg = (current.sodium_mg ?? 0) + (item.sodium_mg ?? 0);
+    current.components = [...(current.components ?? []), ...(item.components ?? [])];
+  }
+  return [...grouped.values()];
 }
 function componentList(meta: Json | null | undefined): NutritionComponent[] { if (!meta || typeof meta !== "object" || Array.isArray(meta)) return []; const raw = (meta as Record<string, unknown>).ai_components; return Array.isArray(raw) ? raw.filter((x): x is NutritionComponent => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).name === "string" && typeof (x as Record<string, unknown>).grams === "number" && typeof (x as Record<string, unknown>).kcal === "number" && typeof (x as Record<string, unknown>).protein_g === "number" && typeof (x as Record<string, unknown>).carbs_g === "number" && typeof (x as Record<string, unknown>).fat_g === "number") : []; }
 function round1(n: number) { return Math.round(n * 10) / 10; }
@@ -306,7 +334,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         if (!baseKey) return { ok: false, message: "Identifiant stable du message IA manquant : les ajouts multiples sont refusés pour éviter les doublons." };
         const insertedItems: Array<{ name: string; id: string; log_date: string; inserted: boolean }> = [];
         const failures: string[] = [];
-        for (const [index, item] of input.items.entries()) {
+        for (const [index, item] of aggregateNutritionItems(input.items).entries()) {
           const itemKey = await stableNutritionItemKey(baseKey, item);
           const itemMeta = item.components?.length ? ({ ai_components: item.components, ai_aggregated: true } as Json) : null;
           const { data, error } = await (client as any).rpc("insert_coach_ai_food_idempotent_v2", {
