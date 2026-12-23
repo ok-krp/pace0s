@@ -26,6 +26,17 @@ assert.match(foodTool, /latestUserMessageId\(requestMessages\) \?\? options\.too
 assert.match(foodTool, /p_tool_call_id: toolCallId/,
   "the stable request key must reach the database idempotency RPC");
 
+assert.match(foodTool, /items: z\.array\(z\.object\([\s\S]*\.max\(12\)\.optional\(\)/,
+  "one request may batch up to twelve distinct dishes in one add_food call");
+assert.match(foodTool, /for \(const \[index, item\] of input\.items\.entries\(\)\)/,
+  "distinct meals must be persisted from one batch tool call");
+assert.match(foodTool, /const itemKey = `\$\{baseKey\}:item:\$\{index\}`[\s\S]*p_tool_call_id: itemKey/,
+  "each item must receive a stable per-message idempotency key");
+assert.match(foodTool, /syncNutritionStateFromDb\(client, userId, date\)/,
+  "successful batch rows must refresh the canonical Nutrition projection");
+assert.match(chat, /plusieurs plats ou repas distincts[\s\S]*items[\s\S]*un seul appel add_food/,
+  "the Coach instructions must tell the model to batch multiple dishes in one action");
+
 assert.match(chat, /prepareStep: \(\{ stepNumber, steps \}\) => \{[\s\S]*nutritionToolAlreadyRan[\s\S]*step\.toolResults\.some\(\(result\) => result\.toolName === "add_food"\)[\s\S]*activeTools:[\s\S]*name !== "add_food"/,
   "after the first add_food result, future model steps must not be offered add_food");
 assert.match(chat, /return output\.terminal === true/,
