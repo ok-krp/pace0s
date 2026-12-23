@@ -34,15 +34,18 @@ assert.match(foodTool, /name: z\.string\(\)\.trim\(\)\.min\(1\), meal: z\.string
 
 assert.match(foodTool, /superRefine\(\(input, ctx\) => \{[\s\S]*input\.operation !== "add" \|\| input\.items\?\.length[\s\S]*input\.name\.trim\(\)[\s\S]*input\.grams <= 0[\s\S]*value < 0/,
   "single-item adds must reject blank names, zero grams and negative macros before reaching the database");
-assert.match(foodTool, /for \(const \[index, item\] of input\.items\.entries\(\)\)/,
+assert.match(foodTool, /for \(const \[index, item\] of aggregateNutritionItems\(input\.items\)\.entries\(\)/,
   "distinct meals must be persisted from one batch tool call");
 assert.match(chat, /async function stableNutritionItemKey[\s\S]*globalThis\.crypto\.subtle\.digest\("SHA-256"/,
   "Nutrition item idempotency must use a stable SHA-256 identity fingerprint");
-const keyHelper = chat.slice(chat.indexOf("async function stableNutritionItemKey"), chat.indexOf("function ", chat.indexOf("async function stableNutritionItemKey") + 10));
-assert.match(keyHelper, /name: normalizeFoodName\(item\.name\)[\s\S]*meal:[\s\S]*grams: Math\.round\(item\.grams\)[\s\S]*components/,
-  "the idempotency identity must include the dish, meal, portion and components");
-assert.doesNotMatch(keyHelper, /macros|item\.kcal|item\.protein_g|item\.carbs_g|item\.fat_g/,
-  "macro estimates must not create new idempotency keys on model retries");
+const keyHelper = chat.slice(chat.indexOf("async function stableNutritionItemKey"), chat.indexOf("function aggregateNutritionItems"));
+assert.match(keyHelper, /name: normalizeFoodName\(item\.name\)[\s\S]*meal: normalizeFoodName\(item\.meal\)/,
+  "the idempotency identity must include the normalized dish and meal");
+assert.doesNotMatch(keyHelper, /grams|components|macros|item\.kcal|item\.protein_g|item\.carbs_g|item\.fat_g/,
+  "portion and macro estimates must not create new idempotency keys on model retries");
+const aggregator = chat.slice(chat.indexOf("function aggregateNutritionItems"), chat.indexOf("function ", chat.indexOf("function aggregateNutritionItems") + 10));
+assert.match(aggregator, /normalizeFoodName\(item\.name\)[\s\S]*normalizeFoodName\(item\.meal\)[\s\S]*current\.grams \+= item\.grams[\s\S]*current\.kcal \+= item\.kcal[\s\S]*current\.components =/,
+  "repeated items with the same dish and meal must be combined with summed portions/macros and merged components");
 assert.match(foodTool, /const itemKey = await stableNutritionItemKey\(baseKey, item\)[\s\S]*p_tool_call_id: itemKey/,
   "batch items must use content-based keys so model reordering cannot create duplicates");
 assert.match(foodTool, /const messageKey = latestUserMessageId\(requestMessages\); const toolCallId = messageKey \? await stableNutritionItemKey\(messageKey, input\) : options\.toolCallId/,
