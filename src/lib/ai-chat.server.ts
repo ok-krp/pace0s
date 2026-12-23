@@ -330,7 +330,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         return { ok: false, message: "Les ajouts multiples ne peuvent utiliser que l’opération add. Aucune entrée n’a été modifiée." };
       }
       if (operation === "add" && input.items?.length) {
-        const baseKey = latestUserMessageId(requestMessages) ?? options.toolCallId;
+        const baseKey = latestUserMessageId(requestMessages);
         if (!baseKey) return { ok: false, message: "Identifiant stable du message IA manquant : les ajouts multiples sont refusés pour éviter les doublons." };
         const insertedItems: Array<{ name: string; id: string; log_date: string; inserted: boolean }> = [];
         const failures: string[] = [];
@@ -404,7 +404,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         }
         const meta = { ...(row.meta && typeof row.meta === "object" && !Array.isArray(row.meta) ? row.meta as Record<string, unknown> : {}), ...(input.components ? { ai_components: input.components } : {}) }; const baseName = input.name.trim() || row.name.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim(); const { error } = await client.from("food_log").update({ name: `${baseName} (${Math.round(input.grams)} g)`, meal: input.meal || row.meal, kcal: input.kcal, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, fiber_g: input.fiber_g, sugar_g: input.sugar_g, sodium_mg: input.sodium_mg, meta: meta as Json }).eq("id", row.id).eq("user_id", userId); if (error) return { ok: false, message: "Modification du plat impossible." }; await syncNutritionStateFromDb(client, userId, row.log_date); await logAction(client, userId, conversationId, "coach", "replace_food", `${baseName} modifié`, { ...input, target_id: row.id }, "executed"); return { ok: true, message: `${baseName} modifié dans ${input.meal || row.meal}.` };
       }
-      const messageKey = latestUserMessageId(requestMessages); const toolCallId = messageKey ? await stableNutritionItemKey(messageKey, input) : options.toolCallId; if (!toolCallId) return { ok: false, message: "Identifiant stable du message IA manquant : l’ajout est refusé pour éviter un doublon." };
+      const messageKey = latestUserMessageId(requestMessages); if (!messageKey) return { ok: false, message: "Identifiant stable du message IA manquant : l’ajout est refusé pour éviter un doublon." }; const toolCallId = await stableNutritionItemKey(messageKey, input);
       const components = input.components ?? [];
       const meta = components.length ? ({ ai_components: components, ai_aggregated: true } as Json) : undefined;
       const { data, error } = await (client as any).rpc("insert_coach_ai_food_idempotent_v2", { p_user_id: userId, p_conversation_id: conversationId, p_tool_call_id: toolCallId, p_name: input.name, p_meal: input.meal, p_kcal: input.kcal, p_protein_g: input.protein_g, p_carbs_g: input.carbs_g, p_fat_g: input.fat_g, p_fiber_g: input.fiber_g, p_sugar_g: input.sugar_g, p_sodium_mg: input.sodium_mg, p_grams: input.grams, p_meta: meta ?? null });
