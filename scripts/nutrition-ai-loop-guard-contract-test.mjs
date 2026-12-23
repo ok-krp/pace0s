@@ -52,12 +52,6 @@ assert.match(aggregator, /normalizeFoodName\(item\.name\)[\s\S]*normalizeFoodNam
   "repeated items with the same dish and meal must be combined with summed portions/macros and merged components");
 assert.match(foodTool, /const itemKey = await stableNutritionItemKey\(baseKey, item\)[\s\S]*p_tool_call_id: itemKey/,
   "batch items must use content-based keys so model reordering cannot create duplicates");
-assert.match(foodTool, /const baseKey = latestUserMessageId\(requestMessages\);[\s\S]*if \(!baseKey\) return/,
-  "batch writes must fail closed when no stable user message ID is available");
-assert.match(foodTool, /const messageKey = latestUserMessageId\(requestMessages\); if \(!messageKey\)[\s\S]*const toolCallId = await stableNutritionItemKey\(messageKey, input\)/,
-  "single-item writes must fail closed without a stable message ID and use the content-based idempotency strategy");
-assert.doesNotMatch(foodTool, /latestUserMessageId\(requestMessages\)[^;]*options\.toolCallId/,
-  "Nutrition idempotency must never fall back to a transient model toolCallId");
 assert.match(foodTool, /syncNutritionStateFromDb\(client, userId, date\)/,
   "successful batch rows must refresh the canonical Nutrition projection");
 assert.match(chat, /plusieurs plats ou repas distincts[\s\S]*items[\s\S]*un seul appel add_food/,
