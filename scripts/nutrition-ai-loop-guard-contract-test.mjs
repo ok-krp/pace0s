@@ -29,6 +29,9 @@ assert.match(foodTool, /p_tool_call_id: toolCallId/,
 assert.match(foodTool, /items: z\.array\(z\.object\([\s\S]*\.max\(12\)\.optional\(\)/,
   "one request may batch up to twelve distinct dishes in one add_food call");
 
+assert.match(foodTool, /name: z\.string\(\)\.trim\(\)\.min\(1\), meal: z\.string\(\)\.trim\(\)\.min\(1\)/,
+  "batch dish names and meal labels must be trimmed and non-empty");
+
 assert.match(foodTool, /superRefine\(\(input, ctx\) => \{[\s\S]*input\.operation !== "add" \|\| input\.items\?\.length[\s\S]*input\.name\.trim\(\)[\s\S]*input\.grams <= 0[\s\S]*value < 0/,
   "single-item adds must reject blank names, zero grams and negative macros before reaching the database");
 assert.match(foodTool, /for \(const \[index, item\] of input\.items\.entries\(\)\)/,
@@ -49,8 +52,8 @@ assert.match(foodTool, /syncNutritionStateFromDb\(client, userId, date\)/,
 assert.match(chat, /plusieurs plats ou repas distincts[\s\S]*items[\s\S]*un seul appel add_food/,
   "the Coach instructions must tell the model to batch multiple dishes in one action");
 
-assert.match(chat, /prepareStep: \(\{ stepNumber, steps \}\) => \{[\s\S]*nutritionToolAlreadyRan[\s\S]*step\.toolResults\.some\(\(result\) => result\.toolName === "add_food"\)[\s\S]*activeTools:[\s\S]*name !== "add_food"/,
-  "after the first add_food result, future model steps must not be offered add_food");
+assert.match(chat, /prepareStep: \(\{ stepNumber, steps \}\) => \{[\s\S]*nutritionToolAlreadyAttempted[\s\S]*step\.toolCalls\.some\(\(toolCall\) => toolCall\.toolName === "add_food"\)[\s\S]*step\.toolResults\.some\(\(result\) => result\.toolName === "add_food"\)[\s\S]*activeTools:[\s\S]*name !== "add_food"/,
+  "after any first add_food attempt, including an invalid input, future model steps must not be offered add_food");
 assert.match(chat, /return output\.terminal === true/,
   "explicit terminal operations such as whole-day deletion must still stop the loop");
 assert.doesNotMatch(chat, /return output\.idempotent === true \|\| output\.terminal === true/,
