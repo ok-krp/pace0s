@@ -98,24 +98,18 @@ function explicitlyDeletesNutritionDay(messages: readonly unknown[]) {
   return removes && today && (wholeDay || allEntries || nutritionJournal);
 }
 function explicitlyDeletesWholeMeal(messages: readonly unknown[]) { const text = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); if (!text || /\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(text)) return false; return /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\s+(?:ce|cet|cette|le|la|les|mon|ma|mes)\s+(?:repas|plat)\b/i.test(text); }
-function normalizeFoodName(name: string) { return name.replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "").replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim().toLocaleLowerCase("fr-FR"); }
+function normalizeFoodName(name: string) { return name.replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "").replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim().normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr-FR"); }
 async function stableNutritionItemKey(baseKey: string, item: { name: string; meal: string; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; grams: number; components?: NutritionComponent[] }) {
+  // Macros are estimates and may vary slightly between model retries. Identity
+  // is the normalized dish, meal, portion and component names/weights.
   const components = (item.components ?? []).map((component) => [
     normalizeFoodName(component.name),
-    component.grams,
-    component.kcal,
-    component.protein_g,
-    component.carbs_g,
-    component.fat_g,
-    component.fiber_g ?? 0,
-    component.sugar_g ?? 0,
-    component.sodium_mg ?? 0,
+    Math.round(component.grams),
   ]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
   const canonical = JSON.stringify({
     name: normalizeFoodName(item.name),
-    meal: item.meal.trim().toLocaleLowerCase("fr-FR"),
-    grams: item.grams,
-    macros: [item.kcal, item.protein_g, item.carbs_g, item.fat_g, item.fiber_g ?? 0, item.sugar_g ?? 0, item.sodium_mg ?? 0],
+    meal: item.meal.trim().normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr-FR"),
+    grams: Math.round(item.grams),
     components,
   });
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
