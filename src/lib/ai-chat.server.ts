@@ -484,10 +484,11 @@ export async function handleAiChat(request: Request) {
       if (stepNumber === 0 && (mustLogNutrition || mustDeleteNutritionDay)) {
         return { toolChoice: { type: "tool", toolName: "add_food" } };
       }
-      const nutritionToolAlreadyRan = steps.some((step) =>
-        step.toolResults.some((result) => result.toolName === "add_food"),
+      const nutritionToolAlreadyAttempted = steps.some((step) =>
+        step.toolCalls.some((toolCall) => toolCall.toolName === "add_food")
+        || step.toolResults.some((result) => result.toolName === "add_food"),
       );
-      if (nutritionToolAlreadyRan) {
+      if (nutritionToolAlreadyAttempted) {
         return {
           activeTools: Object.keys(tools).filter((name) => name !== "add_food") as Array<keyof typeof tools>,
         };
