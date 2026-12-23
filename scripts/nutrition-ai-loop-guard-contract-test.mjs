@@ -34,7 +34,12 @@ assert.match(foodTool, /superRefine\(\(input, ctx\) => \{[\s\S]*input\.operation
 assert.match(foodTool, /for \(const \[index, item\] of input\.items\.entries\(\)\)/,
   "distinct meals must be persisted from one batch tool call");
 assert.match(chat, /async function stableNutritionItemKey[\s\S]*globalThis\.crypto\.subtle\.digest\("SHA-256"/,
-  "Nutrition item idempotency must use a stable SHA-256 content fingerprint");
+  "Nutrition item idempotency must use a stable SHA-256 identity fingerprint");
+const keyHelper = chat.slice(chat.indexOf("async function stableNutritionItemKey"), chat.indexOf("function ", chat.indexOf("async function stableNutritionItemKey") + 10));
+assert.match(keyHelper, /name: normalizeFoodName\(item\.name\)[\s\S]*meal:[\s\S]*grams: Math\.round\(item\.grams\)[\s\S]*components/,
+  "the idempotency identity must include the dish, meal, portion and components");
+assert.doesNotMatch(keyHelper, /macros|item\.kcal|item\.protein_g|item\.carbs_g|item\.fat_g/,
+  "macro estimates must not create new idempotency keys on model retries");
 assert.match(foodTool, /const itemKey = await stableNutritionItemKey\(baseKey, item\)[\s\S]*p_tool_call_id: itemKey/,
   "batch items must use content-based keys so model reordering cannot create duplicates");
 assert.match(foodTool, /const messageKey = latestUserMessageId\(requestMessages\); const toolCallId = messageKey \? await stableNutritionItemKey\(messageKey, input\) : options\.toolCallId/,
