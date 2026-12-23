@@ -113,8 +113,8 @@ type NutritionBatchItem = {
 };
 function normalizeFoodName(name: string) { return name.replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "").replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim().normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr-FR"); }
 async function stableNutritionItemKey(baseKey: string, item: Pick<NutritionBatchItem, "name" | "meal">) {
-  // A retry can alter its estimated quantity/macros. The same dish in the
-  // same meal of the same user message must still resolve to the same key.
+  // A retry can alter its estimates. The same dish in the same meal of
+  // the same user message must still resolve to the same key.
   const canonical = JSON.stringify({
     name: normalizeFoodName(item.name),
     meal: normalizeFoodName(item.meal),
