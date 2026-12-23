@@ -30,8 +30,12 @@ assert.match(foodTool, /items: z\.array\(z\.object\([\s\S]*\.max\(12\)\.optional
   "one request may batch up to twelve distinct dishes in one add_food call");
 assert.match(foodTool, /for \(const \[index, item\] of input\.items\.entries\(\)\)/,
   "distinct meals must be persisted from one batch tool call");
-assert.match(foodTool, /const itemKey = `\$\{baseKey\}:item:\$\{index\}`[\s\S]*p_tool_call_id: itemKey/,
-  "each item must receive a stable per-message idempotency key");
+assert.match(chat, /async function stableNutritionItemKey[\\s\\S]*globalThis\\.crypto\\.subtle\\.digest\\("SHA-256"/,
+  "Nutrition item idempotency must use a stable SHA-256 content fingerprint");
+assert.match(foodTool, /const itemKey = await stableNutritionItemKey\\(baseKey, item\\)[\\s\\S]*p_tool_call_id: itemKey/,
+  "batch items must use content-based keys so model reordering cannot create duplicates");
+assert.match(foodTool, /const messageKey = latestUserMessageId\\(requestMessages\\); const toolCallId = messageKey \\? await stableNutritionItemKey\\(messageKey, input\\) : options\\.toolCallId/,
+  "single-item retries must use the same content-based idempotency strategy");
 assert.match(foodTool, /syncNutritionStateFromDb\(client, userId, date\)/,
   "successful batch rows must refresh the canonical Nutrition projection");
 assert.match(chat, /plusieurs plats ou repas distincts[\s\S]*items[\s\S]*un seul appel add_food/,
