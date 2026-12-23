@@ -17,7 +17,8 @@ assert.match(chat, /operation === "delete_day"[\s\S]*clear_coach_ai_nutrition_da
 assert.match(chat, /p_log_date: localDate/, "the RPC must receive the validated device-local calendar date");
 assert.match(chat, /mustDeleteNutritionDay[\s\S]*!mustDeleteNutritionDay && \(requestsNutritionAdd/, "day deletion must not be forced into the ordinary add path");
 assert.match(chat, /stepNumber === 0 && \(mustLogNutrition \|\| mustDeleteNutritionDay\)/, "the first model step must be forced to call add_food for an explicit day deletion");
-assert.match(chat, /output\.idempotent === true \|\| output\.terminal === true/, "a terminal delete or idempotent replay must stop the AI tool loop");
+assert.match(chat, /output\.terminal === true/, "a terminal delete must stop the AI tool loop");
+assert.doesNotMatch(chat, /output\.idempotent === true/, "an idempotent add replay must retain the final assistant response step");
 assert.match(chat, /normalizeChatLocalDate\(body\.localDate\)/, "the API must validate the local date instead of trusting arbitrary date strings");
 assert.match(chat, /contextForCoach\(client, userId, preferences\.permissions, localDate\)/, "Nutrition context must use the same local date as the deletion action");
 assert.match(chatPage, /localDate: todayKey\(\)/, "general Coach requests must send the device-local calendar date");
