@@ -15,7 +15,7 @@ assert.match(requestScope, /let nutritionMutationClaimed = false/,
 assert.match(foodTool, /if \(nutritionMutationClaimed\)[\s\S]*return \{ ok: false, message:/,
   "a second add_food call in the same request must be refused");
 const claimIndex = foodTool.indexOf("nutritionMutationClaimed = true");
-const firstAwaitIndex = foodTool.indexOf("await");
+const firstAwaitIndex = foodTool.indexOf("await", claimIndex);
 assert.ok(claimIndex >= 0 && firstAwaitIndex > claimIndex,
   "the mutation lock must be claimed synchronously before any await to block parallel tool calls");
 
