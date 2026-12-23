@@ -63,7 +63,7 @@ assert.match(foodTool, /syncNutritionStateFromDb\(client, userId, date\)/,
 assert.match(chat, /plusieurs plats ou repas distincts[\s\S]*items[\s\S]*un seul appel add_food/,
   "the Coach instructions must tell the model to batch multiple dishes in one action");
 
-assert.match(chat, /ne fusionne jamais un nouvel ajout avec une entrée déjà enregistrée[\s\S]*Si le même plat est mentionné plusieurs fois dans le même message et le même repas[\s\S]*Les répétitions entre deux messages utilisateurs distincts restent deux ajouts distincts/,
+assert.match(chat, /Ne fusionne jamais un nouvel ajout avec une entrée déjà enregistrée[\s\S]*Si le même plat est mentionné plusieurs fois dans le même message et le même repas[\s\S]*Les répétitions entre deux messages utilisateurs distincts restent deux ajouts distincts/i,
   "the append-only rule must distinguish duplicates within one message from intentional additions in later messages");
 
 assert.match(chat, /prepareStep: \(\{ stepNumber, steps \}\) => \{[\s\S]*nutritionToolAlreadyAttempted[\s\S]*step\.toolCalls\.some\(\(toolCall\) => toolCall\.toolName === "add_food"\)[\s\S]*step\.toolResults\.some\(\(result\) => result\.toolName === "add_food"\)[\s\S]*activeTools:[\s\S]*name !== "add_food"/,
