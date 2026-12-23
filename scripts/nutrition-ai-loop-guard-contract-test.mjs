@@ -28,6 +28,9 @@ assert.match(foodTool, /p_tool_call_id: toolCallId/,
 
 assert.match(foodTool, /items: z\.array\(z\.object\([\s\S]*\.max\(12\)\.optional\(\)/,
   "one request may batch up to twelve distinct dishes in one add_food call");
+
+assert.match(foodTool, /superRefine\(\(input, ctx\) => \{[\s\S]*input\.operation !== "add" \|\| input\.items\?\.length[\s\S]*input\.name\.trim\(\)[\s\S]*input\.grams <= 0[\s\S]*value < 0/,
+  "single-item adds must reject blank names, zero grams and negative macros before reaching the database");
 assert.match(foodTool, /for \(const \[index, item\] of input\.items\.entries\(\)\)/,
   "distinct meals must be persisted from one batch tool call");
 assert.match(chat, /async function stableNutritionItemKey[\s\S]*globalThis\.crypto\.subtle\.digest\("SHA-256"/,
