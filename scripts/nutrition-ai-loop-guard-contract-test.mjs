@@ -21,8 +21,12 @@ assert.ok(claimIndex >= 0 && firstAwaitIndex > claimIndex,
 
 assert.match(chat, /function latestUserMessageId\(messages: readonly unknown\[\]\)[\s\S]*role\?: unknown[\s\S]*id\?: unknown/,
   "the stable idempotency key must be derived from the latest user message ID");
-assert.match(foodTool, /latestUserMessageId\(requestMessages\) \?\? options\.toolCallId/,
-  "the stable message ID must take precedence over a transient model toolCallId");
+assert.match(foodTool, /const baseKey = latestUserMessageId\(requestMessages\);[\s\S]*if \(!baseKey\) return/,
+  "batch writes must fail closed when no stable user message ID is available");
+assert.match(foodTool, /const messageKey = latestUserMessageId\(requestMessages\); if \(!messageKey\)[\s\S]*const toolCallId = await stableNutritionItemKey\(messageKey, input\)/,
+  "single-item writes must fail closed without a stable message ID and use the content-based idempotency strategy");
+assert.doesNotMatch(foodTool, /latestUserMessageId\(requestMessages\)[^;]*options\.toolCallId/,
+  "Nutrition idempotency must never fall back to a transient model toolCallId");
 assert.match(foodTool, /p_tool_call_id: toolCallId/,
   "the stable request key must reach the database idempotency RPC");
 
