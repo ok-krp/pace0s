@@ -99,6 +99,29 @@ function explicitlyDeletesNutritionDay(messages: readonly unknown[]) {
 }
 function explicitlyDeletesWholeMeal(messages: readonly unknown[]) { const text = latestUserIntent(messages).toLocaleLowerCase("fr-FR").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); if (!text || /\bne\s+(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\b/i.test(text)) return false; return /\b(?:supprime|supprimer|efface|effacer|retire|retirer|enlève|enlever)\s+(?:ce|cet|cette|le|la|les|mon|ma|mes)\s+(?:repas|plat)\b/i.test(text); }
 function normalizeFoodName(name: string) { return name.replace(/^\s*[\p{Extended_Pictographic}\p{Emoji_Presentation}\s]+/u, "").replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim().toLocaleLowerCase("fr-FR"); }
+async function stableNutritionItemKey(baseKey: string, item: { name: string; meal: string; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; grams: number; components?: NutritionComponent[] }) {
+  const components = (item.components ?? []).map((component) => [
+    normalizeFoodName(component.name),
+    component.grams,
+    component.kcal,
+    component.protein_g,
+    component.carbs_g,
+    component.fat_g,
+    component.fiber_g ?? 0,
+    component.sugar_g ?? 0,
+    component.sodium_mg ?? 0,
+  ]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  const canonical = JSON.stringify({
+    name: normalizeFoodName(item.name),
+    meal: item.meal.trim().toLocaleLowerCase("fr-FR"),
+    grams: item.grams,
+    macros: [item.kcal, item.protein_g, item.carbs_g, item.fat_g, item.fiber_g ?? 0, item.sugar_g ?? 0, item.sodium_mg ?? 0],
+    components,
+  });
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${baseKey}:item:${fingerprint}`;
+}
 function componentList(meta: Json | null | undefined): NutritionComponent[] { if (!meta || typeof meta !== "object" || Array.isArray(meta)) return []; const raw = (meta as Record<string, unknown>).ai_components; return Array.isArray(raw) ? raw.filter((x): x is NutritionComponent => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).name === "string" && typeof (x as Record<string, unknown>).grams === "number" && typeof (x as Record<string, unknown>).kcal === "number" && typeof (x as Record<string, unknown>).protein_g === "number" && typeof (x as Record<string, unknown>).carbs_g === "number" && typeof (x as Record<string, unknown>).fat_g === "number") : []; }
 function round1(n: number) { return Math.round(n * 10) / 10; }
 function componentTotals(list: NutritionComponent[]) { return list.reduce((a, x) => ({ grams: a.grams + Number(x.grams || 0), kcal: a.kcal + Number(x.kcal || 0), protein_g: a.protein_g + Number(x.protein_g || 0), carbs_g: a.carbs_g + Number(x.carbs_g || 0), fat_g: a.fat_g + Number(x.fat_g || 0), fiber_g: a.fiber_g + Number(x.fiber_g || 0), sugar_g: a.sugar_g + Number(x.sugar_g || 0), sodium_mg: a.sodium_mg + Number(x.sodium_mg || 0) }), { grams: 0, kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, sodium_mg: 0 }); }
@@ -282,7 +305,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         const insertedItems: Array<{ name: string; id: string; log_date: string; inserted: boolean }> = [];
         const failures: string[] = [];
         for (const [index, item] of input.items.entries()) {
-          const itemKey = `${baseKey}:item:${index}`;
+          const itemKey = await stableNutritionItemKey(baseKey, item);
           const itemMeta = item.components?.length ? ({ ai_components: item.components, ai_aggregated: true } as Json) : null;
           const { data, error } = await (client as any).rpc("insert_coach_ai_food_idempotent_v2", {
             p_user_id: userId,
@@ -351,7 +374,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         }
         const meta = { ...(row.meta && typeof row.meta === "object" && !Array.isArray(row.meta) ? row.meta as Record<string, unknown> : {}), ...(input.components ? { ai_components: input.components } : {}) }; const baseName = input.name.trim() || row.name.replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*g\s*\)\s*$/i, "").trim(); const { error } = await client.from("food_log").update({ name: `${baseName} (${Math.round(input.grams)} g)`, meal: input.meal || row.meal, kcal: input.kcal, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, fiber_g: input.fiber_g, sugar_g: input.sugar_g, sodium_mg: input.sodium_mg, meta: meta as Json }).eq("id", row.id).eq("user_id", userId); if (error) return { ok: false, message: "Modification du plat impossible." }; await syncNutritionStateFromDb(client, userId, row.log_date); await logAction(client, userId, conversationId, "coach", "replace_food", `${baseName} modifié`, { ...input, target_id: row.id }, "executed"); return { ok: true, message: `${baseName} modifié dans ${input.meal || row.meal}.` };
       }
-      const toolCallId = latestUserMessageId(requestMessages) ?? options.toolCallId; if (!toolCallId) return { ok: false, message: "Identifiant stable du message IA manquant : l’ajout est refusé pour éviter un doublon." };
+      const messageKey = latestUserMessageId(requestMessages); const toolCallId = messageKey ? await stableNutritionItemKey(messageKey, input) : options.toolCallId; if (!toolCallId) return { ok: false, message: "Identifiant stable du message IA manquant : l’ajout est refusé pour éviter un doublon." };
       const components = input.components ?? [];
       const meta = components.length ? ({ ai_components: components, ai_aggregated: true } as Json) : undefined;
       const { data, error } = await (client as any).rpc("insert_coach_ai_food_idempotent_v2", { p_user_id: userId, p_conversation_id: conversationId, p_tool_call_id: toolCallId, p_name: input.name, p_meal: input.meal, p_kcal: input.kcal, p_protein_g: input.protein_g, p_carbs_g: input.carbs_g, p_fat_g: input.fat_g, p_fiber_g: input.fiber_g, p_sugar_g: input.sugar_g, p_sodium_mg: input.sodium_mg, p_grams: input.grams, p_meta: meta ?? null });
