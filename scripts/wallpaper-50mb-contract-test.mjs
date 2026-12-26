@@ -5,7 +5,7 @@ const web = fs.readFileSync("src/hooks/use-wallpaper.tsx", "utf8");
 const native = fs.readFileSync("pace_flutter/lib/features/more/more_page.dart", "utf8");
 const presets = fs.readFileSync("pace_flutter/lib/core/storage/wallpaper_presets.dart", "utf8");
 const theme = fs.readFileSync("pace_flutter/lib/ui/pace_theme.dart", "utf8");
-const migration = fs.readFileSync("supabase/migrations/20261226130000_raise_pace_wallpaper_limit_50mb.sql", "utf8");
+const migration = fs.readFileSync("supabase/migrations/20261226114928_raise_pace_wallpaper_limit_50mb.sql", "utf8");
 const sync = fs.readFileSync("src/hooks/use-cloud-sync-engine.tsx", "utf8");
 
 assert.match(web, /file\.size > 50 \* 1024 \* 1024/,
