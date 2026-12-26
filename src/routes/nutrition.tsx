@@ -146,7 +146,7 @@ function NutritionPage() {
     try {
       if (pending.kind === "barcode") {
         const factor = pending.grams / 100;
-        const missing = new Set(pending.product.missing_nutrients ?? []);
+        const missing = new Set([...(pending.product.missing_nutrients ?? []), ...(pending.product.missing_core_nutrients ?? [])]);
         let base = {
           name: pending.product.name,
           grams: pending.grams,
@@ -165,6 +165,31 @@ function NutritionPage() {
           missing_nutrients: [...missing],
         };
         let internalEnrichment: Record<string, unknown> | undefined;
+        if (pending.product.missing_core_nutrients?.length) {
+          try {
+            const productReference = await lookupIngredientNutrition(
+              [pending.product.name, pending.product.brand].filter(Boolean).join(" "),
+              pending.grams,
+            );
+            if (productReference) {
+              base = {
+                ...base,
+                kcal: productReference.kcal,
+                protein_g: productReference.protein_g,
+                carbs_g: productReference.carbs_g,
+                fat_g: productReference.fat_g,
+              };
+              for (const key of productReference.missing_nutrients) missing.add(key);
+              for (const key of ["kcal", "protein", "carbs", "fat"]) missing.delete(key);
+              internalEnrichment = {
+                source: "openfoodfacts",
+                matchScore: productReference.nutrient_match_score,
+              };
+            }
+          } catch (referenceError) {
+            console.warn("[nutrition] barcode core nutrient lookup unavailable", referenceError);
+          }
+        }
         if (missing.size) {
           try {
             const reference = await findNutritionReference(pending.product.name, supabase);
