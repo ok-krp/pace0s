@@ -84,6 +84,7 @@ class _AiPageState extends State<AiPage> {
     final optimistic = AiMessage(id: 'local-${DateTime.now().microsecondsSinceEpoch}', role: 'user', text: messageText, createdAt: DateTime.now());
     setState(() {
       _messages = [..._messages, optimistic];
+      _selectedImage = null;
       _loading = true;
     });
     _jumpToEnd();
@@ -100,7 +101,10 @@ class _AiPageState extends State<AiPage> {
       _jumpToEnd();
     } catch (error) {
       if (!mounted) return;
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        if (image != null) _selectedImage = image;
+      });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString().replaceFirst('Bad state: ', ''))));
     }
   }
