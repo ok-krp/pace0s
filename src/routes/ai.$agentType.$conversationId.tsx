@@ -4,7 +4,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { useServerFn } from "@tanstack/react-start";
 import { Component, memo, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
-import { AlertTriangle, Archive, Bot, Check, ChevronRight, Clock3, Code2, History, ImagePlus, Loader2, Menu, MoreHorizontal, Plus, RefreshCw, Send, Sparkles, Star, Trash2, X } from "lucide-react";
+import { AlertTriangle, Archive, Bot, Check, ChevronRight, Clock3, History, ImagePlus, Loader2, Menu, MoreHorizontal, Plus, RefreshCw, Send, Sparkles, Star, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,7 +22,7 @@ import { useUserGoals } from "@/hooks/use-user-goals";
 export const Route = createFileRoute("/ai/$agentType/$conversationId")({
   validateSearch: (search: Record<string, unknown>) => search.mode === "sport" ? { mode: "sport" as const } : {},
   params: { parse: (params) => ({ agentType: params.agentType === "build" ? "build" as const : "coach" as const, conversationId: params.conversationId }) },
-  head: ({ params }) => ({ meta: [{ title: `${params.agentType === "build" ? "Assistant IA" : "Coach IA"} — Pace` }, { name: "description", content: "Assistant intelligent Pace avec historique synchronisé et actions transparentes." }, { property: "og:title", content: `${params.agentType === "build" ? "Assistant IA" : "Coach IA"} — Pace` }, { property: "og:description", content: "Assistant intelligent Pace avec historique synchronisé." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: ({ params }) => ({ meta: [{ title: `${params.agentType === "build" ? "BUILD IA" : "Assistant IA"} — Pace` }, { name: "description", content: "Assistant intelligent Pace avec historique synchronisé et actions transparentes." }, { property: "og:title", content: `${params.agentType === "build" ? "Assistant IA" : "Coach IA"} — Pace` }, { property: "og:description", content: "Assistant intelligent Pace avec historique synchronisé." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: AiConversationPage,
 });
 
