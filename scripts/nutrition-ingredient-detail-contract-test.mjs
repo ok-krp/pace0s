@@ -3,6 +3,7 @@ import fs from "node:fs";
 
 const source = fs.readFileSync("src/routes/nutrition.tsx", "utf8");
 const ai = fs.readFileSync("src/lib/ai-chat.server.ts", "utf8");
+const editor = fs.readFileSync("src/components/FoodAnalysisEditor.tsx", "utf8");
 
 assert.match(source, /<details className="mt-2 text-xs">/,
   "Dish cards must expose an expandable ingredient section");
@@ -24,6 +25,14 @@ assert.match(ai, /calculateReferenceBasedNutrition\(portions, client\)/,
   "Coach AI must resolve missing ingredient nutrients through the reference engine");
 assert.match(ai, /missing_nutrients: missing/,
   "Unresolved nutrient values must be explicitly marked as missing");
+assert.match(source, /calculateReferenceBasedNutrition\\([\\s\\S]*pending\\.items\.map/,
+  "Photo ingredient nutrients must be enriched from the Pace reference database when marked missing");
+assert.match(source, /missingNutrients = \\[\.\.\.new Set\\(components\.flatMap/,
+  "Unresolved photo nutrients must remain marked as missing on the dish");
+assert.match(source, /component\.missing_nutrients[\\s\\S]*formatNutrient/,
+  "Ingredient tables must show missing nutrients as unavailable rather than zero");
+assert.match(editor, /missing_nutrients\\?\.includes\\("fiber"\\)/,
+  "The photo review editor must not present unknown fiber as a known zero");
 assert.match(ai, /hasCurrentCloudSyncConsent\(client, userId\)/,
   "Historical food-log access must be gated by cloud-sync consent");
 
