@@ -28,7 +28,7 @@ import { toast } from "sonner";
 import { isLegalCategoryAllowed } from "@/lib/legal";
 import { supabase } from "@/integrations/supabase/client";
 import { MAX_NUTRITION_PHOTO_BYTES, preparePhotoForAi } from "@/lib/nutrition-photo";
-import { calculateNutrition, findNutritionReference } from "@/lib/nutrition-engine";
+import { calculateNutrition, calculateReferenceBasedNutrition, findNutritionReference } from "@/lib/nutrition-engine";
 
 const searchSchema = z.object({ tab: z.enum(["nutrition", "recipes", "water"]).optional() });
 export const Route = createFileRoute("/nutrition")({ head: () => ({ meta: [{ title: "Nutrition — Pace" }, { name: "description", content: "Nutrition, recettes et hydratation." }] }), validateSearch: searchSchema, component: NutritionPage });
@@ -316,7 +316,8 @@ function NutritionLogView() {
         };
         if (missingIngredients.length) toast.warning(`Références nutritionnelles trouvées pour ${reference.items.length}/${portions.length} ingrédients.`);
       }
-      const allIngredientsMatched = ingredientLines.length > 0 && meta?.missing_ingredients instanceof Array && meta.missing_ingredients.length === 0;
+      const missingIngredients = Array.isArray(meta?.missing_ingredients) ? meta.missing_ingredients : [];
+      const allIngredientsMatched = ingredientLines.length > 0 && missingIngredients.length === 0;
       const saved = await addNutritionItem({
         name: name.trim(), meal,
         kcal: +fields.kcal || (allIngredientsMatched ? referenceTotals?.kcal ?? 0 : 0),
