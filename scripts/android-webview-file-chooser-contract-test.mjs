@@ -10,6 +10,8 @@ assert.match(activity, /registerForActivityResult\(ActivityResultContracts\.Star
   "The WebView file chooser must use the Android activity-result API");
 assert.match(activity, /webChromeClient\s*=\s*object\s*:\s*WebChromeClient\(\)/,
   "The main WebView must attach its WebChromeClient");
+assert.match(activity, /settings\.allowContentAccess=true/,
+  "The WebView must be able to read the selected content URI without broad media permissions");
 assert.match(activity, /override fun onShowFileChooser\(/,
   "HTML input[type=file] must be handled by WebChromeClient.onShowFileChooser");
 assert.match(activity, /fileChooserLauncher\.launch\(fileChooserParams\.createIntent\(\)\)/,
