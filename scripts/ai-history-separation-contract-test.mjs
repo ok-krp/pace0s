@@ -29,7 +29,7 @@ assert.ok(aiChat.includes("const nutritionTitleDate = (title: string)") && aiCha
   "Hidden daily conversations must translate French DD/MM/YYYY titles to ISO dates for filtering");
 assert.ok(aiChat.includes("gte('log_date', fromDate)") && aiChat.includes("lt('log_date', localDate)"));
 const foodLogType = schema.split("food_log: {")[1]?.split("food_scans: {")[0] ?? "";
-assert.ok(foodLogType.length > 0 && !/\\bgrams\\??:/.test(foodLogType),
+assert.ok(foodLogType.length > 0 && !foodLogType.includes("grams:") && !foodLogType.includes("grams?:"),
   "The canonical food_log schema stores grams in meta, not a dedicated column");
 assert.ok(aiChat.includes('.select("log_date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,meta")'),
   "Nutrition history reads must select only real food_log columns");
