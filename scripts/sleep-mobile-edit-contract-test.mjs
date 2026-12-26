@@ -21,4 +21,4 @@ assert.match(source, /if \(!cloudLoaded \|\| !hasUserEdited\) return;/,
 assert.match(source, /const timer = window\.setTimeout\(\(\) => \{[\s\S]*setEntries\(\(previous\) => \{/,
   "Sleep changes must continue to autosave through the domain store");
 
-console.log("sleep-mobile-edit-contract-test: PASS");
+assert.match(source, /setEntries\\(\\(previous\\) => \\{[\\s\\S]*userEditedRef\\.current = false;[\\s\\S]*setHasUserEdited\\(false\\);/,\n  "After autosave commits, the guard must be released so later remote updates can hydrate.");\n\nconsole.log("sleep-mobile-edit-contract-test: PASS");
