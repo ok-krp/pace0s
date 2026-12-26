@@ -11,20 +11,21 @@ extension PaceAiImageSupport on PaceAiService {
         ? 'Analyse cette photo de repas, estime les aliments et leurs macros (kcal, protéines, glucides, lipides, fibres, sucres, sodium), puis ajoute automatiquement le repas estimé dans ma Nutrition.'
         : clean;
 
+    final activeConversation = await _ensureConversationPersisted(conversation);
     final now = DateTime.now();
     final userMessage = AiMessage(id: _uuid(), role: 'user', text: prompt, createdAt: now);
-    final previous = await loadMessages(conversation.id);
+    final previous = await loadMessages(activeConversation.id);
     final next = [...previous, userMessage];
-    if (!conversation.ephemeral) await _replaceMessages(conversation.id, next);
-    await _insertCloudMessage(conversation, userMessage);
+    if (!activeConversation.ephemeral) await _replaceMessages(activeConversation.id, next);
+    await _insertCloudMessage(activeConversation, userMessage);
 
-    final responseText = await _requestModelWithImage(conversation, next, image);
+    final responseText = await _requestModelWithImage(activeConversation, next, image);
     final assistant = AiMessage(id: _uuid(), role: 'assistant', text: responseText, createdAt: DateTime.now());
-    if (!conversation.ephemeral) {
-      await _replaceMessages(conversation.id, [...next, assistant]);
-      await _insertCloudMessage(conversation, assistant);
-      if (conversation.title == 'Nouvelle conversation') {
-        await renameConversation(conversation.id, prompt.length > 52 ? '${prompt.substring(0, 52).trim()}…' : prompt);
+    if (!activeConversation.ephemeral) {
+      await _replaceMessages(activeConversation.id, [...next, assistant]);
+      await _insertCloudMessage(activeConversation, assistant);
+      if (activeConversation.title == 'Nouvelle conversation') {
+        await renameConversation(activeConversation.id, prompt.length > 52 ? '${prompt.substring(0, 52).trim()}…' : prompt);
       }
     }
     return responseText;
