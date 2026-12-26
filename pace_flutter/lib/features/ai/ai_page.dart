@@ -126,7 +126,7 @@ class _AiPageState extends State<AiPage> {
               await _newConversation();
             },
           ),
-          IconButton(tooltip: 'Mémoire', icon: const Icon(Icons.psychology_outlined), onPressed: () => _openMemory()),
+          IconButton(tooltip: 'Mémoire', icon: const Icon(Icons.auto_awesome_outlined), onPressed: () => _openMemory()),
         ],
       ),
       body: Row(
