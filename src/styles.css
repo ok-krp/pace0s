@@ -533,6 +533,58 @@
 }
 
 
+/* Soft edge fades: replace hard wallpaper bands with gradual, blurred shading.
+   Keep the top bar, drawer, and bottom navigation above this decorative layer. */
+.pace-app-shell::before,
+.pace-app-shell::after {
+  content: "";
+  position: fixed;
+  inset-inline: 0;
+  z-index: 40;
+  height: clamp(7rem, 17vh, 12rem);
+  pointer-events: none;
+  filter: blur(18px);
+  transform: translateZ(0);
+}
+.pace-app-shell::before {
+  top: -1.25rem;
+  background: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 0.30) 0%,
+    rgb(0 0 0 / 0.18) 42%,
+    rgb(0 0 0 / 0.06) 72%,
+    transparent 100%
+  );
+}
+.pace-app-shell::after {
+  bottom: -1.25rem;
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / 0.34) 0%,
+    rgb(0 0 0 / 0.20) 42%,
+    rgb(0 0 0 / 0.07) 72%,
+    transparent 100%
+  );
+}
+.dark .pace-app-shell::before {
+  background: linear-gradient(
+    to bottom,
+    rgb(0 0 0 / 0.56) 0%,
+    rgb(0 0 0 / 0.32) 42%,
+    rgb(0 0 0 / 0.10) 72%,
+    transparent 100%
+  );
+}
+.dark .pace-app-shell::after {
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / 0.60) 0%,
+    rgb(0 0 0 / 0.36) 42%,
+    rgb(0 0 0 / 0.11) 72%,
+    transparent 100%
+  );
+}
+
 /* App viewport and scrolling: only the central workspace scrolls. */
 .pace-app-shell {
   width: 100%;
