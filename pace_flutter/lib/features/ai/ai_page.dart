@@ -29,16 +29,89 @@ class _AiPageState extends State<AiPage> {
   XFile? _selectedImage;
   bool _loading = false;
   bool _ephemeral = false;
+  bool _suggestionsEnabled = true;
   String _search = '';
 
   @override
   void initState() {
     super.initState();
+    final rawSuggestions = widget.localStore.read('pace.settings.ai.suggestions.enabled');
+    _suggestionsEnabled = rawSuggestions is bool ? rawSuggestions : true;
+    widget.localStore.addChangeListener(_onLocalStoreChange);
     _openInitialConversation();
+  }
+
+  void _onLocalStoreChange(String key) {
+    if (key != 'pace.settings.ai.suggestions.enabled' || !mounted) return;
+    final raw = widget.localStore.read(key);
+    final enabled = raw is bool ? raw : true;
+    if (_suggestionsEnabled != enabled) setState(() => _suggestionsEnabled = enabled);
+  }
+
+  Future<void> _toggleSuggestions() async {
+    final next = !_suggestionsEnabled;
+    setState(() => _suggestionsEnabled = next);
+    try {
+      await widget.localStore.write('pace.settings.ai.suggestions.enabled', next);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _suggestionsEnabled = !next);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Impossible d’enregistrer ce réglage : $error')));
+    }
+  }
+
+  List<String> _suggestionsForGoals() {
+    final rawGoals = widget.localStore.read('pace.user.goals');
+    final goals = rawGoals is Map ? rawGoals : const <String, dynamic>{};
+    double? number(dynamic value) => value is num ? value.toDouble() : null;
+    final kcal = number(goals['kcal']) ?? number(goals['daily_calorie_goal']) ?? 2300;
+    final protein = number(goals['protein']) ?? number(goals['protein_g']) ?? number(goals['daily_protein_goal']);
+    final trainingGoal = (goals['trainingGoal'] ?? goals['training_goal'] ?? '').toString().toLowerCase();
+    final goalWeight = number(goals['weightGoalKg']) ?? number(goals['weight_goal_kg']);
+    double? currentWeight;
+    final rawWeights = widget.localStore.read('pace.weight');
+    if (rawWeights is Map) {
+      final entries = rawWeights.entries.toList()..sort((a, b) => b.key.toString().compareTo(a.key.toString()));
+      for (final entry in entries) {
+        final value = entry.value;
+        final weight = value is Map ? number(value['w']) : number(value);
+        if (weight != null && weight > 0) { currentWeight = weight; break; }
+      }
+    }
+    final direction = currentWeight != null && goalWeight != null && currentWeight != goalWeight
+        ? (goalWeight < currentWeight ? 'perte' : 'prise')
+        : RegExp(r'cut|perte|maigrir|weight.?loss').hasMatch(trainingGoal)
+            ? 'perte'
+            : RegExp(r'bulk|prise|weight.?gain').hasMatch(trainingGoal)
+                ? 'prise'
+                : 'maintenance';
+    final proteinPrompt = protein != null && protein > 0
+        ? 'Vérifie si mon apport en protéines approche mon objectif de ${protein.toStringAsFixed(0)} g'
+        : 'Vérifie si mes apports en protéines sont cohérents avec mes objectifs';
+    if (direction == 'perte') {
+      return [
+        'Propose un repas rassasiant adapté à mon objectif de perte de poids',
+        'Aide-moi à organiser une journée autour de ${kcal.toStringAsFixed(0)} kcal',
+        proteinPrompt,
+      ];
+    }
+    if (direction == 'prise') {
+      return [
+        'Propose un repas énergétique adapté à mon objectif de prise de poids',
+        'Aide-moi à organiser une journée autour de ${kcal.toStringAsFixed(0)} kcal',
+        proteinPrompt,
+      ];
+    }
+    return [
+      'Aide-moi à organiser une journée adaptée à ${kcal.toStringAsFixed(0)} kcal',
+      proteinPrompt,
+      'Propose un repas équilibré adapté à mes objectifs',
+    ];
   }
 
   @override
   void dispose() {
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -128,6 +201,11 @@ class _AiPageState extends State<AiPage> {
         title: Text(_ephemeral ? 'Chat éphémère' : 'Pace IA'),
         actions: [
           IconButton(
+            tooltip: _suggestionsEnabled ? 'Masquer les suggestions' : 'Afficher les suggestions',
+            icon: Icon(_suggestionsEnabled ? Icons.lightbulb : Icons.lightbulb_outline),
+            onPressed: _toggleSuggestions,
+          ),
+          IconButton(
             tooltip: 'Chat éphémère',
             icon: const Icon(Icons.lock_clock),
             onPressed: () async {
@@ -151,10 +229,35 @@ class _AiPageState extends State<AiPage> {
                       : ListView.builder(
                           controller: _scroll,
                           padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-                          itemCount: _messages.length + (_loading ? 1 : 0),
+                          itemCount: _messages.length + (_messages.isEmpty && _suggestionsEnabled ? 1 : 0) + (_loading ? 1 : 0),
                           itemBuilder: (_, index) {
-                            if (_loading && index == _messages.length) return const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator()));
-                            final message = _messages[index];
+                            final showSuggestions = _messages.isEmpty && _suggestionsEnabled;
+                            if (showSuggestions && index == 0) {
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Suggestions adaptées à tes objectifs', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: _suggestionsForGoals().map((suggestion) => ActionChip(
+                                        label: Text(suggestion),
+                                        onPressed: _loading ? null : () {
+                                          _input.text = suggestion;
+                                          _send();
+                                        },
+                                      )).toList(),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+                            final messageIndex = index - (showSuggestions ? 1 : 0);
+                            if (_loading && messageIndex == _messages.length) return const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator()));
+                            final message = _messages[messageIndex];
                             final isUser = message.role == 'user';
                             return Align(
                               alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
