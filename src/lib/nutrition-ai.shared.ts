@@ -13,7 +13,7 @@ export const foodItemSchema = z.object({
   fiber_g: z.number().min(0).default(0),
   sugar_g: z.number().min(0).default(0),
   sodium_mg: z.number().min(0).default(0),
-  missing_nutrients: z.array(z.enum(["fiber", "sugar", "sodium", "sat_fat", "salt", "iron", "calcium", "vit_c"])).default([]),
+  missing_nutrients: z.array(z.enum(["kcal", "protein", "carbs", "fat", "fiber", "sugar", "sodium", "sat_fat", "salt", "iron", "calcium", "vit_c"])).default([]),
 });
 
 export const foodAnalysisSchema = z.object({
@@ -66,7 +66,7 @@ MÉTHODE OBLIGATOIRE (raisonne en interne, ne l'écris pas) :
 4. Reconnais la marque si un emballage, logo ou produit industriel identifiable est visible ; sinon brand = null.
 5. Estime le poids de CHAQUE item en grammes avec des repères d'échelle : assiette standard 26 cm, fourchette 19 cm, verre 250 ml, main, canette 33 cl.
 6. Estime aussi les sauces et matières grasses visibles ou raisonnablement déductibles. Ne les ignore pas simplement parce qu'elles sont petites.
-7. Donne pour chaque item une estimation nutritionnelle de sa portion. Ces valeurs servent de secours uniquement lorsqu'aucune référence Pace fiable n'est disponible. Si un nutriment ne peut pas être estimé de façon défendable, ajoute son nom à missing_nutrients au lieu de prétendre qu'il vaut zéro. Une référence fiable peut ensuite compléter ces champs.
+7. Donne pour chaque item une estimation nutritionnelle de sa portion. Ces valeurs servent de secours uniquement lorsqu'aucune référence Pace fiable n'est disponible. Si un nutriment ne peut pas être estimé de façon défendable, ajoute sa clé à missing_nutrients (kcal, protein, carbs, fat, fiber, sugar, sodium, sat_fat, salt, iron, calcium ou vit_c) au lieu de prétendre qu'il vaut zéro. Une référence fiable peut ensuite compléter ces champs.
 8. Vérifie la cohérence : kcal ≈ 4×protéines + 4×glucides + 9×lipides (±10 %).
 9. Ne transforme plusieurs aliments en un seul item « repas » sauf si aucun composant ne peut raisonnablement être séparé.
 
