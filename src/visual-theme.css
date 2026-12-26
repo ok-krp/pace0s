@@ -452,7 +452,7 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
 
 
 /* Compact Apple-like geometry and translucent persistent navigation surfaces. */
-:root { --radius: 0.625rem; --glass-radius: 14px; --glass-radius-sm: 8px; }
+:root { --radius: 1rem; --glass-radius: 16px; --glass-radius-sm: 12px; --radius-sm: 10px; --radius-md: 12px; --radius-lg: 16px; --radius-xl: 16px; --radius-2xl: 16px; --radius-3xl: 16px; }
 .glass-card,
 .glass-thin,
 [data-slot="card"],
@@ -465,7 +465,7 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
   border: 1px solid rgb(255 255 255 / 0.20) !important;
   backdrop-filter: blur(28px) saturate(155%) !important;
   -webkit-backdrop-filter: blur(28px) saturate(155%) !important;
-  border-radius: 14px !important;
+  border-radius: 16px !important;
 }
 .dark .pace-mobile-topbar,
 .dark .pace-desktop-sidebar,
@@ -495,3 +495,17 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
 .rounded-xl { border-radius: 11px !important; }
 .rounded-lg { border-radius: 8px !important; }
 .rounded-md { border-radius: 6px !important; }
+
+/* Same compact geometry in Signal and Liquid Glass appearance modes. */
+[data-visual-theme="signal"],
+[data-visual-theme="glass"] {
+  --radius: 1rem;
+  --glass-radius: 16px;
+  --glass-radius-sm: 12px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 16px;
+  --radius-2xl: 16px;
+  --radius-3xl: 16px;
+}
