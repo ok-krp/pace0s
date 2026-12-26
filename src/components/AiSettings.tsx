@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Brain, Cpu, Eye, EyeOff, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
+import { Cpu, Eye, EyeOff, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { getAiLocalSources, saveAiLocalSource } from "@/lib/ai-local-preferences
 import { DEFAULT_AI_PERMISSIONS, type AiPreferences, type AiProvider, type AiProviderSettings, type AgentType, type MemoryLevel } from "@/lib/ai-history.types";
 import { useAuth } from "@/hooks/use-auth";
 import { getLocalAiProfile, localAiSupported, setLocalAiEnabled } from "@/lib/local-ai";
+import { useLocalState } from "@/lib/storage";
 
 const PERMISSION_LABELS = { profile: "Profil & objectifs", nutrition: "Nutrition", sport: "Sport", sleep: "Sommeil", water: "Hydratation", habits: "Habitudes", calendar: "Calendrier", work: "Travail", finance: "Finance" } as const;
 const PROVIDERS: Array<{ id: AiProvider; label: string }> = [{ id: "openai", label: "OpenAI" }, { id: "anthropic", label: "Anthropic" }, { id: "gemini", label: "Google Gemini" }, { id: "openrouter", label: "OpenRouter" }, { id: "custom", label: "API personnalisée" }];
@@ -34,6 +35,7 @@ export function AiSettings() {
   const loadLocal = useServerFn(getAiLocalSources);
   const saveLocal = useServerFn(saveAiLocalSource);
   const [value, setValue] = useState<AiPreferences>({ memory_level: "limited", permissions: DEFAULT_AI_PERMISSIONS, confirm_actions: true });
+  const [suggestionsEnabled, setSuggestionsEnabled] = useLocalState<boolean>("pace.settings.ai.suggestions.enabled", true);
   const [providers, setProviders] = useState<AiProviderSettings>(emptyProviderSettings());
   const [keys, setKeys] = useState<Record<AgentType, string>>({ coach: "", build: "" });
   const [showKey, setShowKey] = useState<Record<AgentType, boolean>>({ coach: false, build: false });
@@ -124,9 +126,10 @@ export function AiSettings() {
   };
 
   return <div className="space-y-5">
-    <section className="space-y-3"><div className="flex items-center gap-2 font-medium"><Brain className="size-4 text-primary" />Mémoire</div><Select value={value.memory_level} onValueChange={(memory_level) => setValue((current) => ({ ...current, memory_level: memory_level as MemoryLevel }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Aucune mémoire</SelectItem><SelectItem value="limited">Mémoire limitée</SelectItem><SelectItem value="complete">Mémoire complète</SelectItem></SelectContent></Select><p className="text-xs text-muted-foreground">La mémoire ne change jamais vos permissions d’accès.</p></section>
+    <section className="flex items-center justify-between gap-4 rounded-xl glass-thin px-3 py-3"><div><div className="text-sm font-medium">Suggestions de conversation</div><div className="text-xs text-muted-foreground">Afficher des idées adaptées à vos objectifs et à votre profil.</div></div><Switch checked={suggestionsEnabled} onCheckedChange={setSuggestionsEnabled} /></section>
+    <section className="space-y-3"><div className="flex items-center gap-2 font-medium"><ShieldCheck className="size-4 text-primary" />Mémoire</div><Select value={value.memory_level} onValueChange={(memory_level) => setValue((current) => ({ ...current, memory_level: memory_level as MemoryLevel }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Aucune mémoire</SelectItem><SelectItem value="limited">Mémoire limitée</SelectItem><SelectItem value="complete">Mémoire complète</SelectItem></SelectContent></Select><p className="text-xs text-muted-foreground">La mémoire ne change jamais vos permissions d’accès.</p></section>
     <section className="space-y-3"><div className="flex items-center gap-2 font-medium"><KeyRound className="size-4 text-primary" />Source IA</div>
-      <ProviderCard agentType="coach" label="Assistant / Coach IA" config={providers.coach} apiKey={keys.coach} showKey={showKey.coach} modelOptions={modelOptions.coach} busy={saving === "coach"} testing={testing === "coach"} loadingModels={loadingModels === "coach"} onChange={(patch) => updateAgent("coach", patch)} onKeyChange={(apiKey) => setKeys((current) => ({ ...current, coach: apiKey }))} onToggleKey={() => setShowKey((current) => ({ ...current, coach: !current.coach }))} onSave={() => void persistAgent("coach")} onTest={() => void test("coach")} onListModels={() => void fetchModels("coach")} onDelete={() => void removeKey(providers.coach.provider)} />
+      <ProviderCard agentType="coach" label="Assistant IA" config={providers.coach} apiKey={keys.coach} showKey={showKey.coach} modelOptions={modelOptions.coach} busy={saving === "coach"} testing={testing === "coach"} loadingModels={loadingModels === "coach"} onChange={(patch) => updateAgent("coach", patch)} onKeyChange={(apiKey) => setKeys((current) => ({ ...current, coach: apiKey }))} onToggleKey={() => setShowKey((current) => ({ ...current, coach: !current.coach }))} onSave={() => void persistAgent("coach")} onTest={() => void test("coach")} onListModels={() => void fetchModels("coach")} onDelete={() => void removeKey(providers.coach.provider)} />
       {isBuildAdmin && <ProviderCard agentType="build" label="BUILD IA" config={providers.build} apiKey={keys.build} showKey={showKey.build} modelOptions={modelOptions.build} busy={saving === "build"} testing={testing === "build"} loadingModels={loadingModels === "build"} onChange={(patch) => updateAgent("build", patch)} onKeyChange={(apiKey) => setKeys((current) => ({ ...current, build: apiKey }))} onToggleKey={() => setShowKey((current) => ({ ...current, build: !current.build }))} onSave={() => void persistAgent("build")} onTest={() => void test("build")} onListModels={() => void fetchModels("build")} onDelete={() => void removeKey(providers.build.provider)} />}
     </section>
     <section className="space-y-3"><div className="flex items-center gap-2 font-medium"><ShieldCheck className="size-4 text-primary" />Permissions du Coach IA</div>{Object.entries(PERMISSION_LABELS).map(([key, label]) => <div key={key} className="flex items-center justify-between gap-4 rounded-xl glass-thin px-3 py-2.5"><span className="text-sm">{label}</span><Switch checked={value.permissions[key as keyof typeof value.permissions]} onCheckedChange={(checked) => setValue((current) => ({ ...current, permissions: { ...current.permissions, [key]: checked } }))} /></div>)}</section>
