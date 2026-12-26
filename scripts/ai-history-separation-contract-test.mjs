@@ -8,6 +8,7 @@ const nutritionChat = read("src/components/NutritionDailyAiChat.tsx");
 const webChat = read("src/routes/ai.$agentType.$conversationId.tsx");
 const flutterAi = read("pace_flutter/lib/features/ai/ai_service.dart");
 const flutterModels = read("pace_flutter/lib/features/ai/ai_models.dart");
+const schema = read("src/integrations/supabase/types.ts");
 const flutterPage = read("pace_flutter/lib/features/ai/ai_page.dart");
 const aiSettings = read("src/components/AiSettings.tsx");
 const goals = read("src/hooks/use-user-goals.tsx");
@@ -27,6 +28,14 @@ assert.ok(aiChat.includes("La période maximale par consultation est de 90 jours
 assert.ok(aiChat.includes("const nutritionTitleDate = (title: string)") && aiChat.includes("const frenchDate = /^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/"),
   "Hidden daily conversations must translate their French DD/MM/YYYY titles to ISO dates for filtering");
 assert.ok(aiChat.includes("gte('log_date', fromDate)") && aiChat.includes("lt('log_date', localDate)"));
+const foodLogType = schema.split("food_log: {")[1]?.split("food_scans: {")[0] ?? "";
+assert.ok(foodLogType.length > 0 && !/\\bgrams\\??:/.test(foodLogType),
+  "The canonical food_log schema stores grams in meta, not a dedicated column");
+assert.ok(aiChat.includes('.select("log_date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,meta")'),
+  "Nutrition history reads must select only real food_log columns");
+assert.ok(aiChat.includes("grams: typeof meta.grams === \"number\" ? meta.grams : null") &&
+  aiChat.includes("ai_components: Array.isArray(meta.ai_components)"),
+  "Historical meal details must be reconstructed from the metadata envelope");
 assert.ok(aiChat.includes("hasCurrentCloudSyncConsent(client, userId)"));
 assert.ok(flutterAi.includes("!conversation.isDraft && !conversation.title.startsWith('Nutrition du jour —')"));
 assert.ok(flutterAi.includes(".not('title', 'like', 'Nutrition du jour —%')"));
