@@ -36,7 +36,7 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
   const missing_nutrients = [
     ...(!has("fiber_100g") ? ["fiber"] : []),
     ...(!has("sugars_100g") ? ["sugar"] : []),
-    ...(!has("sodium_100g") && !has("salt_100g") ? ["sodium"] : []),
+    ...(!has("sodium_100g") && !has("salt_100g") ? ["sodium", "salt"] : []),
     ...(!has("saturated-fat_100g") ? ["sat_fat"] : []),
     ...(!has("salt_100g") ? ["salt"] : []),
     ...(!has("iron_100g") ? ["iron"] : []),
