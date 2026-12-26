@@ -546,9 +546,27 @@ export async function addNutritionItem(
 
   const id = newNutritionUuid();
   const logDate = todayKey();
+  const existingClientNutrients = item.meta?.client_nutrients && typeof item.meta.client_nutrients === "object"
+    ? item.meta.client_nutrients as Record<string, unknown>
+    : {};
+  const derivedSalt = item.salt ?? (item.sodium !== undefined ? item.sodium * 0.0025 : undefined);
+  const derivedSodium = item.sodium ?? (item.salt !== undefined ? item.salt * 400 : undefined);
+  const normalizedItem = {
+    ...item,
+    ...(derivedSalt !== undefined ? { salt: derivedSalt } : {}),
+    ...(derivedSodium !== undefined ? { sodium: derivedSodium } : {}),
+    meta: {
+      ...(item.meta ?? {}),
+      client_nutrients: {
+        ...existingClientNutrients,
+        ...(derivedSalt !== undefined ? { salt: derivedSalt, salt_source: item.salt !== undefined ? "provided" : "derived_from_sodium" } : {}),
+        ...(derivedSodium !== undefined ? { sodium_source: item.sodium !== undefined ? "provided" : "derived_from_salt" } : {}),
+      },
+    },
+  };
   const savePendingLocally = () => {
     const saved: NutritionItem = {
-      ...item,
+      ...normalizedItem,
       id,
       qty: item.qty ?? 1,
       pendingFoodLog: true,
@@ -580,7 +598,7 @@ export async function addNutritionItem(
     // UUID and upsert contract, so either ordering remains idempotent.
     let saved: NutritionItem;
     try {
-      saved = await persistNutritionItem(item, source, expectedUserId, id, logDate);
+      saved = await persistNutritionItem(normalizedItem, source, expectedUserId, id, logDate);
     } catch (error) {
       if (activeNutritionAccountId() !== expectedUserId) return true;
       console.warn("[nutrition] canonical insert deferred to local outbox", error instanceof Error ? error.message : error);
