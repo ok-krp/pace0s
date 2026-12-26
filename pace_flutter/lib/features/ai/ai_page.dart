@@ -289,7 +289,7 @@ class _AiPageState extends State<AiPage> {
                             children: [
                               PhotoPickerButton(onChanged: (file) => setState(() => _selectedImage = file), initialValue: _selectedImage),
                               const SizedBox(height: 8),
-                              TextField(controller: _input, minLines: 1, maxLines: 6, onSubmitted: (_) => _send(), decoration: InputDecoration(hintText: _selectedImage == null ? (_ephemeral ? 'Message éphémère…' : 'Écrire à Pace IA…') : 'Décrivez ce que Pace doit analyser…', border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)))),
+                              TextField(controller: _input, minLines: 1, maxLines: 6, onSubmitted: (_) => _send(), decoration: InputDecoration(hintText: _selectedImage == null ? (_ephemeral ? 'Message éphémère…' : 'Écrire à Pace IA…') : 'Décrivez ce que Pace doit analyser…', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
                             ],
                           ),
                         ),
