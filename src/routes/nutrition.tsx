@@ -307,10 +307,11 @@ function NutritionLogView() {
         ["sodium", "sodium"], ["iron", "iron"], ["calcium", "calcium"], ["vit_c", "vit_c"],
       ];
       let components: NutritionComponent[] = [];
+      let portions: Array<{ name: string; grams: number }> = [];
       let missingIngredients: string[] = [];
       let componentConfidence: number | undefined;
       if (ingredientLines.length) {
-        const portions = ingredientLines.map((line) => {
+        portions = ingredientLines.map((line) => {
           const match = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*g$/i);
           if (!match) throw new Error(`Format ingrédient invalide : « ${line} ». Utilise « Poulet 150 g ».`);
           const grams = Number(match[2].replace(",", "."));
