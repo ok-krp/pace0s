@@ -21,6 +21,7 @@ export type OFFProduct = {
   ingredients: string;
   additives: string[];
   allergens: string[];
+  missing_nutrients: string[];
 };
 
 export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct | null> {
@@ -31,6 +32,13 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
   const p = data.product;
   const n = p.nutriments ?? {};
   const num = (k: string) => Number(n[k]) || 0;
+  const has = (k: string) => n[k] !== undefined && n[k] !== null && Number.isFinite(Number(n[k]));
+  const missing_nutrients = [
+    ...(!has("fiber_100g") ? ["fiber"] : []),
+    ...(!has("sugars_100g") ? ["sugar"] : []),
+    ...(!has("sodium_100g") && !has("salt_100g") ? ["sodium"] : []),
+    ...(!has("saturated-fat_100g") ? ["sat_fat"] : []),
+  ];
   return {
     barcode,
     name: p.product_name || "Produit inconnu",
@@ -44,7 +52,7 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
     fiber_g: num("fiber_100g"),
     sugar_g: num("sugars_100g"),
     salt_g: num("salt_100g"),
-    sodium_mg: num("sodium_100g") * 1000,
+    sodium_mg: has("sodium_100g") ? num("sodium_100g") * 1000 : has("salt_100g") ? num("salt_100g") * 400 : 0,
     iron_mg: num("iron_100g") * 1000,
     calcium_mg: num("calcium_100g") * 1000,
     vit_c_mg: num("vitamin-c_100g") * 1000,
@@ -53,6 +61,7 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
     ingredients: p.ingredients_text || "",
     additives: (p.additives_tags ?? []).map((x: string) => x.replace("en:", "")),
     allergens: (p.allergens_tags ?? []).map((x: string) => x.replace("en:", "")),
+    missing_nutrients,
   };
 }
 
