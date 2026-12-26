@@ -131,6 +131,7 @@ export type OFFNameMatch = {
   vit_c_mg: number;
   ingredients: string;
   missing_nutrients: string[];
+  missing_core_nutrients: string[];
   source: "openfoodfacts";
   match_score: number;
 };
@@ -202,6 +203,12 @@ export async function findProductNutritionByName(query: string): Promise<OFFName
       const value = (field: string) => has(field) ? Number(nutrients[field]) : 0;
       const hasSodium = has("sodium_100g");
       const hasSalt = has("salt_100g");
+      const missingCore = [
+        ...(!has("energy-kcal_100g") && !has("energy-kj_100g") ? ["kcal"] : []),
+        ...(!has("proteins_100g") ? ["protein"] : []),
+        ...(!has("carbohydrates_100g") ? ["carbs"] : []),
+        ...(!has("fat_100g") ? ["fat"] : []),
+      ];
       const missing = [
         ...(!has("fiber_100g") ? ["fiber"] : []),
         ...(!has("sugars_100g") ? ["sugar"] : []),
@@ -230,6 +237,7 @@ export async function findProductNutritionByName(query: string): Promise<OFFName
         vit_c_mg: value("vitamin-c_100g") * 1000,
         ingredients: typeof best.product.ingredients_text === "string" ? best.product.ingredients_text : "",
         missing_nutrients: missing,
+        missing_core_nutrients: missingCore,
         source: "openfoodfacts",
         match_score: best.score,
       };
