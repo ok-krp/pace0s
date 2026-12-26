@@ -12,6 +12,8 @@ for (const field of ["start", "end", "quality"]) {
   assert.match(source, new RegExp(`userEditedRef\\.current = true;[\\s\\S]{0,100}set${field[0].toUpperCase()+field.slice(1)}\\(`),
     `Editing ${field} must set the synchronous guard before updating state`);
 }
+assert.match(source, /lastDayRef\\.current !== today[\\s\\S]*userEditedRef\\.current = false[\\s\\S]*setHasUserEdited\\(false\\)/,
+  "A new local day must reset the edit guard and hydrate the new date");
 assert.match(source, /if \(!cloudLoaded \|\| !hasUserEdited\) return;/,
   "Autosave must wait for cloud hydration and an explicit edit");
 assert.match(source, /const timer = window\.setTimeout\(\(\) => \{[\s\S]*setEntries\(\(previous\) => \{/,
