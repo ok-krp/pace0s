@@ -116,8 +116,8 @@
   --glass-blur: 5px;
   --glass-blur-thin: 5px;
   --glass-saturate: 150%;
-  --glass-radius: 26px;
-  --glass-radius-sm: 18px;
+  --glass-radius: 16px;
+  --glass-radius-sm: 12px;
   /* Fresnel / specular */
   --glass-edge: 0.42;              /* rim light intensity */
   --glass-sheen: 0.1;              /* specular sheen intensity */
