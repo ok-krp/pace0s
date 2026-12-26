@@ -425,7 +425,7 @@ export function useWallpaper() {
       try {
         const storagePath = await uploadWallpaper(file, user.id);
         setChoice({ kind: "custom", storagePath });
-        if (previousLocalId) void deleteLocalWallpaper(previousLocalId);
+        if (previousLocalId) void deleteLocalWallpaper(previousLocalId, currentOwnerId);
         return true;
       } catch (error) {
         console.warn("[wallpaper] cloud upload failed; keeping image local", error);
