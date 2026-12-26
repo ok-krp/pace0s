@@ -5,6 +5,7 @@ export type RecipeNutritionInput = {
   p: number;
   c: number;
   f: number;
+  ingredients?: string[];
 };
 
 export type RecipeLogItem = {
@@ -15,6 +16,7 @@ export type RecipeLogItem = {
   c: number;
   f: number;
   qty: 1;
+  meta: Record<string, unknown>;
 };
 
 /**
@@ -41,5 +43,6 @@ export function recipeToNutritionItem(recipe: RecipeNutritionInput, meal: string
     c: recipe.c,
     f: recipe.f,
     qty: 1,
+    meta: { ingredient_names: recipe.ingredients ?? [], component_source: "recipe" },
   };
 }
