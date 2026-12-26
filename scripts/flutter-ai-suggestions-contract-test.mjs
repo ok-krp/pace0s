@@ -33,6 +33,8 @@ assert.ok(page.includes("Propose un repas énergétique adapté à mon objectif 
   "Weight-gain suggestions must remain consistent with a gain goal");
 assert.ok(webSettings.includes(preferenceKey) && webChat.includes(preferenceKey),
   "Web settings and Web Assistant must use the same cross-client preference key");
+assert.ok(page.includes("Pose ta question à Pace IA ou décris ce que tu veux enregistrer."),
+  "Hiding suggestions must leave a neutral prompt instead of an empty screen");
 assert.ok(page.includes("BorderRadius.circular(16)"),
   "Native AI messages and input must use the compact 16-point radius");
 
