@@ -13,6 +13,7 @@ export const foodItemSchema = z.object({
   fiber_g: z.number().min(0).default(0),
   sugar_g: z.number().min(0).default(0),
   sodium_mg: z.number().min(0).default(0),
+  missing_nutrients: z.array(z.enum(["fiber", "sugar", "sodium", "sat_fat", "salt", "iron", "calcium", "vit_c"])).default([]),
 });
 
 export const foodAnalysisSchema = z.object({
@@ -65,7 +66,7 @@ MÉTHODE OBLIGATOIRE (raisonne en interne, ne l'écris pas) :
 4. Reconnais la marque si un emballage, logo ou produit industriel identifiable est visible ; sinon brand = null.
 5. Estime le poids de CHAQUE item en grammes avec des repères d'échelle : assiette standard 26 cm, fourchette 19 cm, verre 250 ml, main, canette 33 cl.
 6. Estime aussi les sauces et matières grasses visibles ou raisonnablement déductibles. Ne les ignore pas simplement parce qu'elles sont petites.
-7. Donne pour chaque item une estimation nutritionnelle de sa portion. Ces valeurs servent de secours uniquement lorsqu'aucune référence Pace fiable n'est disponible.
+7. Donne pour chaque item une estimation nutritionnelle de sa portion. Ces valeurs servent de secours uniquement lorsqu'aucune référence Pace fiable n'est disponible. Si un nutriment ne peut pas être estimé de façon défendable, ajoute son nom à missing_nutrients au lieu de prétendre qu'il vaut zéro. Une référence fiable peut ensuite compléter ces champs.
 8. Vérifie la cohérence : kcal ≈ 4×protéines + 4×glucides + 9×lipides (±10 %).
 9. Ne transforme plusieurs aliments en un seul item « repas » sauf si aucun composant ne peut raisonnablement être séparé.
 
@@ -74,7 +75,7 @@ health_score : green = sain, orange = moyen, red = ultra transformé / très gra
 quality : bulking | cutting | balanced | treat.
 
 Réponds UNIQUEMENT avec un objet JSON valide :
-{"dish_name":string,"items":[{"name":string,"brand":string|null,"grams":number,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"sugar_g":number,"sodium_mg":number}],"health_score":"green"|"orange"|"red","quality":"bulking"|"cutting"|"balanced"|"treat","confidence":number,"confidence_note":string,"notes":string}
+{"dish_name":string,"items":[{"name":string,"brand":string|null,"grams":number,"kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"sugar_g":number,"sodium_mg":number,"missing_nutrients":[string]}],"health_score":"green"|"orange"|"red","quality":"bulking"|"cutting"|"balanced"|"treat","confidence":number,"confidence_note":string,"notes":string}
 
 Les valeurs de chaque item correspondent à SA portion estimée, pas à 100 g. Rédige name, dish_name, confidence_note et notes en français.`;
 
