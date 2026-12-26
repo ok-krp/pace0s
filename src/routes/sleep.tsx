@@ -102,20 +102,27 @@ function SleepPage() {
   }, [setEntries]);
 
   const today = todayKey();
+  const lastDayRef = useRef(today);
   const existingToday = entries[today];
   const [start, setStart] = useState(existingToday?.start ?? "23:30");
   const [end, setEnd] = useState(existingToday?.end ?? "07:00");
   const [quality, setQuality] = useState(existingToday?.quality ?? 8);
 
   useEffect(() => {
+    // A new local day starts a fresh draft; edits from yesterday must not
+    // block today's hydration or leak yesterday's times into a new entry.
+    if (lastDayRef.current !== today) {
+      lastDayRef.current = today;
+      userEditedRef.current = false;
+      setHasUserEdited(false);
+    }
     // Cloud hydration is allowed to populate presentation values until the
     // first explicit edit. Later domain updates must never overwrite the form.
     if (userEditedRef.current) return;
     const stored = entries[today];
-    if (!stored) return;
-    if (stored.start) setStart(stored.start);
-    if (stored.end) setEnd(stored.end);
-    if (stored.quality != null) setQuality(stored.quality);
+    setStart(stored?.start ?? "23:30");
+    setEnd(stored?.end ?? "07:00");
+    setQuality(stored?.quality ?? 8);
   }, [entries, today]);
 
   const chartDays = useMemo(() => {
