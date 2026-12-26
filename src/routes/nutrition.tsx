@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { isLegalCategoryAllowed } from "@/lib/legal";
 import { supabase } from "@/integrations/supabase/client";
 import { MAX_NUTRITION_PHOTO_BYTES, preparePhotoForAi } from "@/lib/nutrition-photo";
+import { calculateNutrition, findNutritionReference } from "@/lib/nutrition-engine";
 
 const searchSchema = z.object({ tab: z.enum(["nutrition", "recipes", "water"]).optional() });
 export const Route = createFileRoute("/nutrition")({ head: () => ({ meta: [{ title: "Nutrition — Pace" }, { name: "description", content: "Nutrition, recettes et hydratation." }] }), validateSearch: searchSchema, component: NutritionPage });
@@ -111,7 +112,85 @@ function NutritionPage() {
       setBusy(false);
     }
   };
-  const confirmAdd = async () => { if (!pending || savingPending) return; setSavingPending(true); try { if (pending.kind === "barcode") { const f = pending.grams / 100; await addNutritionItem({ name: `${pending.product.name}${pending.product.brand ? ` · ${pending.product.brand}` : ""} (${pending.grams}g)`, meal: pending.meal, kcal: Math.round(pending.product.kcal * f), p: +(pending.product.protein_g * f).toFixed(1), c: +(pending.product.carbs_g * f).toFixed(1), f: +(pending.product.fat_g * f).toFixed(1), fiber: +(pending.product.fiber_g * f).toFixed(1), sugar: +(pending.product.sugar_g * f).toFixed(1), sodium: +(pending.product.sodium_mg * f).toFixed(1) }, undefined, "barcode"); } else { const t = sumItems(pending.items); await addNutritionItem({ name: `${pending.result.dish_name} (${Math.round(t.grams)}g)`, meal: pending.meal, kcal: t.kcal, p: t.protein_g, c: t.carbs_g, f: t.fat_g, fiber: t.fiber_g, sugar: t.sugar_g, sodium: t.sodium_mg }, undefined, "photo_ai"); } setPending(null); if (isNutritionDeviceSyncEnabled()) toast.success("Repas enregistré ; synchronisation entre appareils en cours."); else toast.info("Repas enregistré sur cet appareil. Active « Fonctionnel — Synchronisation » dans les consentements pour le retrouver sur tes autres appareils."); } catch (error) { toast.error(error instanceof Error ? error.message : "Enregistrement du repas impossible."); } finally { setSavingPending(false); } };
+  const confirmAdd = async () => {
+    if (!pending || savingPending) return;
+    setSavingPending(true);
+    try {
+      if (pending.kind === "barcode") {
+        const factor = pending.grams / 100;
+        const missing = new Set(pending.product.missing_nutrients);
+        let fiber = pending.product.fiber_g * factor;
+        let sugar = pending.product.sugar_g * factor;
+        let sodium = pending.product.sodium_mg * factor;
+        let enrichment: Record<string, unknown> | undefined;
+        if (missing.size) {
+          try {
+            const reference = await findNutritionReference(pending.product.name, supabase);
+            if (reference) {
+              const values = calculateNutrition(reference, pending.grams);
+              if (missing.has("fiber")) { fiber = values.fiber_g; missing.delete("fiber"); }
+              if (missing.has("sugar")) { sugar = values.sugar_g; missing.delete("sugar"); }
+              if (missing.has("sodium")) { sodium = values.sodium_mg; missing.delete("sodium"); }
+              enrichment = { source: reference.source, confidence: reference.confidence, version: reference.version };
+            }
+          } catch (referenceError) {
+            console.warn("[nutrition] barcode nutrient enrichment unavailable", referenceError);
+          }
+        }
+        await addNutritionItem({
+          name: `${pending.product.name}${pending.product.brand ? ` · ${pending.product.brand}` : ""} (${pending.grams}g)`,
+          meal: pending.meal,
+          kcal: Math.round(pending.product.kcal * factor),
+          p: +(pending.product.protein_g * factor).toFixed(1),
+          c: +(pending.product.carbs_g * factor).toFixed(1),
+          f: +(pending.product.fat_g * factor).toFixed(1),
+          fiber: +fiber.toFixed(1),
+          sugar: +sugar.toFixed(1),
+          sodium: +sodium.toFixed(1),
+          meta: {
+            grams: pending.grams,
+            off_ingredients: pending.product.ingredients,
+            off_additives: pending.product.additives,
+            off_allergens: pending.product.allergens,
+            missing_nutrients: [...missing],
+            ...(enrichment ? { nutrient_enrichment: enrichment } : {}),
+          },
+        }, undefined, "barcode");
+      } else {
+        const totals = sumItems(pending.items);
+        const components = pending.items.map((item) => ({
+          name: item.name,
+          grams: item.grams,
+          kcal: item.kcal,
+          protein_g: item.protein_g,
+          carbs_g: item.carbs_g,
+          fat_g: item.fat_g,
+          fiber_g: item.fiber_g,
+          sugar_g: item.sugar_g,
+          sodium_mg: item.sodium_mg,
+        }));
+        await addNutritionItem({
+          name: `${pending.result.dish_name} (${Math.round(totals.grams)}g)`,
+          meal: pending.meal,
+          kcal: totals.kcal,
+          p: totals.protein_g,
+          c: totals.carbs_g,
+          f: totals.fat_g,
+          fiber: totals.fiber_g,
+          sugar: totals.sugar_g,
+          sodium: totals.sodium_mg,
+          meta: { grams: totals.grams, ai_components: components, ai_aggregated: true, component_source: "photo_ai" },
+        }, undefined, "photo_ai");
+      }
+      setPending(null);
+      if (isNutritionDeviceSyncEnabled()) toast.success("Repas enregistré ; synchronisation entre appareils en cours.");
+      else toast.info("Repas enregistré sur cet appareil. Active « Fonctionnel — Synchronisation » dans les consentements pour le retrouver sur tes autres appareils.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Enregistrement du repas impossible.");
+    } finally {
+      setSavingPending(false);
+    }
+  };
   return <div>
     <PageHeader title="Nutrition" subtitle="Repas, recettes et hydratation." />
     <div className="flex justify-center mb-4"><Tabs value={currentTab} className="w-auto"><TabsList className="rounded-full h-10"><TabsTrigger value="nutrition" asChild className="rounded-full px-5"><Link to="/nutrition" search={{ tab: "nutrition" }}>Nutrition & Eau</Link></TabsTrigger><TabsTrigger value="recipes" asChild className="rounded-full px-5"><Link to="/nutrition" search={{ tab: "recipes" }}>Recettes</Link></TabsTrigger></TabsList><TabsContent value="nutrition" /><TabsContent value="recipes" /></Tabs></div>
