@@ -32,13 +32,10 @@ export const Route = createFileRoute("/ai/$agentType/$conversationId")({
 const BUILD_SUGGESTIONS = ["Créer un bug : le scan se ferme trop tôt", "Proposer une amélioration pour le suivi du sommeil", "Structurer une fonctionnalité de planification des repas"];
 
 function coachSuggestions(goals: ReturnType<typeof useUserGoals>): string[] {
-  const direction = goals.weightKg == null || goals.weightGoalKg == null
-    ? "maintenance"
-    : goals.weightGoalKg < goals.weightKg
-      ? "perte"
-      : goals.weightGoalKg > goals.weightKg
-        ? "prise"
-        : "maintenance";
+  const trainingGoal = (goals.trainingGoal ?? "").toLocaleLowerCase("fr-FR");
+  const direction = goals.weightKg != null && goals.weightGoalKg != null
+    ? goals.weightGoalKg < goals.weightKg ? "perte" : goals.weightGoalKg > goals.weightKg ? "prise" : "maintenance"
+    : /^(cut|perte|weight[-_ ]?loss|lose[-_ ]?weight)$/.test(trainingGoal) ? "perte" : "maintenance";
   if (direction === "perte") return [
     "Propose un repas rassasiant cohérent avec mon objectif de perte de poids",
     `Aide-moi à organiser une journée autour de ${goals.kcal} kcal`,
@@ -48,6 +45,21 @@ function coachSuggestions(goals: ReturnType<typeof useUserGoals>): string[] {
     "Propose un repas énergétique cohérent avec mon objectif de prise de poids",
     `Aide-moi à organiser une journée autour de ${goals.kcal} kcal`,
     `Vérifie si mon apport en protéines approche mon objectif de ${goals.protein} g`,
+  ];
+  if (trainingGoal === "hypertrophy") return [
+    "Propose un repas riche en protéines adapté à mon objectif d’hypertrophie",
+    `Aide-moi à atteindre mon objectif de ${goals.protein} g de protéines`,
+    "Propose une progression d’entraînement orientée hypertrophie",
+  ];
+  if (trainingGoal === "strength") return [
+    "Propose une stratégie de progression pour mon objectif de force",
+    `Vérifie si mon apport en protéines approche ${goals.protein} g`,
+    "Aide-moi à organiser ma récupération entre les séances",
+  ];
+  if (trainingGoal === "fitness") return [
+    "Propose une routine équilibrée adaptée à mon objectif de remise en forme",
+    "Analyse ma régularité et suggère un ajustement réaliste",
+    `Aide-moi à organiser une journée autour de ${goals.kcal} kcal`,
   ];
   return [
     `Aide-moi à organiser une journée adaptée à ${goals.kcal} kcal et ${goals.protein} g de protéines`,
