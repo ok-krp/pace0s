@@ -8,7 +8,8 @@ const nutritionChat = read("src/components/NutritionDailyAiChat.tsx");
 const webChat = read("src/routes/ai.$agentType.$conversationId.tsx");
 const flutterAi = read("pace_flutter/lib/features/ai/ai_service.dart");
 const flutterModels = read("pace_flutter/lib/features/ai/ai_models.dart");
-const flutterPage = read("pace_flutter/lib/features/ai/ai_page.dart");\nconst aiSettings = read("src/components/AiSettings.tsx");
+const flutterPage = read("pace_flutter/lib/features/ai/ai_page.dart");
+const aiSettings = read("src/components/AiSettings.tsx");
 const goals = read("src/hooks/use-user-goals.tsx");
 const historyComponent = webChat.slice(webChat.indexOf("function ConversationHistory("));
 
@@ -52,7 +53,8 @@ assert.ok(goals.includes("trainingGoal") && goals.includes("weightGoalKg"),
 assert.ok(webChat.includes("Propose un repas rassasiant cohérent avec mon objectif de perte de poids") &&
   webChat.includes("Propose un repas énergétique cohérent avec mon objectif de prise de poids"),
   "Weight-loss and weight-gain suggestions must not contradict the active weight objective");
-\n
+
+
 assert.match(flutterAi, /Future<AiConversation> createConversation\([\s\S]*isDraft: !ephemeral/,
   "Flutter must open a new local-only draft without inserting a conversation row");
 assert.match(flutterAi, /final activeConversation = await _ensureConversationPersisted\(conversation\)/,
@@ -63,4 +65,5 @@ assert.match(flutterPage, /await _newConversation\(\)/,
   "Opening the native Assistant page must open a fresh conversation");
 assert.match(flutterPage, /final history = await _service\.loadConversations\(\)/,
   "Native Assistant history must be loaded separately from the fresh draft");
-\nconsole.log("ai-history-separation-contract-test: PASS");
+
+console.log("ai-history-separation-contract-test: PASS");
