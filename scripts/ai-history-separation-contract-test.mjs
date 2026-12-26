@@ -23,7 +23,7 @@ assert.match(aiChat, /function asksAboutPastNutrition/,
   "The Coach must only look up hidden Nutrition history for an explicit past-history request");
 assert.match(aiChat, /\.eq\('user_id', userId\)[\s\S]*\.like\('title', 'Nutrition du jour —%'/,
   "Hidden history reads must be scoped to the authenticated user");
-assert.match(aiChat, /loadHiddenNutritionHistory\(client, userId, preferences\.permissions, messages\)/,
+assert.match(aiChat, /loadHiddenNutritionHistory\\(client, userId, preferences\\.permissions, messages, localDate\\)/,
   "Nutrition history lookup must be gated by the current permission and user request");
 assert.match(aiChat, /HISTORIQUE INTERNE NUTRITION/,
   "Retrieved Nutrition history must be given to Coach as internal context");
