@@ -102,6 +102,27 @@ class _AiPageState extends State<AiPage> {
         proteinPrompt,
       ];
     }
+    if (trainingGoal == 'hypertrophy') {
+      return [
+        'Propose un repas riche en protéines adapté à mon objectif d’hypertrophie',
+        proteinPrompt,
+        'Propose une progression d’entraînement orientée hypertrophie',
+      ];
+    }
+    if (trainingGoal == 'strength') {
+      return [
+        'Propose une progression adaptée à mon objectif de force',
+        proteinPrompt,
+        'Aide-moi à organiser ma récupération entre les séances',
+      ];
+    }
+    if (trainingGoal == 'fitness') {
+      return [
+        'Propose une routine équilibrée adaptée à mon objectif de remise en forme',
+        'Analyse ma régularité et suggère un ajustement réaliste',
+        'Aide-moi à organiser une journée autour de ${kcal.toStringAsFixed(0)} kcal',
+      ];
+    }
     return [
       'Aide-moi à organiser une journée adaptée à ${kcal.toStringAsFixed(0)} kcal',
       proteinPrompt,
