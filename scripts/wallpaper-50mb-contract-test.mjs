@@ -26,7 +26,8 @@ assert.match(sync, /typeof wallpaper\.storagePath !== "string"/,
   "Local-only custom wallpaper references must stay out of cross-device sync");
 assert.match(sync, /typeof wallpaper\.dataUrl === "string"/,
   "Legacy inline data URLs must remain excluded from cross-device sync");
-assert.match(presets, /paceWallpaperPresets = <\(String, String\)>\[\s*\]/,
+assert.ok(presets.includes("paceWallpaperPresets = <(String, String)>[]"),
+  "Flutter must no longer expose the removed built-in wallpaper presets");
   "Flutter must no longer expose the removed built-in wallpaper presets");
 for (const removed of ["aurora", "ocean", "sunset", "forest", "graphite", "orchid"]) {
   assert.doesNotMatch(theme, new RegExp("'" + removed + "'\\s*=>"),
