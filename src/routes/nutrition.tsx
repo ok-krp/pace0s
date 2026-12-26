@@ -29,11 +29,12 @@ import { isLegalCategoryAllowed } from "@/lib/legal";
 import { supabase } from "@/integrations/supabase/client";
 import { MAX_NUTRITION_PHOTO_BYTES, preparePhotoForAi } from "@/lib/nutrition-photo";
 import { calculateNutrition, calculateReferenceBasedNutrition, findNutritionReference } from "@/lib/nutrition-engine";
+import { enrichMissingNutrients, lookupIngredientNutrition } from "@/lib/nutrition-enrichment";
 
 const searchSchema = z.object({ tab: z.enum(["nutrition", "recipes", "water"]).optional() });
 export const Route = createFileRoute("/nutrition")({ head: () => ({ meta: [{ title: "Nutrition — Pace" }, { name: "description", content: "Nutrition, recettes et hydratation." }] }), validateSearch: searchSchema, component: NutritionPage });
 type Item = NutritionItem;
-type NutritionComponent = { name: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; sat_fat_g?: number; salt_g?: number; iron_mg?: number; calcium_mg?: number; vit_c_mg?: number; missing_nutrients?: string[] };
+type NutritionComponent = { name: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; sat_fat_g?: number; salt_g?: number; iron_mg?: number; calcium_mg?: number; vit_c_mg?: number; missing_nutrients?: string[]; nutrient_source?: string; nutrient_match_score?: number };
 function readNutritionComponents(item: Item): NutritionComponent[] {
   const raw = item.meta?.ai_components;
   if (!Array.isArray(raw)) return [];
@@ -290,46 +291,137 @@ function NutritionLogView() {
     setSaving(true);
     try {
       const ingredientLines = ingredientsText.split("\n").map((line) => line.trim()).filter(Boolean);
-      let referenceTotals: { grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number; sugar_g: number; sodium_mg: number } | null = null;
-      let meta: Record<string, unknown> | undefined;
+      const readNumber = (key: NutCol): number | undefined => {
+        const raw = fields[key].trim();
+        if (!raw) return undefined;
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value < 0) {
+          throw new Error(`Valeur invalide pour ${NUT_COLS.find((column) => column.key === key)?.label ?? key}.`);
+        }
+        return value;
+      };
+      const entered = Object.fromEntries(NUT_COLS.map((column) => [column.key, readNumber(column.key)])) as Partial<Record<NutCol, number>>;
+      const coreKeys = ["kcal", "protein", "carbs", "fat"] as const;
+      const optionalFields: Array<[NutCol, string]> = [
+        ["sat_fat", "sat_fat"], ["sugar", "sugar"], ["fiber", "fiber"], ["salt", "salt"],
+        ["sodium", "sodium"], ["iron", "iron"], ["calcium", "calcium"], ["vit_c", "vit_c"],
+      ];
+      let components: NutritionComponent[] = [];
+      let missingIngredients: string[] = [];
+      let componentConfidence: number | undefined;
       if (ingredientLines.length) {
         const portions = ingredientLines.map((line) => {
           const match = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*g$/i);
           if (!match) throw new Error(`Format ingrédient invalide : « ${line} ». Utilise « Poulet 150 g ».`);
-          return { name: match[1].trim(), grams: Number(match[2].replace(",", ".")) };
+          const grams = Number(match[2].replace(",", "."));
+          if (!Number.isFinite(grams) || grams <= 0) throw new Error(`Quantité invalide pour « ${match[1]} ».`);
+          return { name: match[1].trim(), grams };
         });
         const reference = await calculateReferenceBasedNutrition(portions, supabase);
-        referenceTotals = reference.totals;
+        componentConfidence = reference.confidence;
         const normalize = (value: string) => value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-        const foundNames = reference.items.map((item) => normalize(item.name));
-        const missingIngredients = portions.filter((portion) => !foundNames.some((name) => name.includes(normalize(portion.name)) || normalize(portion.name).includes(name)));
-        if (missingIngredients.length && (!fields.kcal || !fields.protein || !fields.carbs || !fields.fat)) {
-          throw new Error(`Références disponibles pour ${reference.items.length}/${portions.length} ingrédients. Renseigne les macros totales pour les ingrédients non reconnus.`);
-        }
-        meta = {
-          grams: portions.reduce((sum, portion) => sum + portion.grams, 0),
-          ingredient_names: portions.map((portion) => portion.name),
-          ai_components: reference.items.map((item) => ({ name: item.name, grams: item.grams, kcal: item.kcal, protein_g: item.protein_g, carbs_g: item.carbs_g, fat_g: item.fat_g, fiber_g: item.fiber_g, sugar_g: item.sugar_g, sodium_mg: item.sodium_mg, salt_g: item.sodium_mg * 0.0025 })),
-          missing_ingredients: missingIngredients.map((portion) => portion.name),
-          component_source: "nutrition_reference",
-          component_confidence: reference.confidence,
-        };
-        if (missingIngredients.length) toast.warning(`Références nutritionnelles trouvées pour ${reference.items.length}/${portions.length} ingrédients.`);
+        const referenceByName = new Map(reference.items.map((item) => [normalize(item.name), item]));
+        const resolved = await Promise.all(portions.map(async (portion) => {
+          const internal = [...referenceByName.entries()].find(([name]) =>
+            name === normalize(portion.name) || name.includes(normalize(portion.name)) || normalize(portion.name).includes(name),
+          )?.[1];
+          if (internal) {
+            return enrichMissingNutrients({
+              name: internal.name,
+              grams: internal.grams,
+              kcal: internal.kcal,
+              protein_g: internal.protein_g,
+              carbs_g: internal.carbs_g,
+              fat_g: internal.fat_g,
+              fiber_g: internal.fiber_g,
+              sugar_g: internal.sugar_g,
+              sodium_mg: internal.sodium_mg,
+              salt_g: internal.sodium_mg * 0.0025,
+              missing_nutrients: [],
+            }, { treatZeroAsMissing: true });
+          }
+          const product = await lookupIngredientNutrition(portion.name, portion.grams);
+          if (product) return product;
+          missingIngredients.push(portion.name);
+          return {
+            name: portion.name,
+            grams: portion.grams,
+            kcal: 0,
+            protein_g: 0,
+            carbs_g: 0,
+            fat_g: 0,
+            fiber_g: 0,
+            sugar_g: 0,
+            sodium_mg: 0,
+            salt_g: 0,
+            missing_nutrients: ["kcal", "protein", "carbs", "fat", "fiber", "sugar", "sodium", "sat_fat", "salt", "iron", "calcium", "vit_c"],
+          };
+        }));
+        components = resolved;
       }
-      const missingIngredients = Array.isArray(meta?.missing_ingredients) ? meta.missing_ingredients : [];
-      const allIngredientsMatched = ingredientLines.length > 0 && missingIngredients.length === 0;
+
+      const unknownCore = components.some((component) =>
+        ["kcal", "protein", "carbs", "fat"].some((key) => component.missing_nutrients?.includes(key)),
+      );
+      if (unknownCore && coreKeys.some((key) => entered[key] === undefined)) {
+        throw new Error(`Certaines références d'ingrédients sont indisponibles. Renseigne les quatre macros totales (kcal, protéines, glucides, lipides) pour enregistrer ce plat sans inventer de valeurs.`);
+      }
+      const sumComponent = (field: keyof NutritionComponent) =>
+        components.reduce((sum, component) => sum + Number(component[field] ?? 0), 0);
+      const allOptionalKnown = (key: string) => components.every((component) => !component.missing_nutrients?.includes(key));
+      const referenceTotals = components.length ? {
+        kcal: sumComponent("kcal"),
+        protein_g: sumComponent("protein_g"),
+        carbs_g: sumComponent("carbs_g"),
+        fat_g: sumComponent("fat_g"),
+        fiber_g: sumComponent("fiber_g"),
+        sugar_g: sumComponent("sugar_g"),
+        sodium_mg: sumComponent("sodium_mg"),
+        salt_g: sumComponent("salt_g"),
+        sat_fat_g: sumComponent("sat_fat_g"),
+        iron_mg: sumComponent("iron_mg"),
+        calcium_mg: sumComponent("calcium_mg"),
+        vit_c_mg: sumComponent("vit_c_mg"),
+        grams: sumComponent("grams"),
+      } : null;
+      const missingNutrients = new Set<string>();
+      for (const component of components) for (const key of component.missing_nutrients ?? []) {
+        if (!["kcal", "protein", "carbs", "fat"].includes(key)) missingNutrients.add(key);
+      }
+      for (const [fieldKey, nutrientKey] of optionalFields) {
+        if (entered[fieldKey] !== undefined) missingNutrients.delete(nutrientKey);
+        else if (!components.length || !allOptionalKnown(nutrientKey)) missingNutrients.add(nutrientKey);
+      }
+      const allCoreKnown = components.length > 0 && !unknownCore && missingIngredients.length === 0;
+      const meta: Record<string, unknown> | undefined = components.length ? {
+        grams: referenceTotals?.grams ?? 0,
+        ingredient_names: portions.map((portion) => portion.name),
+        ai_components: components,
+        missing_ingredients: missingIngredients,
+        missing_nutrients: [...missingNutrients],
+        component_source: components.some((component) => component.nutrient_source === "openfoodfacts")
+          ? "nutrition_reference+openfoodfacts"
+          : "nutrition_reference",
+        component_confidence: componentConfidence,
+      } : missingNutrients.size ? { missing_nutrients: [...missingNutrients] } : undefined;
+      if (missingIngredients.length) {
+        toast.warning(`Références fiables trouvées pour ${components.length}/${portions.length} ingrédients. Les ingrédients non identifiés restent signalés.`);
+      }
+
       const saved = await addNutritionItem({
         name: name.trim(), meal,
-        kcal: +fields.kcal || (allIngredientsMatched ? referenceTotals?.kcal ?? 0 : 0),
-        p: +fields.protein || (allIngredientsMatched ? referenceTotals?.protein_g ?? 0 : 0),
-        c: +fields.carbs || (allIngredientsMatched ? referenceTotals?.carbs_g ?? 0 : 0),
-        f: +fields.fat || (allIngredientsMatched ? referenceTotals?.fat_g ?? 0 : 0),
-        sat: +fields.sat_fat || undefined,
-        sugar: +fields.sugar || (allIngredientsMatched ? referenceTotals?.sugar_g : undefined),
-        fiber: +fields.fiber || (allIngredientsMatched ? referenceTotals?.fiber_g : undefined),
-        salt: +fields.salt || undefined,
-        sodium: +fields.sodium || (allIngredientsMatched ? referenceTotals?.sodium_mg : undefined),
-        iron: +fields.iron || undefined, calcium: +fields.calcium || undefined, vitC: +fields.vit_c || undefined,
+        kcal: entered.kcal ?? (allCoreKnown ? referenceTotals?.kcal : undefined) ?? 0,
+        p: entered.protein ?? (allCoreKnown ? referenceTotals?.protein_g : undefined) ?? 0,
+        c: entered.carbs ?? (allCoreKnown ? referenceTotals?.carbs_g : undefined) ?? 0,
+        f: entered.fat ?? (allCoreKnown ? referenceTotals?.fat_g : undefined) ?? 0,
+        sat: entered.sat_fat ?? (allOptionalKnown("sat_fat") ? referenceTotals?.sat_fat_g : undefined),
+        sugar: entered.sugar ?? (allOptionalKnown("sugar") ? referenceTotals?.sugar_g : undefined),
+        fiber: entered.fiber ?? (allOptionalKnown("fiber") ? referenceTotals?.fiber_g : undefined),
+        salt: entered.salt ?? (allOptionalKnown("salt") ? referenceTotals?.salt_g : undefined),
+        sodium: entered.sodium ?? (allOptionalKnown("sodium") ? referenceTotals?.sodium_mg : undefined),
+        iron: entered.iron ?? (allOptionalKnown("iron") ? referenceTotals?.iron_mg : undefined),
+        calcium: entered.calcium ?? (allOptionalKnown("calcium") ? referenceTotals?.calcium_mg : undefined),
+        vitC: entered.vit_c ?? (allOptionalKnown("vit_c") ? referenceTotals?.vit_c_mg : undefined),
         meta,
       }, undefined, "manual");
       if (saved) {
