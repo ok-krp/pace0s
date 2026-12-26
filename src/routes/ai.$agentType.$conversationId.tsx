@@ -20,9 +20,12 @@ import { todayKey, useLocalState } from "@/lib/storage";
 import { useUserGoals } from "@/hooks/use-user-goals";
 
 export const Route = createFileRoute("/ai/$agentType/$conversationId")({
-  validateSearch: (search: Record<string, unknown>) => search.mode === "sport" ? { mode: "sport" as const } : {},
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...(search.mode === "sport" ? { mode: "sport" as const } : {}),
+    ...(search.draft === true ? { draft: true as const } : {}),
+  }),
   params: { parse: (params) => ({ agentType: params.agentType === "build" ? "build" as const : "coach" as const, conversationId: params.conversationId }) },
-  head: ({ params }) => ({ meta: [{ title: `${params.agentType === "build" ? "BUILD IA" : "Assistant IA"} — Pace` }, { name: "description", content: "Assistant intelligent Pace avec historique synchronisé et actions transparentes." }, { property: "og:title", content: `${params.agentType === "build" ? "Assistant IA" : "Coach IA"} — Pace` }, { property: "og:description", content: "Assistant intelligent Pace avec historique synchronisé." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: ({ params }) => ({ meta: [{ title: `${params.agentType === "build" ? "BUILD IA" : "Assistant IA"} — Pace` }, { name: "description", content: "Assistant intelligent Pace avec historique synchronisé et actions transparentes." }, { property: "og:title", content: `${params.agentType === "build" ? "BUILD IA" : "Assistant IA"} — Pace` }, { property: "og:description", content: "Assistant intelligent Pace avec historique synchronisé." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: AiConversationPage,
 });
 
@@ -67,22 +70,31 @@ class AiChatErrorBoundary extends Component<{ children: ReactNode }, { error: Er
 
 function AiConversationPage() {
   const { agentType, conversationId } = Route.useParams();
-  const { mode } = Route.useSearch();
+  const { mode, draft: draftParam } = Route.useSearch();
   const navigate = useNavigate();
   const getConversation = useServerFn(getAiConversation);
   const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null);
   const [title, setTitle] = useState("Nouvelle conversation");
   const [ephemeral, setEphemeral] = useState(false);
+  const [draft, setDraft] = useState(draftParam === true);
   useEffect(() => {
+    if (draftParam) {
+      setTitle("Nouvelle conversation");
+      setInitialMessages([]);
+      setEphemeral(false);
+      setDraft(true);
+      return;
+    }
+    setDraft(false);
     setInitialMessages(null);
     void getConversation({ data: { id: conversationId, agentType } }).then((bundle) => {
       if (!bundle) { void navigate({ to: "/assistant", replace: true }); return; }
       setTitle(bundle.conversation.title);
       setInitialMessages(bundle.messages as UIMessage[]);
     }).catch((error) => toast.error(error instanceof Error ? error.message : "Conversation inaccessible"));
-  }, [agentType, conversationId, getConversation, navigate]);
+  }, [agentType, conversationId, draftParam, getConversation, navigate]);
   if (!initialMessages) return <div className="min-h-[60vh] grid place-items-center"><Loader2 className="size-6 animate-spin text-primary" /></div>;
-  return <AiChatErrorBoundary><ChatWorkspace key={`${agentType}-${conversationId}-${mode ?? "general"}`} agentType={agentType} mode={mode ?? "general"} conversationId={conversationId} initialMessages={initialMessages} title={title} ephemeral={ephemeral} onEphemeralChange={setEphemeral} /></AiChatErrorBoundary>;
+  return <AiChatErrorBoundary><ChatWorkspace key={`${agentType}-${conversationId}-${mode ?? "general"}`} agentType={agentType} mode={mode ?? "general"} conversationId={conversationId} initialMessages={initialMessages} title={title} ephemeral={ephemeral} onEphemeralChange={setEphemeral} draft={draft} onDraftChange={setDraft} /></AiChatErrorBoundary>;
 }
 
 async function persistClientAssistantMessage(conversationId: string, message: UIMessage) {
@@ -102,7 +114,7 @@ const MemoizedMarkdown = memo(function MemoizedMarkdown({ children }: { children
   return <ReactMarkdown>{children}</ReactMarkdown>;
 });
 
-function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title, ephemeral, onEphemeralChange }: { agentType: AgentType; mode: "general" | "sport"; conversationId: string; initialMessages: UIMessage[]; title: string; ephemeral: boolean; onEphemeralChange: (value: boolean) => void }) {
+function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title, ephemeral, onEphemeralChange, draft, onDraftChange }: { agentType: AgentType; mode: "general" | "sport"; conversationId: string; initialMessages: UIMessage[]; title: string; ephemeral: boolean; onEphemeralChange: (value: boolean) => void; draft: boolean; onDraftChange: (value: boolean) => void }) {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -117,6 +129,17 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   const [suggestionsEnabled] = useLocalState<boolean>("pace.settings.ai.suggestions.enabled", true);
   const suggestions = agentType === "coach" ? coachSuggestions(goals) : BUILD_SUGGESTIONS;
   const [historyOpen, setHistoryOpen] = useState(false);
+  const finishDraft = async () => {
+    if (!draft || ephemeral) return;
+    onDraftChange(false);
+    await navigate({
+      to: "/ai/$agentType/$conversationId",
+      params: { agentType, conversationId },
+      search: mode === "sport" ? { mode: "sport" } : {},
+      replace: true,
+    });
+    window.dispatchEvent(new Event("pace.ai.conversation.saved"));
+  };
   const transport = useMemo(() => new DefaultChatTransport({
     api: "/api/ai-chat",
     fetch: async (url, init) => {
@@ -147,8 +170,8 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
       } finally { clearTimeout(timeout); }
     },
     prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30), localDate: todayKey() } }),
-    body: { conversationId, agentType, ephemeral, contextArea: mode },
-  }), [agentType, conversationId, ephemeral, mode]);
+    body: { conversationId, agentType, ephemeral, draft, contextArea: mode },
+  }), [agentType, conversationId, draft, ephemeral, mode]);
   const sendAutomaticallyWhen = useMemo(() => ({ messages }: { messages: UIMessage[] }) => {
     const last = messages.at(-1);
     if (!last || last.role !== "assistant") return false;
@@ -159,7 +182,21 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
     autoApprovalKeyRef.current = key;
     return true;
   }, []);
-  const { messages, sendMessage, status, error, addToolApprovalResponse, setMessages } = useChat({ id: conversationId, messages: initialMessages, transport, experimental_throttle: 60, sendAutomaticallyWhen, onResponse: () => { logAiDebug({ phase: "réception", message: "HTTP response reçue" }); }, onFinish: ({ message }) => { setPendingUserText(null); void persistClientAssistantMessage(conversationId, message).catch((saveError) => console.error("[ai-chat] persistance client impossible", saveError)); clearPendingMessage(conversationId); setFailure(null); inputRef.current?.focus(); }, onError: (chatError) => { setPendingUserText(null); setFailure(describeChatError(chatError)); } });
+  const { messages, sendMessage, status, error, addToolApprovalResponse, setMessages } = useChat({ id: conversationId, messages: initialMessages, transport, experimental_throttle: 60, sendAutomaticallyWhen, onResponse: () => { logAiDebug({ phase: "réception", message: "HTTP response reçue" }); }, onFinish: ({ message }) => {
+    setPendingUserText(null);
+    if (!ephemeral) void persistClientAssistantMessage(conversationId, message)
+      .then(() => finishDraft())
+      .catch((saveError) => console.error("[ai-chat] persistance client impossible", saveError));
+    clearPendingMessage(conversationId);
+    setFailure(null);
+    inputRef.current?.focus();
+  }, onError: (chatError) => {
+    setPendingUserText(null);
+    setFailure(describeChatError(chatError));
+    if (draft && !ephemeral) void supabase.from("ai_conversations").select("id")
+      .eq("id", conversationId).maybeSingle()
+      .then(({ data }) => { if (data) void finishDraft(); });
+  } });
   const busy = status === "submitted" || status === "streaming";
   useEffect(() => { inputRef.current?.focus(); }, [conversationId]);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, status, pendingUserText]);
@@ -184,9 +221,18 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
         if (localResponse) {
           const userId = (await supabase.auth.getUser()).data.user?.id;
           if (userId && !ephemeral) {
+            if (draft) {
+              const { data: existingConversation, error: lookupError } = await supabase.from("ai_conversations").select("id").eq("id", conversationId).eq("user_id", userId).maybeSingle();
+              if (lookupError) throw lookupError;
+              if (!existingConversation) {
+                const { error: createError } = await supabase.from("ai_conversations").insert({ id: conversationId, user_id: userId, agent_type: agentType });
+                if (createError) throw createError;
+              }
+            }
             const { error: localSaveError } = await supabase.from("ai_messages").insert([{ conversation_id: conversationId, user_id: userId, role: "user", plain_text: messageText, parts: [{ type: "text", text: messageText }] }, { conversation_id: conversationId, user_id: userId, role: "assistant", plain_text: localResponse, parts: [{ type: "text", text: localResponse }] }]);
             if (localSaveError) throw localSaveError;
             await supabase.from("ai_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId).eq("user_id", userId);
+            await finishDraft();
           }
           setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", parts: [{ type: "text", text: messageText }] }, { id: crypto.randomUUID(), role: "assistant", parts: [{ type: "text", text: localResponse }] }]);
           clearPendingMessage(conversationId);
@@ -285,10 +331,10 @@ function ToolPart({ part, onApproval }: { part: Record<string, unknown>; onAppro
 }
 
 function ConversationHistory({ activeId, agentType, onNavigate }: { activeId: string; agentType: AgentType; onNavigate?: () => void }) {
-  const navigate = useNavigate(); const list = useServerFn(listAiConversations); const create = useServerFn(createAiConversation); const update = useServerFn(updateAiConversation); const remove = useServerFn(deleteAiConversation); const [rows, setRows] = useState<AiConversation[]>([]);
+  const navigate = useNavigate(); const list = useServerFn(listAiConversations); const update = useServerFn(updateAiConversation); const remove = useServerFn(deleteAiConversation); const [rows, setRows] = useState<AiConversation[]>([]);
   const refresh = async () => setRows((await list({ data: { agentType } })) as AiConversation[]);
   useEffect(() => { void refresh(); }, [agentType]);
   const goToConversation = async (id: string) => { await navigate({ to: "/ai/$agentType/$conversationId", params: { agentType, conversationId: id } }); onNavigate?.(); };
-  const newConversation = async () => { const row = await create({ data: { agentType } }); await goToConversation(row.id); };
-  return <div className="h-full flex flex-col"><div className="flex items-center justify-between px-1 pb-3"><div className="font-medium flex items-center gap-2"><History className="size-4" />Conversations</div><Button size="icon" variant="ghost" onClick={() => void newConversation()} aria-label="Nouvelle conversation"><Plus className="size-4" /></Button></div><div className="flex-1 min-h-0 overflow-y-auto space-y-1">{rows.map((row) => <div key={row.id} className={`group flex items-center rounded-xl ${row.id === activeId ? "bg-primary/10 text-foreground" : "hover:bg-muted/50 text-muted-foreground"}`}><Button variant="ghost" className="flex-1 min-w-0 justify-start font-normal" onClick={() => void goToConversation(row.id)}>{row.is_starred && <Star className="size-3.5 fill-current text-amber-500 shrink-0" />}<span className="truncate">{row.title}</span></Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-8 opacity-60 group-hover:opacity-100"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={async () => { await update({ data: { id: row.id, isStarred: !row.is_starred } }); await refresh(); }}><Star />{row.is_starred ? "Retirer des favoris" : "Ajouter aux favoris"}</DropdownMenuItem><DropdownMenuItem onClick={async () => { await update({ data: { id: row.id, isArchived: true } }); await refresh(); }}><Archive />Archiver</DropdownMenuItem><DropdownMenuItem className="text-destructive" onClick={async () => { await remove({ data: { id: row.id } }); const remaining = rows.filter((item) => item.id !== row.id); if (row.id === activeId) { const next = remaining[0] ?? await create({ data: { agentType } }); await goToConversation(next.id); } else await refresh(); }}><Trash2 />Supprimer</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>)}</div><Button variant="outline" className="mt-3" onClick={() => void navigate({ to: "/ai-activity" })}><Sparkles className="size-4 mr-2" />Historique des actions</Button></div>;
+  const newConversation = async () => { const id = crypto.randomUUID(); await navigate({ to: "/ai/$agentType/$conversationId", params: { agentType, conversationId: id }, search: { draft: true } }); onNavigate?.(); };
+  return <div className="h-full flex flex-col"><div className="flex items-center justify-between px-1 pb-3"><div className="font-medium flex items-center gap-2"><History className="size-4" />Conversations</div><Button size="icon" variant="ghost" onClick={() => void newConversation()} aria-label="Nouvelle conversation"><Plus className="size-4" /></Button></div><div className="flex-1 min-h-0 overflow-y-auto space-y-1">{rows.map((row) => <div key={row.id} className={`group flex items-center rounded-xl ${row.id === activeId ? "bg-primary/10 text-foreground" : "hover:bg-muted/50 text-muted-foreground"}`}><Button variant="ghost" className="flex-1 min-w-0 justify-start font-normal" onClick={() => void goToConversation(row.id)}>{row.is_starred && <Star className="size-3.5 fill-current text-amber-500 shrink-0" />}<span className="truncate">{row.title}</span></Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-8 opacity-60 group-hover:opacity-100"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={async () => { await update({ data: { id: row.id, isStarred: !row.is_starred } }); await refresh(); }}><Star />{row.is_starred ? "Retirer des favoris" : "Ajouter aux favoris"}</DropdownMenuItem><DropdownMenuItem onClick={async () => { await update({ data: { id: row.id, isArchived: true } }); await refresh(); }}><Archive />Archiver</DropdownMenuItem><DropdownMenuItem className="text-destructive" onClick={async () => { await remove({ data: { id: row.id } }); const remaining = rows.filter((item) => item.id !== row.id); if (row.id === activeId) { const next = remaining[0]; if (next) await goToConversation(next.id); else { const id = crypto.randomUUID(); await navigate({ to: "/ai/$agentType/$conversationId", params: { agentType, conversationId: id }, search: { draft: true } }); onNavigate?.(); } } else await refresh(); }}><Trash2 />Supprimer</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>)}</div><Button variant="outline" className="mt-3" onClick={() => void navigate({ to: "/ai-activity" })}><Sparkles className="size-4 mr-2" />Historique des actions</Button></div>;
 }
