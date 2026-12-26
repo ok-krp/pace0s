@@ -131,13 +131,37 @@ async function stableNutritionItemKey(baseKey: string, item: Pick<NutritionBatch
   const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `${baseKey}:item:${fingerprint}`;
 }
+function aggregateNutritionComponents(components: NutritionComponent[]) {
+  const grouped = new Map<string, NutritionComponent>();
+  const numericFields = ["kcal", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g", "sodium_mg", "salt_g", "sat_fat_g", "iron_mg", "calcium_mg", "vit_c_mg"] as const;
+  for (const component of components) {
+    const key = normalizeFoodName(component.name);
+    const current = grouped.get(key);
+    if (!current) {
+      grouped.set(key, { ...component, missing_nutrients: [...new Set(component.missing_nutrients ?? [])] });
+      continue;
+    }
+    current.grams += component.grams;
+    for (const field of numericFields) {
+      const currentValue = current[field];
+      const incomingValue = component[field];
+      (current as Record<string, unknown>)[field] = currentValue === undefined || incomingValue === undefined
+        ? undefined
+        : Number(currentValue) + Number(incomingValue);
+    }
+    current.missing_nutrients = [...new Set([...(current.missing_nutrients ?? []), ...(component.missing_nutrients ?? [])])];
+  }
+  return [...grouped.values()];
+}
+
 function aggregateNutritionItems(items: NutritionBatchItem[]) {
   const grouped = new Map<string, NutritionBatchItem>();
+  const optionalFields = ["fiber_g", "sugar_g", "sodium_mg", "salt_g", "sat_fat_g", "iron_mg", "calcium_mg", "vit_c_mg"] as const;
   for (const item of items) {
     const key = `${normalizeFoodName(item.name)}::${normalizeFoodName(item.meal)}`;
     const current = grouped.get(key);
     if (!current) {
-      grouped.set(key, { ...item, components: item.components ? [...item.components] : undefined });
+      grouped.set(key, { ...item, components: item.components ? [...item.components] : undefined, missing_nutrients: [...new Set(item.missing_nutrients ?? [])] });
       continue;
     }
     current.grams += item.grams;
@@ -145,10 +169,13 @@ function aggregateNutritionItems(items: NutritionBatchItem[]) {
     current.protein_g += item.protein_g;
     current.carbs_g += item.carbs_g;
     current.fat_g += item.fat_g;
-    current.fiber_g = current.fiber_g === undefined || item.fiber_g === undefined ? undefined : current.fiber_g + item.fiber_g;
-    current.sugar_g = current.sugar_g === undefined || item.sugar_g === undefined ? undefined : current.sugar_g + item.sugar_g;
-    current.sodium_mg = current.sodium_mg === undefined || item.sodium_mg === undefined ? undefined : current.sodium_mg + item.sodium_mg;
-    current.components = [...(current.components ?? []), ...(item.components ?? [])];
+    for (const field of optionalFields) {
+      const a = current[field];
+      const b = item[field];
+      current[field] = a === undefined || b === undefined ? undefined : a + b;
+    }
+    current.missing_nutrients = [...new Set([...(current.missing_nutrients ?? []), ...(item.missing_nutrients ?? [])])];
+    current.components = aggregateNutritionComponents([...(current.components ?? []), ...(item.components ?? [])]);
   }
   return [...grouped.values()];
 }
