@@ -40,6 +40,7 @@ class DashboardSnapshot {
     required this.focusByDay,
     required this.routineDoneByDay,
     required this.weightByDay,
+    this.kcalActiveByDay = const {},
   });
 
   final String today;
@@ -62,6 +63,7 @@ class DashboardSnapshot {
   final Map<String, double> focusByDay;
   final Map<String, int> routineDoneByDay;
   final Map<String, double> weightByDay;
+  final Map<String, double> kcalActiveByDay;
 
   double _clamp01(double value) => value.clamp(0, 1).toDouble();
 
@@ -89,6 +91,8 @@ class DashboardSnapshot {
     final progress = day == today
         ? (elapsed / Duration.millisecondsPerDay).clamp(0.1, 1.0).toDouble()
         : 1.0;
+    final burned = day == today ? (kcalActiveByDay[day] ?? 0) : 0;
+    final kcalTarget = goals.kcal + (burned > 250 ? (burned * 0.6).roundToDouble() : 0);
     final routineDone = routineDoneByDay[day] ?? 0;
     final expectedRoutine = routineTotal > 0 ? routineTotal * progress : 0.0;
 
@@ -100,7 +104,7 @@ class DashboardSnapshot {
 
     return (_scoreSleep(sleepByDay[day]) * 25 +
             _scoreAgainstExpected(waterByDay[day], goals.waterMl, progress) * 20 +
-            _scoreAgainstExpected(kcalByDay[day], goals.kcal, progress) * 20 +
+            _scoreAgainstExpected(kcalByDay[day], kcalTarget, progress) * 20 +
             routineScore * 20 +
             _scoreAgainstExpected(focusByDay[day], 240, progress) * 15)
         .round();
