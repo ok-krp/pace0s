@@ -22,6 +22,7 @@ export type OFFProduct = {
   additives: string[];
   allergens: string[];
   missing_nutrients: string[];
+  missing_core_nutrients: string[];
 };
 
 export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct | null> {
@@ -33,6 +34,12 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
   const n = p.nutriments ?? {};
   const num = (k: string) => Number(n[k]) || 0;
   const has = (k: string) => n[k] !== undefined && n[k] !== null && Number.isFinite(Number(n[k]));
+  const missing_core_nutrients = [
+    ...(!has("energy-kcal_100g") && !has("energy-kj_100g") ? ["kcal"] : []),
+    ...(!has("proteins_100g") ? ["protein"] : []),
+    ...(!has("carbohydrates_100g") ? ["carbs"] : []),
+    ...(!has("fat_100g") ? ["fat"] : []),
+  ];
   const missing_nutrients = [
     ...(!has("fiber_100g") ? ["fiber"] : []),
     ...(!has("sugars_100g") ? ["sugar"] : []),
@@ -48,7 +55,7 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
     name: p.product_name || "Produit inconnu",
     brand: p.brands || "",
     image_url: p.image_url ?? null,
-    kcal: num("energy-kcal_100g"),
+    kcal: has("energy-kcal_100g") ? num("energy-kcal_100g") : has("energy-kj_100g") ? num("energy-kj_100g") / 4.184 : 0,
     protein_g: num("proteins_100g"),
     carbs_g: num("carbohydrates_100g"),
     fat_g: num("fat_100g"),
@@ -66,6 +73,7 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
     additives: (p.additives_tags ?? []).map((x: string) => x.replace("en:", "")),
     allergens: (p.allergens_tags ?? []).map((x: string) => x.replace("en:", "")),
     missing_nutrients,
+    missing_core_nutrients,
   };
 }
 
@@ -223,7 +231,7 @@ export async function findProductNutritionByName(query: string): Promise<OFFName
         name: best.name,
         brand: best.brand,
         grams: 100,
-        kcal: value("energy-kcal_100g"),
+        kcal: has("energy-kcal_100g") ? value("energy-kcal_100g") : has("energy-kj_100g") ? value("energy-kj_100g") / 4.184 : 0,
         protein_g: value("proteins_100g"),
         carbs_g: value("carbohydrates_100g"),
         fat_g: value("fat_100g"),
