@@ -20,7 +20,7 @@ type Nutrition = { kcal: number; p: number; c: number; f: number };
  * A dashboard shortcut may navigate to the owning module, but it must never
  * mutate that module's data. This gives every domain one authoritative editor.
  */
-export function DashboardDialogs({ open, onOpenChange }: { open: DashDialog; onOpenChange: (v: DashDialog) => void }) {
+export function DashboardDialogs({ open, onOpenChange, kcalActive = 0 }: { open: DashDialog; onOpenChange: (v: DashDialog) => void; kcalActive?: number }) {
   const navigate = useNavigate();
   const close = () => onOpenChange(null);
 
@@ -41,13 +41,13 @@ export function DashboardDialogs({ open, onOpenChange }: { open: DashDialog; onO
   return (
     <Dialog open={open === "score"} onOpenChange={(v) => !v && close()}>
       <DialogContent className="max-w-md">
-        {open === "score" && <ScoreDetails />}
+        {open === "score" && <ScoreDetails kcalActive={kcalActive} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ScoreDetails() {
+function ScoreDetails({ kcalActive }: { kcalActive: number }) {
   const [sleep] = useLocalState<Record<string, SleepEntry>>("pace.sleep", {});
   const [water] = useLocalState<Record<string, number>>("pace.water", {});
   const [nutrition] = useLocalState<Record<string, Nutrition>>("pace.nutrition.totals", {});
@@ -88,11 +88,12 @@ function ScoreDetails() {
     const k = nutrition[d]?.kcal ?? null;
     const r = (routines[d] ?? []).length;
     const wm = work[d] ?? null;
+    const kcalTarget = goals.kcal + (d === today && kcalActive > 250 ? Math.round(kcalActive * 0.6) : 0);
     const expectedRoutine = allRoutines.length * progress;
     return Math.round(
       scoreSleep(s) * 25 +
       scoreAgainstExpected(w, goals.waterMl, progress) * 20 +
-      scoreAgainstExpected(k, goals.kcal, progress) * 20 +
+      scoreAgainstExpected(k, kcalTarget, progress) * 20 +
       routineScoreFor(r, expectedRoutine) * 20 +
       scoreAgainstExpected(wm, 240, progress) * 15,
     );
@@ -112,11 +113,11 @@ function ScoreDetails() {
     return [
       { key: "sommeil", label: "Sommeil", pts: Math.round(scoreSleep(s) * 25), max: 25, detail: `${formatSleepDuration(s)} / 8h` },
       { key: "eau", label: "Hydratation", pts: Math.round(scoreAgainstExpected(w, goals.waterMl, progressAt(today)) * 20), max: 20, detail: `${(w / 1000).toFixed(1)}L / ${(goals.waterMl / 1000).toFixed(1)}L` },
-      { key: "kcal", label: "Nutrition", pts: Math.round(scoreAgainstExpected(k, goals.kcal, progressAt(today)) * 20), max: 20, detail: `${k} / ${goals.kcal} kcal` },
+      { key: "kcal", label: "Nutrition", pts: Math.round(scoreAgainstExpected(k, goals.kcal + (kcalActive > 250 ? Math.round(kcalActive * 0.6) : 0), progressAt(today)) * 20), max: 20, detail: `${k} / ${goals.kcal + (kcalActive > 250 ? Math.round(kcalActive * 0.6) : 0)} kcal` },
       { key: "routine", label: "Routine", pts: Math.round(routineScoreFor(r, allRoutines.length * progressAt(today)) * 20), max: 20, detail: `${r} / ${Math.max(allRoutines.length, 1)}` },
       { key: "focus", label: "Focus", pts: Math.round(scoreAgainstExpected(wm, 240, progressAt(today)) * 15), max: 15, detail: `${Math.floor(wm / 60)}h ${wm % 60}m / 4h` },
     ];
-  }, [sleep, water, nutrition, routines, work, allRoutines, goals, today]);
+  }, [sleep, water, nutrition, routines, work, allRoutines, goals, today, kcalActive]);
 
   const suggestions = parts.filter((p) => p.pts < p.max).sort((a, b) => (b.max - b.pts) - (a.max - a.pts)).slice(0, 3).map((p) => {
     const map: Record<string, string> = {
