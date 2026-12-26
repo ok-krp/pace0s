@@ -422,7 +422,10 @@ export function useWallpaper() {
         return saveLocally();
       }
     },
-    reset: () => {\n      if ("kind" in choice && choice.kind === "custom" && "localId" in choice) void deleteLocalWallpaper(choice.localId);\n      setChoice(DEFAULT);\n    },
+    reset: () => {
+      if ("kind" in choice && choice.kind === "custom" && "localId" in choice) void deleteLocalWallpaper(choice.localId);
+      setChoice(DEFAULT);
+    },
   };
 }
 
