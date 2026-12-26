@@ -144,11 +144,11 @@ function NutritionPage() {
     try {
       if (pending.kind === "barcode") {
         const factor = pending.grams / 100;
-        const missing = new Set(pending.product.missing_nutrients);
-        let fiber = pending.product.fiber_g * factor;
-        let sugar = pending.product.sugar_g * factor;
-        let sodium = pending.product.sodium_mg * factor;
-        let salt = pending.product.salt_g * factor;
+        const missing = new Set(pending.product.missing_nutrients ?? []);
+        let fiber = Number(pending.product.fiber_g ?? 0) * factor;
+        let sugar = Number(pending.product.sugar_g ?? 0) * factor;
+        let sodium = Number(pending.product.sodium_mg ?? 0) * factor;
+        let salt = Number(pending.product.salt_g ?? 0) * factor;
         let enrichment: Record<string, unknown> | undefined;
         if (missing.size) {
           try {
@@ -158,7 +158,7 @@ function NutritionPage() {
               if (missing.has("fiber")) { fiber = values.fiber_g; missing.delete("fiber"); }
               if (missing.has("sugar")) { sugar = values.sugar_g; missing.delete("sugar"); }
               if (missing.has("sodium")) { sodium = values.sodium_mg; missing.delete("sodium"); }
-              if (missing.has("salt") && sodium > 0) { salt = sodium * 0.0025; missing.delete("salt"); }
+              if (missing.has("salt") && !missing.has("sodium")) { salt = sodium * 0.0025; missing.delete("salt"); }
               enrichment = { source: reference.source, confidence: reference.confidence, version: reference.version };
             }
           } catch (referenceError) {
