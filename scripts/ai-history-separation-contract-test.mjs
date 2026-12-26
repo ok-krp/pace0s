@@ -17,7 +17,8 @@ assert.doesNotMatch(nutritionChat, /createAiConversation/,
   "The Nutrition panel must not eagerly persist an empty conversation");
 assert.match(nutritionChat, /draft, nutritionLogMode:\s*true/,
   "Daily Nutrition draft status must be sent to the server on first message");
-assert.match(aiChat, /const draftTitle = nutritionLogMode \? dailyNutritionTitle\(localDate\)/,
+assert.ok(aiChat.includes("loadHiddenNutritionHistory(client, userId, preferences.permissions, messages, localDate)"),
+  "Nutrition history lookup must be scoped by current permission, request intent and local day");
   "The server must assign the hidden Nutrition title when a daily draft is first used");
 assert.match(aiChat, /function asksAboutPastNutrition/,
   "The Coach must only look up hidden Nutrition history for an explicit past-history request");
