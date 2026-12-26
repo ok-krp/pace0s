@@ -126,7 +126,7 @@ export function MobileTopBar() {
   const current = getNavItem(path)?.label ?? "Pace";
 
   return <>
-    <header className="xl:hidden sticky top-0 z-[120] flex items-center gap-2 mx-3 mt-[max(0.5rem,env(safe-area-inset-top))] mb-1 px-3 py-2 glass-card rounded-2xl border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)]">
+    <header className="xl:hidden sticky top-0 z-[120] flex items-center gap-2 mx-3 mt-[max(0.5rem,env(safe-area-inset-top))] mb-1 px-3 py-3 glass-card rounded-xl border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)]">
       <button
         type="button"
         className={`relative z-[130] size-10 ${interactiveRing}`}
@@ -246,14 +246,14 @@ export function MobileTabBar() {
 
   return (
     <nav className="xl:hidden fixed bottom-0 inset-x-0 z-50 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none select-none">
-      <div className="glass-card pointer-events-auto mx-auto max-w-md rounded-3xl px-2 py-1.5">
+      <div className="pace-mobile-tab-shell glass-card pointer-events-auto mx-auto max-w-md rounded-xl px-2 py-1.5">
         <div className="grid grid-flow-col auto-cols-[minmax(3.5rem,1fr)] gap-1 overflow-x-auto">
           {bottom.map((to, index) => {
             const it = getNavItem(to);
             if (!it) return null;
             const active = path === to;
             const Icon = it.icon;
-            const className = `flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-2xl text-[9px] leading-tight shrink-0 min-w-0 min-h-12 touch-none transition-[transform,opacity,background,color] duration-150 ${interactiveRing} ${dragging === index ? "scale-110 opacity-70 bg-primary/10 shadow-lg" : pressed === index ? "scale-[0.98]" : ""} ${active ? "text-primary bg-[color-mix(in_oklab,var(--primary)_14%,transparent)]" : "text-muted-foreground"}`;
+            const className = `flex flex-1 min-w-[4rem] flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-xl text-[9px] leading-tight min-h-12 touch-none transition-[transform,opacity,background,color] duration-150 ${interactiveRing} ${dragging === index ? "scale-110 opacity-70 bg-primary/10 shadow-lg" : pressed === index ? "scale-[0.98]" : ""} ${active ? "text-primary bg-[color-mix(in_oklab,var(--primary)_14%,transparent)]" : "text-muted-foreground"}`;
             const onClick = (event: React.MouseEvent) => {
               if (suppressClick.current) {
                 event.preventDefault();
