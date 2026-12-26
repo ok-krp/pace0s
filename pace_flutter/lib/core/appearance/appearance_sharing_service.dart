@@ -103,11 +103,7 @@ class AppearanceSharingService extends ChangeNotifier {
       return const {'id': 'default'};
     }
 
-    const presets = {
-      'default',
-      'mist',
-      'slate',
-    };
+    const presets = {'default'};
     final id = record['id'];
     if (id is String && presets.contains(id)) return {'id': id};
     return const {'id': 'default'};
