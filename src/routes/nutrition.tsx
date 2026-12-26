@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useUserGoals } from "@/hooks/use-user-goals";
 import { useNutritionCols, NUT_COLS, type NutCol } from "@/hooks/use-nutrition-cols";
 import { addNutritionItem, currentNutritionAccountId, deletePersistedNutritionItem, isNutritionDeviceSyncEnabled, refreshNutritionFromFoodLog, subscribeNutritionFoodLogChanges, type NutritionItem } from "@/lib/nutrition-log";
@@ -33,6 +33,31 @@ import { calculateNutrition, findNutritionReference } from "@/lib/nutrition-engi
 const searchSchema = z.object({ tab: z.enum(["nutrition", "recipes", "water"]).optional() });
 export const Route = createFileRoute("/nutrition")({ head: () => ({ meta: [{ title: "Nutrition — Pace" }, { name: "description", content: "Nutrition, recettes et hydratation." }] }), validateSearch: searchSchema, component: NutritionPage });
 type Item = NutritionItem;
+type NutritionComponent = { name: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; sat_fat_g?: number; salt_g?: number; iron_mg?: number; calcium_mg?: number; vit_c_mg?: number };
+function readNutritionComponents(item: Item): NutritionComponent[] {
+  const raw = item.meta?.ai_components;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((value): value is NutritionComponent => {
+    if (!value || typeof value !== "object") return false;
+    const entry = value as Record<string, unknown>;
+    return typeof entry.name === "string" && typeof entry.grams === "number" &&
+      typeof entry.kcal === "number" && typeof entry.protein_g === "number" &&
+      typeof entry.carbs_g === "number" && typeof entry.fat_g === "number";
+  });
+}
+const COMPONENT_FIELD: Record<NutCol, keyof NutritionComponent> = {
+  kcal: "kcal", protein: "protein_g", carbs: "carbs_g", fat: "fat_g",
+  sat_fat: "sat_fat_g", sugar: "sugar_g", fiber: "fiber_g", salt: "salt_g",
+  sodium: "sodium_mg", iron: "iron_mg", calcium: "calcium_mg", vit_c: "vit_c_mg",
+};
+const MISSING_FIELD: Partial<Record<NutCol, string>> = {
+  sat_fat: "sat_fat", sugar: "sugar", fiber: "fiber", salt: "salt", sodium: "sodium",
+  iron: "iron", calcium: "calcium", vit_c: "vit_c",
+};
+function formatNutrient(value: unknown, missing = false): string {
+  if (missing || value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  return Number(value).toFixed(1);
+}
 const COL_FIELD: Record<NutCol, keyof Item> = { kcal: "kcal", protein: "p", carbs: "c", fat: "f", sat_fat: "sat", sugar: "sugar", fiber: "fiber", salt: "salt", sodium: "sodium", iron: "iron", calcium: "calcium", vit_c: "vitC" };
 const MEALS = ["Petit déjeuner", "Déjeuner", "Goûter", "Dîner", "Collation"];
 function NutritionPage() {
@@ -253,6 +278,7 @@ function NutritionLogView() {
   const [items, setItems] = useDomainState<Record<string, Item[]>>("nutrition.items", {}); const [totals, setTotals] = useDomainState<Record<string, { kcal: number; p: number; c: number; f: number }>>("nutrition.totals", {}); const [cols] = useNutritionCols(); const goals = useUserGoals(); const goal = goals.kcal; const today = todayKey(); const list = items[today] ?? [];
   const [meal, setMeal] = useState("Petit déjeuner"); const [name, setName] = useState(""); const [ingredientsText, setIngredientsText] = useState(""); const [fields, setFields] = useState<Record<NutCol, string>>(Object.fromEntries(NUT_COLS.map((c) => [c.key, ""])) as Record<NutCol, string>); const setField = (k: NutCol, v: string) => setFields((p) => ({ ...p, [k]: v }));
   const recompute = (arr: Item[]) => arr.reduce((a, x) => ({ kcal: a.kcal + x.kcal, p: a.p + x.p, c: a.c + x.c, f: a.f + x.f }), { kcal: 0, p: 0, c: 0, f: 0 });
+  const [detailMetric, setDetailMetric] = useState<NutCol | null>(null);
   const [saving, setSaving] = useState(false);
   const add = async () => {
     if (!name.trim() || (!fields.kcal && !ingredientsText.trim()) || saving) return;
@@ -333,6 +359,94 @@ function NutritionLogView() {
       }
     })();
   };
-  const t = totals[today] ?? { kcal: 0, p: 0, c: 0, f: 0 }; const meals = ["Petit déjeuner", "Déjeuner", "Goûter", "Dîner"]; const activeCols: NutCol[] = cols.includes("kcal") ? cols : ["kcal", ...cols]; const sumCol = (arr: Item[], k: NutCol) => arr.reduce((s, x) => s + (Number(x[COL_FIELD[k]] as number | undefined) || 0), 0);
-  return <div><div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4"><StatCard label="Calories" value={t.kcal} unit={`/ ${goal}`} icon={<Apple className="size-4" />} delta={((t.kcal - goal) / goal) * 100} /><StatCard label="Protéines" value={t.p.toFixed(0)} unit="g" /><StatCard label="Glucides" value={t.c.toFixed(0)} unit="g" /><StatCard label="Lipides" value={t.f.toFixed(0)} unit="g" /></div><motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl glass-card p-4 mb-4"><div className="grid md:grid-cols-3 gap-2 mb-2"><Input placeholder="Nom du plat" value={name} onChange={(e) => setName(e.target.value)} className="md:col-span-2" /><Select value={meal} onValueChange={setMeal}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{meals.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div><Textarea placeholder="Ingrédients facultatifs, un par ligne : Poulet 150 g&#10;Riz 120 g" value={ingredientsText} onChange={(e) => setIngredientsText(e.target.value)} rows={3} className="mb-2" /><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <Input key={k} placeholder={`${meta.label} (${meta.unit})`} type="number" value={fields[k]} onChange={(e) => setField(k, e.target.value)} />; })}</div><div className="flex justify-between items-center mt-3 flex-wrap gap-2"><div className="text-xs text-muted-foreground">Objectif : {goal} kcal · {activeCols.length} colonnes</div><Button onClick={add} disabled={saving || (!name.trim()) || (!fields.kcal && !ingredientsText.trim())} className="rounded-xl"><Plus className="size-4 mr-1" />{saving ? "Enregistrement…" : "Ajouter le plat"}</Button></div></motion.div><div className="space-y-3 pb-24 md:pb-4">{meals.map((m) => { const sub = list.filter((x) => x.meal === m); if (sub.length === 0) return null; return <div key={m} className="rounded-2xl glass-card overflow-hidden"><div className="px-4 py-3 border-b border-border flex justify-between items-center bg-muted/30 flex-wrap gap-2"><div className="font-medium">{m}</div><div className="text-xs text-muted-foreground flex flex-wrap gap-3">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <span key={k}>{Math.round(sumCol(sub, k))} {meta.unit}</span>; })}</div></div><ul className="divide-y divide-border">{sub.map((x) => <li key={x.id} className="px-4 py-3 flex justify-between items-center group gap-3"><div className="min-w-0"><div className="text-sm font-medium truncate">{x.name}</div><div className="text-xs text-muted-foreground truncate">{activeCols.filter((k) => k !== "kcal").map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; const v = Number(x[COL_FIELD[k]] as number | undefined) || 0; return `${meta.label.split(" ")[0]} ${v.toFixed(1)}${meta.unit}`; }).join(" · ")}</div></div><div className="flex items-center gap-3 shrink-0"><span className="text-sm font-medium">{x.kcal} kcal</span><button onClick={() => remove(x.id)} aria-label={`Supprimer ${x.name}`} className="text-muted-foreground hover:text-destructive opacity-60 group-hover:opacity-100 transition"><Trash2 className="size-4" /></button></div></li>)}</ul></div>; })}{list.length === 0 && <div className="text-center py-10 text-muted-foreground text-sm">Aucun aliment aujourd'hui. Ajoute un repas ou scanne un code-barres.</div>}</div></div>;
+  const t = totals[today] ?? { kcal: 0, p: 0, c: 0, f: 0 };
+  const meals = ["Petit déjeuner", "Déjeuner", "Goûter", "Dîner"];
+  const activeCols: NutCol[] = cols.includes("kcal") ? cols : ["kcal", ...cols];
+  const sumCol = (arr: Item[], k: NutCol) => arr.reduce((sum, item) => sum + (Number(item[COL_FIELD[k]] as number | undefined) || 0), 0);
+  const metricLabel = detailMetric ? NUT_COLS.find((column) => column.key === detailMetric)?.label ?? "Détail nutritionnel" : "Détail nutritionnel";
+  const itemValue = (item: Item, key: NutCol) => {
+    const missing = Array.isArray(item.meta?.missing_nutrients) ? item.meta.missing_nutrients as string[] : [];
+    const missingKey = MISSING_FIELD[key];
+    return formatNutrient(item[COL_FIELD[key]], Boolean(missingKey && missing.includes(missingKey)));
+  };
+  const componentValue = (component: NutritionComponent, key: NutCol) => formatNutrient(component[COMPONENT_FIELD[key]]);
+  return <div>
+    <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+      <button type="button" className="text-left" onClick={() => setDetailMetric("kcal")} aria-label="Détail des calories"><StatCard label="Calories" value={t.kcal} unit={`/ ${goal}`} icon={<Apple className="size-4" />} delta={((t.kcal - goal) / goal) * 100} /></button>
+      <button type="button" className="text-left" onClick={() => setDetailMetric("protein")} aria-label="Détail des protéines"><StatCard label="Protéines" value={t.p.toFixed(0)} unit="g" /></button>
+      <button type="button" className="text-left" onClick={() => setDetailMetric("carbs")} aria-label="Détail des glucides"><StatCard label="Glucides" value={t.c.toFixed(0)} unit="g" /></button>
+      <button type="button" className="text-left" onClick={() => setDetailMetric("fat")} aria-label="Détail des lipides"><StatCard label="Lipides" value={t.f.toFixed(0)} unit="g" /></button>
+    </div><motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl glass-card p-4 mb-4"><div className="grid md:grid-cols-3 gap-2 mb-2"><Input placeholder="Nom du plat" value={name} onChange={(e) => setName(e.target.value)} className="md:col-span-2" /><Select value={meal} onValueChange={setMeal}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{meals.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div><Textarea placeholder="Ingrédients facultatifs, un par ligne : Poulet 150 g&#10;Riz 120 g" value={ingredientsText} onChange={(e) => setIngredientsText(e.target.value)} rows={3} className="mb-2" /><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <Input key={k} placeholder={`${meta.label} (${meta.unit})`} type="number" value={fields[k]} onChange={(e) => setField(k, e.target.value)} />; })}</div><div className="flex justify-between items-center mt-3 flex-wrap gap-2"><div className="text-xs text-muted-foreground">Objectif : {goal} kcal · {activeCols.length} colonnes</div><Button onClick={add} disabled={saving || (!name.trim()) || (!fields.kcal && !ingredientsText.trim())} className="rounded-xl"><Plus className="size-4 mr-1" />{saving ? "Enregistrement…" : "Ajouter le plat"}</Button></div></motion.div><div className="space-y-3 pb-24 md:pb-4">
+      {meals.map((mealName) => {
+        const mealItems = list.filter((item) => item.meal === mealName);
+        if (!mealItems.length) return null;
+        return <div key={mealName} className="rounded-2xl glass-card overflow-hidden">
+          <div className="px-4 py-3 border-b border-border flex justify-between items-center bg-muted/30 flex-wrap gap-2">
+            <div className="font-medium">{mealName}</div>
+            <div className="text-xs text-muted-foreground flex flex-wrap gap-3">
+              {activeCols.map((key) => { const column = NUT_COLS.find((entry) => entry.key === key)!; return <span key={key}>{Math.round(sumCol(mealItems, key))} {column.unit}</span>; })}
+            </div>
+          </div>
+          <ul className="divide-y divide-border">
+            {mealItems.map((item) => {
+              const components = readNutritionComponents(item);
+              const ingredientNames = Array.isArray(item.meta?.ingredient_names) ? (item.meta.ingredient_names as unknown[]).filter((value): value is string => typeof value === "string") : [];
+              const missingIngredients = Array.isArray(item.meta?.missing_ingredients) ? (item.meta.missing_ingredients as unknown[]).filter((value): value is string => typeof value === "string") : [];
+              const offIngredients = typeof item.meta?.off_ingredients === "string" ? item.meta.off_ingredients : "";
+              const hasDetails = components.length > 0 || ingredientNames.length > 0 || Boolean(offIngredients);
+              return <li key={item.id} className="px-4 py-3 group">
+                <div className="flex justify-between items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium truncate">{item.name}</div>
+                    <div className="text-xs text-muted-foreground truncate">
+                      {activeCols.filter((key) => key !== "kcal").map((key) => { const column = NUT_COLS.find((entry) => entry.key === key)!; return column.label.split(" ")[0] + " " + itemValue(item, key) + column.unit; }).join(" · ")}
+                    </div>
+                    {hasDetails && <details className="mt-2 text-xs">
+                      <summary className="cursor-pointer select-none text-primary font-medium">Composition et ingrédients {components.length ? "(" + components.length + ")" : ""}</summary>
+                      {components.length > 0 ? <div className="mt-2 overflow-x-auto">
+                        <table className="w-full min-w-[34rem] text-left">
+                          <thead><tr className="text-muted-foreground">{["Ingrédient", "Grammes", ...activeCols.map((key) => NUT_COLS.find((entry) => entry.key === key)?.label ?? key)].map((label) => <th key={label} className="px-2 py-1 font-medium">{label}</th>)}</tr></thead>
+                          <tbody>{components.map((component, index) => <tr key={component.name + index} className="border-t border-border/50">
+                            <td className="px-2 py-1.5 font-medium">{component.name}</td><td className="px-2 py-1.5">{formatNutrient(component.grams)} g</td>
+                            {activeCols.map((key) => <td key={key} className="px-2 py-1.5">{componentValue(component, key)}</td>)}
+                          </tr>)}</tbody>
+                        </table>
+                      </div> : ingredientNames.length > 0 ? <ul className="mt-2 list-disc pl-5">{ingredientNames.map((name, index) => <li key={name + index}>{name}</li>)}</ul> : <p className="mt-2 text-muted-foreground">{offIngredients}</p>}
+                      {missingIngredients.length > 0 && <p className="mt-2 text-amber-600">Référence nutritionnelle manquante : {missingIngredients.join(", ")}.</p>}
+                      {Array.isArray(item.meta?.missing_nutrients) && (item.meta.missing_nutrients as unknown[]).length > 0 && <p className="mt-1 text-muted-foreground">Nutriments non disponibles : {(item.meta.missing_nutrients as string[]).join(", ")}. Ils ne sont pas assimilés à zéro.</p>}
+                    </details>}
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="text-sm font-medium">{item.kcal} kcal</span>
+                    <button onClick={() => remove(item.id)} aria-label={`Supprimer ${item.name}`} className="text-muted-foreground hover:text-destructive opacity-60 group-hover:opacity-100 transition"><Trash2 className="size-4" /></button>
+                  </div>
+                </div>
+              </li>;
+            })}
+          </ul>
+        </div>;
+      })}
+      {list.length === 0 && <div className="text-center py-10 text-muted-foreground text-sm">Aucun aliment aujourd'hui. Ajoute un repas ou scanne un code-barres.</div>}
+    </div>
+    <Dialog open={detailMetric !== null} onOpenChange={(open) => { if (!open) setDetailMetric(null); }}>
+      <DialogContent className="max-w-5xl max-h-[85dvh] overflow-hidden flex flex-col">
+        <DialogHeader><DialogTitle>Détail — {metricLabel}</DialogTitle><DialogDescription>Tous les champs nutritionnels sélectionnés dans tes paramètres sont affichés, y compris les détails par ingrédient lorsqu’ils sont disponibles.</DialogDescription></DialogHeader>
+        <div className="min-h-0 overflow-auto">
+          <table className="w-full min-w-[42rem] text-left text-xs">
+            <thead className="sticky top-0 bg-card"><tr><th className="px-2 py-2">Plat / ingrédient</th><th className="px-2 py-2">Quantité</th>{activeCols.map((key) => <th key={key} className="px-2 py-2">{NUT_COLS.find((entry) => entry.key === key)?.label}</th>)}</tr></thead>
+            <tbody>{list.map((item) => {
+              const components = readNutritionComponents(item);
+              const missing = Array.isArray(item.meta?.missing_nutrients) ? item.meta.missing_nutrients as string[] : [];
+              const grams = typeof item.meta?.grams === "number" ? item.meta.grams : null;
+              return <React.Fragment key={item.id}>
+                <tr className="border-t border-border font-semibold"><td className="px-2 py-2">{item.name}</td><td className="px-2 py-2">{grams === null ? "—" : formatNutrient(grams) + " g"}</td>{activeCols.map((key) => <td key={key} className="px-2 py-2">{itemValue(item, key)}</td>)}</tr>
+                {components.map((component, index) => <tr key={item.id + "-component-" + index} className="border-t border-border/40 text-muted-foreground"><td className="px-2 py-1.5 pl-6">{component.name}</td><td className="px-2 py-1.5">{formatNutrient(component.grams)} g</td>{activeCols.map((key) => <td key={key} className="px-2 py-1.5">{componentValue(component, key)}</td>)}</tr>)}
+                {missing.length > 0 && <tr><td colSpan={2 + activeCols.length} className="px-2 py-1 text-amber-600">Données indisponibles : {missing.join(", ")}</td></tr>}
+              </React.Fragment>;
+            })}</tbody>
+          </table>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </div>;
 }
