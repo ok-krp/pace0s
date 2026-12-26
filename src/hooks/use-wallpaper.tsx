@@ -127,7 +127,15 @@ async function deleteLocalWallpaper(id: string, ownerUserId: string | null): Pro
     const db = await openLocalWallpaperDb();
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction("wallpapers", "readwrite");
-      transaction.objectStore("wallpapers").delete(id);
+      const store = transaction.objectStore("wallpapers");
+      const getRequest = store.get(id);
+      getRequest.onsuccess = () => {
+        const row = getRequest.result as LocalWallpaperRow | undefined;
+        // Never allow a stale or tampered local preference to delete another
+        // account's IndexedDB object, even when it knows the random row ID.
+        if (row && (row.ownerUserId ?? null) === ownerUserId) store.delete(id);
+      };
+      getRequest.onerror = () => reject(getRequest.error ?? new Error("Impossible de vérifier le propriétaire du fond local."));
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error("Suppression du fond d’écran local impossible."));
       transaction.onabort = () => reject(transaction.error ?? new Error("Suppression du fond d’écran local annulée."));
