@@ -45,12 +45,13 @@ assert.equal(scoreFor(complete, today), 100,
 
 
 const scoreDetails = fs.readFileSync("src/components/DashboardDialogs.tsx", "utf8");
-assert.match(scoreDetails, /const scoreAgainstExpected = \\(value: number \\| null, target: number, progress: number\\)/,
+assert.ok(scoreDetails.includes("const scoreAgainstExpected = (value: number | null, target: number, progress: number)"),
   "The score details dialog must use the same elapsed-day progress model");
-assert.match(scoreDetails, /const routineScoreFor = \\(done: number, expected: number\\) =>\\s*done > 0 && expected > 0[\\s\\S]*: 0\\.5/,
+assert.ok(scoreDetails.includes("done > 0 && expected > 0 ? Math.max(0, Math.min(1, done / expected)) : 0.5"),
   "An untouched routine list must be neutral in the score details dialog");
-assert.match(scoreDetails, /scoreAgainstExpected\\(w, goals\\.waterMl, progress\\)/,
+assert.ok(scoreDetails.includes("scoreAgainstExpected(w, goals.waterMl, progress)"),
   "The score details dialog must scale hydration expectations by elapsed day progress");
-assert.match(scoreDetails, /scoreAgainstExpected\\(k, goals\\.kcal, progress\\)/,
+assert.ok(scoreDetails.includes("scoreAgainstExpected(k, goals.kcal, progress)"),
   "The score details dialog must scale nutrition expectations by elapsed day progress");
+
 console.log("dashboard-score-contract-test: PASS");
