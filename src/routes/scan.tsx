@@ -11,6 +11,7 @@ import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { fetchProductByBarcode, computeHealthScore, computeScore100, type OFFProduct } from "@/lib/openfoodfacts";
 import { checkRecallByBarcode, type RecallInfo } from "@/lib/rappel-conso";
 import { analyzeFoodPhoto } from "@/lib/nutrition-ai.functions";
+import { addNutritionItem, isNutritionDeviceSyncEnabled } from "@/lib/nutrition-log";
 import { sumItems, type FoodAnalysis, type FoodItem } from "@/lib/nutrition-ai.shared";
 import { FoodAnalysisEditor } from "@/components/FoodAnalysisEditor";
 import { useAuth } from "@/hooks/use-auth";
@@ -95,6 +96,8 @@ function ScanPage() {
   const [aiResult, setAiResult] = useState<AnalysisResult | null>(null);
   const [aiItems, setAiItems] = useState<FoodItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [savingToLog, setSavingToLog] = useState(false);
+  const savingToLogRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [nutCols] = useNutritionCols();
 
@@ -219,45 +222,66 @@ function ScanPage() {
   };
 
   const addProductToLog = async () => {
-    if (!product || !scoreInfo) return;
-    const f = (productGrams || 0) / 100;
-    const { error } = await supabase.from("food_log").insert({
-      user_id: user.id,
-      meal,
-      name: `${product.name}${product.brand ? ` · ${product.brand}` : ""} (${productGrams}g)`,
-      kcal: +(product.kcal * f).toFixed(1),
-      protein_g: +(product.protein_g * f).toFixed(1),
-      carbs_g: +(product.carbs_g * f).toFixed(1),
-      fat_g: +(product.fat_g * f).toFixed(1),
-      fiber_g: +(product.fiber_g * f).toFixed(1),
-      sugar_g: +(product.sugar_g * f).toFixed(1),
-      sodium_mg: +(product.sodium_mg * f).toFixed(1),
-      source: "barcode", health_score: scoreInfo.score,
-      meta: { grams: productGrams },
-    });
-    if (error) toast.error(error.message);
-    else { setProduct(null); setScoreInfo(null); }
+    if (!product || !scoreInfo || savingToLogRef.current) return;
+    const grams = Number(productGrams);
+    if (!Number.isFinite(grams) || grams <= 0) { toast.error("Indique une quantité supérieure à 0 g."); return; }
+    const factor = grams / 100;
+    savingToLogRef.current = true;
+    setSavingToLog(true);
+    try {
+      await addNutritionItem({
+        name: `${product.name}${product.brand ? ` · ${product.brand}` : ""} (${grams}g)`,
+        meal,
+        kcal: +(product.kcal * factor).toFixed(1),
+        p: +(product.protein_g * factor).toFixed(1),
+        c: +(product.carbs_g * factor).toFixed(1),
+        f: +(product.fat_g * factor).toFixed(1),
+        fiber: +(product.fiber_g * factor).toFixed(1),
+        sugar: +(product.sugar_g * factor).toFixed(1),
+        sodium: +(product.sodium_mg * factor).toFixed(1),
+        healthScore: scoreInfo.score,
+        meta: { grams },
+      }, undefined, "barcode");
+      setProduct(null); setScoreInfo(null); setScore100(null); setRecalls([]);
+      if (isNutritionDeviceSyncEnabled()) toast.success("Produit ajouté à " + meal + " ; synchronisation en cours.");
+      else toast.info("Produit ajouté à " + meal + " sur cet appareil.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Ajout du produit impossible.");
+    } finally {
+      savingToLogRef.current = false;
+      setSavingToLog(false);
+    }
   };
 
   const addAiToLog = async () => {
-    if (!aiResult || aiItems.length === 0) return;
+    if (!aiResult || aiItems.length === 0 || savingToLogRef.current) return;
     const t = sumItems(aiItems);
-    const { error } = await supabase.from("food_log").insert({
-      user_id: user.id,
-      meal,
-      name: `${aiResult.dish_name} (${Math.round(t.grams)}g)`,
-      kcal: +t.kcal.toFixed(1),
-      protein_g: +t.protein_g.toFixed(1),
-      carbs_g: +t.carbs_g.toFixed(1),
-      fat_g: +t.fat_g.toFixed(1),
-      fiber_g: +t.fiber_g.toFixed(1),
-      sugar_g: +t.sugar_g.toFixed(1),
-      sodium_mg: +t.sodium_mg.toFixed(1),
-      source: "photo", health_score: aiResult.health_score,
-      meta: { quality: aiResult.quality, confidence: aiResult.confidence, items: aiItems, grams: Math.round(t.grams) },
-    });
-    if (error) toast.error(error.message);
-    else { setAiResult(null); setAiItems([]); setPhoto(null); }
+    if (!Number.isFinite(t.grams) || t.grams <= 0) { toast.error("Aucune portion valide à enregistrer."); return; }
+    savingToLogRef.current = true;
+    setSavingToLog(true);
+    try {
+      await addNutritionItem({
+        name: `${aiResult.dish_name} (${Math.round(t.grams)}g)`,
+        meal,
+        kcal: +t.kcal.toFixed(1),
+        p: +t.protein_g.toFixed(1),
+        c: +t.carbs_g.toFixed(1),
+        f: +t.fat_g.toFixed(1),
+        fiber: +t.fiber_g.toFixed(1),
+        sugar: +t.sugar_g.toFixed(1),
+        sodium: +t.sodium_mg.toFixed(1),
+        healthScore: aiResult.health_score,
+        meta: { quality: aiResult.quality, confidence: aiResult.confidence, items: aiItems, grams: Math.round(t.grams) },
+      }, undefined, "photo_ai");
+      setAiResult(null); setAiItems([]); setPhoto(null);
+      if (isNutritionDeviceSyncEnabled()) toast.success("Repas ajouté à " + meal + " ; synchronisation en cours.");
+      else toast.info("Repas ajouté à " + meal + " sur cet appareil.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Ajout du repas impossible.");
+    } finally {
+      savingToLogRef.current = false;
+      setSavingToLog(false);
+    }
   };
 
   return (
@@ -275,7 +299,7 @@ function ScanPage() {
           <div className="text-xs text-muted-foreground mt-1">Analyse vision · macros estimées</div>
           
         </motion.button>
-        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handlePhoto} className="hidden" />
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} className="hidden" />
       </div>
       <div className="flex items-center gap-3 mb-4">
         <span className="text-sm text-muted-foreground">Ajouter au repas :</span>
@@ -288,13 +312,13 @@ function ScanPage() {
         <div className="px-5 py-3 border-t border-border flex items-center gap-3"><label className="text-xs text-muted-foreground shrink-0">Quantité consommée</label><Input type="number" inputMode="numeric" min={1} value={productGrams} onChange={(e) => setProductGrams(Math.max(0, Number(e.target.value) || 0))} className="h-9 w-24 rounded-xl" /><span className="text-xs text-muted-foreground">g</span></div>
         {recalls.length > 0 && <div className="px-5 py-3 bg-rose-500/10 border-t border-rose-500/30 flex gap-2 items-start"><AlertTriangle className="size-4 text-rose-600 shrink-0 mt-0.5" /><div className="text-xs"><div className="font-semibold text-rose-700 dark:text-rose-300">Rappel produit en cours</div><div className="text-muted-foreground">{recalls[0].reason}{recalls[0].risk ? ` — ${recalls[0].risk}` : ""}</div>{recalls[0].url && <a href={recalls[0].url} target="_blank" rel="noreferrer" className="underline text-rose-600">Fiche officielle</a>}</div></div>}
         {scoreInfo.warnings.length > 0 && <div className="px-5 py-3 bg-amber-500/5 border-t border-border flex gap-2 items-start"><AlertTriangle className="size-4 text-amber-500 shrink-0 mt-0.5" /><div className="text-xs text-muted-foreground">{scoreInfo.warnings.join(" · ")}</div></div>}
-        <div className="p-4 border-t border-border flex gap-2"><Button onClick={addProductToLog} disabled={!productGrams} className="flex-1 rounded-xl"><Plus className="size-4 mr-1" />Ajouter à {meal}</Button><Button variant="ghost" onClick={() => { setProduct(null); setScoreInfo(null); setScore100(null); setRecalls([]); }}>Annuler</Button></div>
+        <div className="p-4 border-t border-border flex gap-2"><Button onClick={addProductToLog} disabled={!productGrams || savingToLog} className="flex-1 rounded-xl"><Plus className="size-4 mr-1" />{savingToLog ? "Enregistrement…" : `Ajouter à ${meal}`}</Button><Button variant="ghost" onClick={() => { setProduct(null); setScoreInfo(null); setScore100(null); setRecalls([]); }}>Annuler</Button></div>
         <div className="px-5 py-2 text-[10px] text-muted-foreground border-t border-border">Macros recalculées pour {productGrams}g (référence 100g)</div>
       </motion.div>}
       {aiResult && photo && !busy && <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl glass-card overflow-hidden mb-4">
         <div className="flex gap-4 p-5"><img src={photo} alt="Photo du repas scanné" className="size-20 rounded-xl object-cover" /><div className="flex-1 min-w-0"><div className="flex items-center gap-1.5"><Sparkles className="size-3.5 text-primary" /><span className="text-[10px] uppercase tracking-wider text-primary font-medium">Analyse IA</span></div><h2 className="font-display text-lg font-semibold truncate mt-1">{aiResult.dish_name}</h2><div className="text-xs text-muted-foreground mt-1">Confiance : {Math.round(aiResult.confidence * 100)}% · Qualité : {aiResult.quality}</div></div></div>
         <FoodAnalysisEditor items={aiItems} onChange={setAiItems} confidence={aiResult.confidence} />
-        <div className="p-4 border-t border-border flex gap-2"><Button onClick={addAiToLog} className="flex-1 rounded-xl"><Check className="size-4 mr-1" />Ajouter à {meal}</Button><Button variant="ghost" onClick={() => { setAiResult(null); setAiItems([]); setPhoto(null); }}>Annuler</Button></div>
+        <div className="p-4 border-t border-border flex gap-2"><Button onClick={addAiToLog} disabled={savingToLog} className="flex-1 rounded-xl"><Check className="size-4 mr-1" />{savingToLog ? "Enregistrement…" : `Ajouter à ${meal}`}</Button><Button variant="ghost" onClick={() => { setAiResult(null); setAiItems([]); setPhoto(null); }}>Annuler</Button></div>
       </motion.div>}
     </div>
   );

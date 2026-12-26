@@ -30,6 +30,18 @@ void main() {
     expect(AiConversation.fromJson(conversation.toJson()).ephemeral, isTrue);
   });
 
+  test('unsent conversations remain explicit drafts until promoted', () {
+    final draft = AiConversation(
+      id: '00000000-0000-4000-8000-000000000002',
+      agent: PaceAiAgent.coach,
+      title: 'Nouvelle conversation',
+      updatedAt: DateTime.utc(2026, 8, 15),
+      isDraft: true,
+    );
+    expect(AiConversation.fromJson(draft.toJson()).isDraft, isTrue);
+    expect(draft.copyWith(isDraft: false).isDraft, isFalse);
+  });
+
   test('memory serializes its lifecycle timestamps', () {
     final created = DateTime.utc(2026, 8, 15);
     final updated = DateTime.utc(2026, 8, 16);

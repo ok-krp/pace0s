@@ -755,10 +755,11 @@ assert.match(flutterNutrition, /Active « Synchronisation entre appareils » dan
 
 // AI meal additions are append-only. Replaying the same tool call is handled
 // by the idempotency RPC; a later add must never merge/delete an older meal.
-const aiAddStart = nutritionAi.indexOf("const toolCallId = options.toolCallId");
+const aiAddStart = nutritionAi.indexOf("const messageKey = latestUserMessageId(requestMessages)");
 const aiAddEnd = nutritionAi.indexOf("await mirrorAiFoodToNutritionState", aiAddStart);
 assert.ok(aiAddStart >= 0 && aiAddEnd > aiAddStart, "AI add_food insert path must remain identifiable");
 const aiAddPath = nutritionAi.slice(aiAddStart, aiAddEnd);
+assert.match(aiAddPath, /stableNutritionItemKey\(messageKey, input\)/);
 assert.match(aiAddPath, /insert_coach_ai_food_idempotent_v2/);
 assert.doesNotMatch(aiAddPath, /\.delete\s*\(/, "AI add_food must never delete a previous food_log row");
 assert.doesNotMatch(aiAddPath, /\.update\s*\(/, "AI add_food must never overwrite a previous food_log row");
@@ -781,12 +782,12 @@ assert.ok(
   "Dedicated Nutrition chat must force a log action for meal descriptions",
 );
 assert.ok(
-  nutritionAi.includes('const explicitNutritionAdd = mustLogNutrition && name === "add_food"'),
-  "Explicit Nutrition additions must not be blocked by a redundant tool approval",
+  nutritionAi.includes('const explicitNutritionAction = (mustLogNutrition || mustDeleteNutritionDay) && name === "add_food"'),
+  "Explicit Nutrition actions must not be blocked by a redundant tool approval",
 );
 assert.ok(
-  nutritionAi.includes('toolChoice: mustLogNutrition ? { type: "tool", toolName: "add_food" } : "auto"'),
-  "Meal logging requests must force add_food rather than relying on model discretion",
+  nutritionAi.includes('prepareStep: ({ stepNumber }) => stepNumber === 0 && (mustLogNutrition || mustDeleteNutritionDay)'),
+  "Nutrition mutations must force add_food on the first step, without forcing the tool on subsequent steps",
 );
 assert.ok(nutritionAi.includes("hasCurrentAiProcessingConsent(client, userId)"), "Coach and Nutrition AI must share the same server-side consent decision");
 assert.ok(
@@ -971,7 +972,7 @@ assert.match(nutritionRefreshBlock, /!isLegalCategoryAllowed\("sync_cloud"\)/, "
 assert.match(nutritionRefreshBlock, /activeNutritionAccountId\(\) !== expectedUserId \|\|[\s\S]*!isLegalCategoryAllowed\("sync_cloud"\)/, "Nutrition refresh must discard in-flight cloud results when sync consent is revoked");
 assert.match(nutritionRoute, /enregistré sur cet appareil/i, "The Web UI must clearly describe local-only Nutrition saves when sync consent is off");
 assert.match(nutritionLog, /source === "photo_ai" \? "photo" : source/, "Photo AI writes must use a source value accepted by the food_log schema");
-assert.match(nutritionLog, /pendingFoodLogSource\?: "manual" \| "barcode" \| "photo_ai"/, "Locally queued Nutrition entries must preserve their original input source");
+assert.match(nutritionLog, /pendingFoodLogSource\?: "manual" \| "barcode" \| "photo_ai" \| "recipe"/, "Locally queued Nutrition entries must preserve manual, barcode, photo and recipe provenance");
 assert.match(bridge, /pendingFoodLogSource === "photo_ai"[\s\S]*pendingFoodLogSource \?\? "manual"[\s\S]*source: existingIds\.has\(id\) \? undefined : pendingSource/, "A concurrent local bridge must preserve barcode/photo provenance and normalize photo_ai to the database's photo source");
 
 assert.match(nutritionLog, /export function subscribeNutritionFoodLogChanges/, "Web Nutrition must subscribe to canonical food_log changes");
@@ -1024,8 +1025,8 @@ assert.doesNotMatch(nutritionLog, /nutritionBridgeRunning/, "The bridge must not
 assert.match(nutritionRoute, /await addNutritionItem\([\s\S]*"manual"\)/, "Manual form must use the canonical persisted add path");
 assert.match(nutritionRoute, /await addNutritionItem\([\s\S]*"barcode"\)/, "Barcode additions must use the canonical persisted add path");
 assert.match(nutritionRoute, /await addNutritionItem\([\s\S]*"photo_ai"\)/, "Photo AI additions must use the canonical persisted add path");
-assert.match(read("src/components/RecipesView.tsx"), /void addNutritionItem\([\s\S]*\.then\(\(saved\) =>[\s\S]*\.catch\(/, "Recipe quick-add must handle canonical persistence asynchronously and surface failures");
-assert.match(read("src/components/RecipesView.tsx"), /Repas enregistré sur cet appareil\./, "Recipe quick-add must identify local-only saves when cloud sync consent is disabled");
+assert.match(read("src/components/RecipesView.tsx"), /const addToLog = async[\s\S]*await addNutritionItem\(item, undefined, "recipe"\)[\s\S]*catch \(error\)[\s\S]*finally/, "Recipe quick-add must await the canonical recipe write and always release its pending state");
+assert.match(read("src/components/RecipesView.tsx"), /ajouté à .* sur cet appareil/, "Recipe quick-add must identify local-only saves when cloud sync consent is disabled");
 
 assert.match(engine, /setInterval\s*\(.*60(?:000|_000)/s, "sync engine must reconcile periodically");
 assert.match(engine, /const reconcileTimer = window\.setInterval\([\s\S]*document\.visibilityState === "visible"[\s\S]*reconcileConsentFromServer\(\)[\s\S]*60_000/, "Web must reconcile server-side consent and filtered user_state snapshots every 60 seconds while visible");
@@ -1397,9 +1398,9 @@ assert.ok(
   "Nutrition photo input must request storage-safe formats and upload the normalized file type",
 );
 assert.ok(
-  scanRoute.includes('accept="image/jpeg,image/png,image/webp"') &&
+  scanRoute.includes('accept="image/*"') &&
     scanRoute.includes("const analysisFile = await preparePhotoForAi(file);"),
-  "The dedicated scanner must use the same normalized photo pipeline",
+  "The dedicated scanner must accept mobile camera formats and normalize them before Storage upload",
 );
 assert.ok(nutritionPhoto.includes("const MAX_NUTRITION_UPLOAD_BYTES = 6.5 * 1024 * 1024;"),
   "Both nutrition photo entry points must share the 6.5 MiB compressed upload target");

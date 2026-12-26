@@ -31,6 +31,7 @@ class AiConversation {
     required this.updatedAt,
     this.messages = const <AiMessage>[],
     this.ephemeral = false,
+    this.isDraft = false,
   });
 
   final String id;
@@ -39,14 +40,16 @@ class AiConversation {
   final DateTime updatedAt;
   final List<AiMessage> messages;
   final bool ephemeral;
+  final bool isDraft;
 
-  AiConversation copyWith({String? title, DateTime? updatedAt, List<AiMessage>? messages}) => AiConversation(
+  AiConversation copyWith({String? title, DateTime? updatedAt, List<AiMessage>? messages, bool? isDraft}) => AiConversation(
         id: id,
         agent: agent,
         title: title ?? this.title,
         updatedAt: updatedAt ?? this.updatedAt,
         messages: messages ?? this.messages,
         ephemeral: ephemeral,
+        isDraft: isDraft ?? this.isDraft,
       );
 
   Map<String, dynamic> toJson() => {
@@ -56,6 +59,7 @@ class AiConversation {
         'updatedAt': updatedAt.toUtc().toIso8601String(),
         'messages': messages.map((message) => message.toJson()).toList(),
         'ephemeral': ephemeral,
+        'isDraft': isDraft,
       };
 
   factory AiConversation.fromJson(Map<String, dynamic> json) => AiConversation(
@@ -72,6 +76,7 @@ class AiConversation {
                 .toList() ??
             const <AiMessage>[],
         ephemeral: json['ephemeral'] == true,
+        isDraft: json['isDraft'] == true,
       );
 }
 

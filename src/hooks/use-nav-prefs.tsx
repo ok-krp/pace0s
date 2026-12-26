@@ -6,13 +6,13 @@ export type NavItemKey =
 export const NAV_DEFAULT_ORDER: NavItemKey[] = ["/", "/assistant", "/development", "/ai-activity", "/nutrition", "/courses", "/sport", "/watch", "/sleep", "/routine", "/body", "/work", "/calendar", "/recalls", "/finance", "/profile", "/settings"];
 export const BOTTOM_DEFAULT: NavItemKey[] = ["/", "/nutrition", "/courses", "/sport", "/work"];
 const ALLOWED = new Set<NavItemKey>(NAV_DEFAULT_ORDER);
-const clean = (arr: unknown): NavItemKey[] => Array.isArray(arr) ? arr.filter((x): x is NavItemKey => typeof x === "string" && ALLOWED.has(x as NavItemKey)) : [];
+const clean = (arr: unknown): NavItemKey[] => Array.isArray(arr)
+  ? [...new Set(arr.filter((x): x is NavItemKey => typeof x === "string" && ALLOWED.has(x as NavItemKey)))]
+  : [];
 
-const normalizeBottom = (arr: unknown): NavItemKey[] => {
-  const src = clean(arr).filter((x) => x !== "/");
-  const withHome = ["/" as NavItemKey, ...src];
-  return [...withHome, ...BOTTOM_DEFAULT.filter((x) => !withHome.includes(x))].slice(0, 5);
-};
+// The horizontal bar is fully user-configurable: no pinned Home item, no
+// automatic refill, and no arbitrary five-shortcut cap.
+const normalizeBottom = (arr: unknown): NavItemKey[] => clean(arr);
 
 export function useNavPrefs() {
   const [order, setOrder] = useLocalState<NavItemKey[]>("pace.mobile.nav.order", NAV_DEFAULT_ORDER);
@@ -32,8 +32,7 @@ export function useNavPrefs() {
   });
 
   const moveBottom = (from: number, to: number) => setBottom((prev) => {
-    const src = normalizeBottom(prev);
-    const next = [...src];
+    const next = normalizeBottom(prev);
     const [item] = next.splice(from, 1);
     if (item !== undefined) next.splice(to, 0, item);
     return next;
@@ -41,8 +40,7 @@ export function useNavPrefs() {
 
   const toggleBottom = (key: NavItemKey) => setBottom((prev) => {
     const src = normalizeBottom(prev);
-    if (key === "/") return src;
-    return src.includes(key) ? src.filter((x) => x !== key) : [...src, key].slice(-5);
+    return src.includes(key) ? src.filter((x) => x !== key) : [...src, key];
   });
 
   const toggleVisible = (key: NavItemKey) => setVisible((prev) => {

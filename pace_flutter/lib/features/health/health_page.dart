@@ -22,6 +22,38 @@ class _HealthPageState extends State<HealthPage> {
   bool _busy = false;
   List<PaceHealthSample> _samples = const [];
 
+  Future<void> _persistActiveEnergyLocally(List<PaceHealthSample> samples) async {
+    final active = samples.where((sample) =>
+        sample.type == 'active_energy_burned' || sample.type == 'kcal_active').toList();
+    // Do not infer a zero-burn day when the platform did not return this data type.
+    if (active.isEmpty) return;
+
+    final now = DateTime.now();
+    String key(DateTime date) =>
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final days = List.generate(7, (index) {
+      final date = DateTime(now.year, now.month, now.day).subtract(Duration(days: index));
+      return key(date);
+    });
+    final daily = <String, double>{
+      for (final day in days) day: 0,
+    };
+    for (final sample in active) {
+      final day = key(sample.timestamp.toLocal());
+      if (!daily.containsKey(day)) continue;
+      final unit = (sample.unit ?? '').toLowerCase();
+      final kcal = unit.contains('kj') || unit.contains('kilojoule')
+          ? sample.value / 4.184
+          : sample.value;
+      if (kcal.isFinite && kcal > 0) daily[day] = (daily[day] ?? 0) + kcal;
+    }
+    await widget.localStore.write(
+      'pace.__health.kcal_active_by_day',
+      daily,
+      enqueueSync: false,
+    );
+  }
+
   Future<void> _checkAndRead({bool request = false}) async {
     setState(() => _busy = true);
     try {
@@ -42,6 +74,7 @@ class _HealthPageState extends State<HealthPage> {
       var permitted = available;
       if (available && request) permitted = await _adapter.requestPermissions();
       final samples = permitted ? await _adapter.readRecent() : const <PaceHealthSample>[];
+      if (permitted && samples.isNotEmpty) await _persistActiveEnergyLocally(samples);
       final cloudConsent = await compliance.hasConsent('health_cloud_sync');
       if (permitted && samples.isNotEmpty && cloudConsent) {
         final e2ee = HealthE2eeService(client: widget.sync.client!);

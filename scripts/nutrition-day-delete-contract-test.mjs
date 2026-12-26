@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const chat = fs.readFileSync("src/lib/ai-chat.server.ts", "utf8");
+const chatPage = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx", "utf8");
+const dailyChat = fs.readFileSync("src/components/NutritionDailyAiChat.tsx", "utf8");
+const nutritionLog = fs.readFileSync("src/lib/nutrition-log.ts", "utf8");
+const flutterSync = fs.readFileSync("pace_flutter/lib/core/sync/sync_service.dart", "utf8");
+const migration = fs.readFileSync("supabase/migrations/20261219123000_clear_coach_ai_nutrition_day.sql", "utf8");
+const integration = fs.readFileSync("scripts/nutrition-day-delete-migration-integration-test.sql", "utf8");
+
+assert.match(chat, /function explicitlyDeletesNutritionDay[\s\S]*ajourd/, "recognize explicit full-day deletion, including the reported French typo");
+assert.match(chat, /const singleItem = \/[\s\S]*if \(singleItem\) return false/, "a request naming one meal or food must never trigger a whole-day deletion");
+assert.match(chat, /default\(explicitlyDeletesNutritionDay\(requestMessages\) \? "delete_day" : "add"\)/, "the schema must default explicit day deletion to delete_day");
+assert.match(chat, /requestedDayDelete && input\.operation !== "delete_day"[\s\S]*terminal: true/, "the server must never downgrade a full-day delete into an add or edit");
+assert.match(chat, /operation === "delete_day"[\s\S]*clear_coach_ai_nutrition_day_v1/, "whole-day deletion must use the dedicated atomic RPC");
+assert.match(chat, /p_log_date: localDate/, "the RPC must receive the validated device-local calendar date");
+assert.match(chat, /mustDeleteNutritionDay[\s\S]*!mustDeleteNutritionDay && \(requestsNutritionAdd/, "day deletion must not be forced into the ordinary add path");
+assert.match(chat, /stepNumber === 0 && \(mustLogNutrition \|\| mustDeleteNutritionDay\)/, "the first model step must be forced to call add_food for an explicit day deletion");
+assert.match(chat, /output\.terminal === true/, "a terminal delete must stop the AI tool loop");
+assert.doesNotMatch(chat, /output\.idempotent === true/, "an idempotent add replay must retain the final assistant response step");
+assert.match(chat, /normalizeChatLocalDate\(body\.localDate\)/, "the API must validate the local date instead of trusting arbitrary date strings");
+assert.match(chat, /contextForCoach\(client, userId, preferences\.permissions, localDate\)/, "Nutrition context must use the same local date as the deletion action");
+assert.match(chatPage, /localDate: todayKey\(\)/, "general Coach requests must send the device-local calendar date");
+assert.match(dailyChat, /localDate: day/, "the daily Nutrition chat must send the displayed day");
+assert.match(dailyChat, /day=\{day\}/, "the daily Nutrition chat session must receive the selected day");
+
+assert.match(nutritionLog, /async function syncRemoteDeletedNutritionIds/);
+assert.match(nutritionLog, /await syncRemoteDeletedNutritionIds\(user\.id\)[\s\S]*const deletedIds = readDeletedNutritionIds\(user\.id\)/, "the Web bridge must import cloud tombstones before bridging stale local snapshots");
+assert.match(flutterSync, /pace\.nutrition\.deleted_ids[\s\S]*deletedIds\.addAll[\s\S]*for \(final rawItem in initialCurrentDay/, "Flutter must import remote tombstones before retrying pending offline inserts");
+
+assert.match(migration, /SECURITY DEFINER[\s\S]*SET search_path = ''/, "the RPC must be a locked-down SECURITY DEFINER function");
+assert.match(migration, /auth\.uid\(\) <> p_user_id/, "the RPC must enforce account ownership at the database boundary");
+assert.match(migration, /public\.legal_consent[\s\S]*sync_cloud/, "the RPC must enforce the current cloud-sync consent");
+assert.match(migration, /DELETE FROM public\.food_log[\s\S]*log_date = p_log_date/, "the RPC must delete only canonical rows for the requested date");
+assert.match(migration, /pace\.nutrition\.items[\s\S]*pace\.nutrition\.totals/, "both synchronized Nutrition projections must be cleared for that date");
+assert.match(migration, /pace\.nutrition\.deleted_ids[\s\S]*removed_ids/, "remote tombstones must prevent another device from replaying stale meals");
+assert.match(migration, /REVOKE ALL ON FUNCTION[\s\S]*FROM PUBLIC, anon[\s\S]*GRANT EXECUTE[\s\S]*authenticated/, "only authenticated users may execute the RPC");
+
+assert.match(integration, /ROLLBACK;/, "the migration integration test must roll back its disposable fixtures");
+assert.match(integration, /Cross-account day deletion unexpectedly succeeded/, "the integration test must verify cross-account isolation");
+assert.match(integration, /consent was revoked/, "the integration test must verify the latest consent denial");
+console.log("nutrition-day-delete-contract-test: PASS");

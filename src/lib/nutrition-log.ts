@@ -2,6 +2,7 @@ import { todayKey, onLocalWrite } from "@/lib/storage";
 import { writeDomain, readDomain } from "@/lib/domain-store";
 import { createPrivateRealtimeChannel, supabase } from "@/integrations/supabase/client";
 import { isLegalCategoryAllowed } from "@/lib/legal";
+import type { Json } from "@/integrations/supabase/types";
 
 export type NutritionItem = {
   id: string;
@@ -19,9 +20,11 @@ export type NutritionItem = {
   iron?: number;
   calcium?: number;
   vitC?: number;
+  healthScore?: "green" | "orange" | "red";
+  meta?: Record<string, unknown>;
   qty: number;
   pendingFoodLog?: boolean;
-  pendingFoodLogSource?: "manual" | "barcode" | "photo_ai";
+  pendingFoodLogSource?: "manual" | "barcode" | "photo_ai" | "recipe";
 };
 
 const DOMAIN_ITEMS = "nutrition.items";
@@ -91,6 +94,26 @@ function readDeletedNutritionIds(userId: string): Set<string> {
   return readDeletedNutritionState(userId).ids;
 }
 
+async function syncRemoteDeletedNutritionIds(userId: string): Promise<void> {
+  if (typeof window === "undefined" || activeNutritionAccountId() !== userId ||
+      !isLegalCategoryAllowed("sync_cloud")) return;
+  const { data, error } = await supabase.from("user_state")
+    .select("value")
+    .eq("user_id", userId)
+    .eq("key", "pace.nutrition.deleted_ids")
+    .maybeSingle();
+  if (error) throw error;
+  if (activeNutritionAccountId() !== userId || !isLegalCategoryAllowed("sync_cloud")) return;
+  const value = data?.value;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const remoteIds = Object.values(value as Record<string, unknown>)
+    .flatMap((ids) => Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string" && id.length > 0) : []);
+  if (!remoteIds.length) return;
+  const state = readDeletedNutritionState(userId);
+  for (const id of remoteIds) state.ids.add(id);
+  writeDeletedNutritionState(userId, state);
+}
+
 function rememberDeletedNutritionId(userId: string, id: string, pendingCloudDelete = false) {
   if (!id) return;
   const state = readDeletedNutritionState(userId);
@@ -157,7 +180,7 @@ export function repairNutritionTotals(): void {
 
 repairNutritionTotals();
 
-type PersistedNutritionSource = "manual" | "barcode" | "photo_ai";
+type PersistedNutritionSource = "manual" | "barcode" | "photo_ai" | "recipe";
 
 export async function persistNutritionItem(
   item: Omit<NutritionItem, "id" | "qty"> & { qty?: number },
@@ -176,11 +199,23 @@ export async function persistNutritionItem(
       !isLegalCategoryAllowed("sync_cloud")) {
     throw new Error("La session ou le consentement a changé ; l'ajout Nutrition a été interrompu.");
   }
-  const meta = { client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } };
+  const existingClientNutrients = item.meta?.client_nutrients && typeof item.meta.client_nutrients === "object"
+    ? item.meta.client_nutrients as Record<string, unknown>
+    : {};
+  const meta = { ...(item.meta ?? {}), client_nutrients: {
+    ...existingClientNutrients,
+    sat: item.sat ?? existingClientNutrients.sat ?? null,
+    salt: item.salt ?? existingClientNutrients.salt ?? null,
+    iron: item.iron ?? existingClientNutrients.iron ?? null,
+    calcium: item.calcium ?? existingClientNutrients.calcium ?? null,
+    vitC: item.vitC ?? existingClientNutrients.vitC ?? null,
+  } };
   const foodLogSource = source === "photo_ai" ? "photo" : source;
-  const { data, error } = await supabase.from("food_log").upsert({ id, user_id: expectedUserId, log_date: logDate, meal: item.meal, name: item.name, kcal: item.kcal, protein_g: item.p, carbs_g: item.c, fat_g: item.f, fiber_g: item.fiber ?? 0, sugar_g: item.sugar ?? 0, sodium_mg: item.sodium ?? 0, source: foodLogSource, meta }, { onConflict: "id" }).select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg").single();
+  const { data, error } = await supabase.from("food_log").upsert({ id, user_id: expectedUserId, log_date: logDate, meal: item.meal, name: item.name, kcal: item.kcal, protein_g: item.p, carbs_g: item.c, fat_g: item.f, fiber_g: item.fiber ?? 0, sugar_g: item.sugar ?? 0, sodium_mg: item.sodium ?? 0, source: foodLogSource, health_score: item.healthScore ?? null, meta: meta as Json }, { onConflict: "id" }).select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,health_score,meta").single();
   if (error || !data) throw new Error(error?.message ?? "Enregistrement nutritionnel impossible.");
-  return { id: data.id ?? id, name: data.name, meal: data.meal, kcal: Number(data.kcal ?? 0), p: Number(data.protein_g ?? 0), c: Number(data.carbs_g ?? 0), f: Number(data.fat_g ?? 0), fiber: Number(data.fiber_g ?? 0), sugar: Number(data.sugar_g ?? 0), sodium: Number(data.sodium_mg ?? 0), sat: item.sat, salt: item.salt, iron: item.iron, calcium: item.calcium, vitC: item.vitC, qty: item.qty ?? 1 };
+  const returnedMeta = data.meta && typeof data.meta === "object" && !Array.isArray(data.meta) ? data.meta as Record<string, unknown> : meta;
+  const returnedScore = data.health_score === "green" || data.health_score === "orange" || data.health_score === "red" ? data.health_score : item.healthScore;
+  return { id: data.id ?? id, name: data.name, meal: data.meal, kcal: Number(data.kcal ?? 0), p: Number(data.protein_g ?? 0), c: Number(data.carbs_g ?? 0), f: Number(data.fat_g ?? 0), fiber: Number(data.fiber_g ?? 0), sugar: Number(data.sugar_g ?? 0), sodium: Number(data.sodium_mg ?? 0), sat: item.sat, salt: typeof (returnedMeta.client_nutrients as Record<string, unknown> | undefined)?.salt === "number" ? (returnedMeta.client_nutrients as Record<string, unknown>).salt as number : item.salt, iron: item.iron, calcium: item.calcium, vitC: item.vitC, healthScore: returnedScore, meta: returnedMeta, qty: item.qty ?? 1 };
 }
 
 export async function deletePersistedNutritionItem(
@@ -259,6 +294,7 @@ async function bridgeNutritionSnapshot(value: unknown, userId: string): Promise<
     lastBridgedNutrition = readNutritionItems();
   }
 
+  await syncRemoteDeletedNutritionIds(user.id);
   const deletedIds = readDeletedNutritionIds(user.id);
   const nextRows = nutritionRows(value).filter(({ id }) => isFoodLogUuid(id) && !deletedIds.has(id));
   const previousById = new Map(nutritionRows(lastBridgedNutrition).map((row) => [row.id, row.item]));
@@ -282,7 +318,7 @@ async function bridgeNutritionSnapshot(value: unknown, userId: string): Promise<
     const pendingSource = item.pendingFoodLogSource === "photo_ai"
       ? "photo"
       : item.pendingFoodLogSource ?? "manual";
-    const payload = { id, user_id: user.id, log_date: day, meal: item.meal, name: item.name, kcal: Number(item.kcal || 0), protein_g: Number(item.p || 0), carbs_g: Number(item.c || 0), fat_g: Number(item.f || 0), fiber_g: Number(item.fiber || 0), sugar_g: Number(item.sugar || 0), sodium_mg: Number(item.sodium || 0), source: existingIds.has(id) ? undefined : pendingSource, meta: { client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } } };
+    const payload = { id, user_id: user.id, log_date: day, meal: item.meal, name: item.name, kcal: Number(item.kcal || 0), protein_g: Number(item.p || 0), carbs_g: Number(item.c || 0), fat_g: Number(item.f || 0), fiber_g: Number(item.fiber || 0), sugar_g: Number(item.sugar || 0), sodium_mg: Number(item.sodium || 0), source: existingIds.has(id) ? undefined : pendingSource, health_score: item.healthScore ?? null, meta: { ...(item.meta ?? {}), client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } } as Json };
     if (existingIds.has(id)) {
       const { source: _source, ...update } = payload;
       const { error } = await supabase.from("food_log").update(update).eq("id", id).eq("user_id", user.id);
@@ -366,7 +402,7 @@ export function refreshNutritionFromFoodLog(
         activeNutritionAccountId() !== expectedUserId ||
         !isLegalCategoryAllowed("sync_cloud")) return;
     const { data, error } = await supabase.from("food_log")
-      .select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,meta")
+      .select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,health_score,meta")
       .eq("user_id", expectedUserId).eq("log_date", day).order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
     // An in-flight read for account A must never be projected into account B's
@@ -390,6 +426,8 @@ export function refreshNutritionFromFoodLog(
       sodium: Number(row.sodium_mg ?? 0), sat: Number(nutrients.sat ?? 0) || undefined,
       salt: Number(nutrients.salt ?? 0) || undefined, iron: Number(nutrients.iron ?? 0) || undefined,
       calcium: Number(nutrients.calcium ?? 0) || undefined, vitC: Number(nutrients.vitC ?? 0) || undefined,
+      healthScore: row.health_score === "green" || row.health_score === "orange" || row.health_score === "red" ? row.health_score : undefined,
+      meta,
       qty: 1,
     };
   });
@@ -518,9 +556,27 @@ export async function addNutritionItem(
 
   const id = newNutritionUuid();
   const logDate = todayKey();
+  const existingClientNutrients = item.meta?.client_nutrients && typeof item.meta.client_nutrients === "object"
+    ? item.meta.client_nutrients as Record<string, unknown>
+    : {};
+  const derivedSalt = item.salt ?? (item.sodium !== undefined ? item.sodium * 0.0025 : undefined);
+  const derivedSodium = item.sodium ?? (item.salt !== undefined ? item.salt * 400 : undefined);
+  const normalizedItem = {
+    ...item,
+    ...(derivedSalt !== undefined ? { salt: derivedSalt } : {}),
+    ...(derivedSodium !== undefined ? { sodium: derivedSodium } : {}),
+    meta: {
+      ...(item.meta ?? {}),
+      client_nutrients: {
+        ...existingClientNutrients,
+        ...(derivedSalt !== undefined ? { salt: derivedSalt, salt_source: item.salt !== undefined ? "provided" : "derived_from_sodium" } : {}),
+        ...(derivedSodium !== undefined ? { sodium_source: item.sodium !== undefined ? "provided" : "derived_from_salt" } : {}),
+      },
+    },
+  };
   const savePendingLocally = () => {
     const saved: NutritionItem = {
-      ...item,
+      ...normalizedItem,
       id,
       qty: item.qty ?? 1,
       pendingFoodLog: true,
@@ -552,7 +608,7 @@ export async function addNutritionItem(
     // UUID and upsert contract, so either ordering remains idempotent.
     let saved: NutritionItem;
     try {
-      saved = await persistNutritionItem(item, source, expectedUserId, id, logDate);
+      saved = await persistNutritionItem(normalizedItem, source, expectedUserId, id, logDate);
     } catch (error) {
       if (activeNutritionAccountId() !== expectedUserId) return true;
       console.warn("[nutrition] canonical insert deferred to local outbox", error instanceof Error ? error.message : error);

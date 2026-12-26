@@ -97,9 +97,9 @@ function FoodAnalysisEditorBase({
       {!compact && (
         <div className="grid grid-cols-3 gap-px bg-border rounded-xl overflow-hidden">
           {[
-            ["Fibres", `${totals.fiber_g}g`],
-            ["Sucres", `${totals.sugar_g}g`],
-            ["Sodium", `${Math.round(totals.sodium_mg)}mg`],
+            ["Fibres", items.some((item) => item.missing_nutrients?.includes("fiber")) ? "—" : `${totals.fiber_g}g`],
+            ["Sucres", items.some((item) => item.missing_nutrients?.includes("sugar")) ? "—" : `${totals.sugar_g}g`],
+            ["Sodium", items.some((item) => item.missing_nutrients?.includes("sodium")) ? "—" : `${Math.round(totals.sodium_mg)}mg`],
           ].map(([k, v]) => (
             <div key={String(k)} className="bg-card px-2 py-2 text-center">
               <div className="text-[10px] text-muted-foreground uppercase tracking-wider">{k}</div>

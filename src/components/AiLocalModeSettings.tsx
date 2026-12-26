@@ -19,7 +19,7 @@ export function AiLocalModeSettings() {
       <div className="flex items-start gap-3"><Cpu className="size-4 mt-0.5 text-primary" /><div><div className="font-medium">IA locale</div><div className="text-xs text-muted-foreground">Le modèle tourne dans votre navigateur avec WebGPU. Les requêtes locales prises en charge ne quittent pas l’appareil.</div></div></div>
       <div className="border-l-2 border-border pl-3 text-xs text-muted-foreground">Profil matériel : {localAiSupported() ? getLocalAiProfile() : "WebGPU indisponible"}. Le mode local actuel est volontairement limité aux conversations Coach sans action ni image. Les lectures et modifications personnelles, Nutrition/Sport, ainsi que l’analyse d’image restent Cloud.</div>
       <div className="space-y-0 divide-y divide-border/60">
-        <div className="flex items-center justify-between gap-4 py-3"><div><div className="text-sm font-medium">Coach IA</div><div className="text-xs text-muted-foreground">{coachLocal ? "Local" : "Cloud / fournisseur sélectionné"}</div></div><Switch checked={coachLocal} onCheckedChange={(checked) => void toggleCoach(checked)} disabled={busy || !localAiSupported()} /></div>
+        <div className="flex items-center justify-between gap-4 py-3"><div><div className="text-sm font-medium">Assistant IA</div><div className="text-xs text-muted-foreground">{coachLocal ? "Local" : "Cloud / fournisseur sélectionné"}</div></div><Switch checked={coachLocal} onCheckedChange={(checked) => void toggleCoach(checked)} disabled={busy || !localAiSupported()} /></div>
       </div>
     </div>
   );

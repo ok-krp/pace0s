@@ -533,8 +533,8 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
       final file = File(picked.path);
       if (!await file.exists()) throw StateError("Fichier image introuvable.");
       if (!_isCurrentWallpaperAccount(userId)) return;
-      if (await file.length() > 20 * 1024 * 1024) {
-        throw StateError("Image trop lourde (maximum 20 Mo).");
+      if (await file.length() > 50 * 1024 * 1024) {
+        throw StateError("Image trop lourde (maximum 50 Mo).");
       }
       final extension = p.extension(picked.path).toLowerCase();
       if (!const {'.jpg', '.jpeg', '.png', '.webp'}.contains(extension)) {

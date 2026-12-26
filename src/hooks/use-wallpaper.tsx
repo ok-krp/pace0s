@@ -22,106 +22,26 @@ export type WallpaperPreset = {
   swatch: string;
 };
 
-export const WALLPAPERS: WallpaperPreset[] = [
-  {
-    id: "aurora",
-    label: "Aurora",
-    css: `
-      radial-gradient(1200px 700px at -10% -10%, oklch(0.96 0.06 60 / 0.55), transparent 60%),
-      radial-gradient(1000px 700px at 110% 10%, oklch(0.94 0.05 240 / 0.5), transparent 60%),
-      radial-gradient(900px 800px at 50% 120%, oklch(0.95 0.04 200 / 0.4), transparent 60%),
-      linear-gradient(135deg, oklch(0.985 0.012 60) 0%, oklch(0.99 0.005 247) 50%, oklch(0.97 0.02 240) 100%)`,
-    cssDark: `
-      radial-gradient(1200px 700px at -10% -10%, oklch(0.28 0.08 250 / 0.6), transparent 60%),
-      radial-gradient(1000px 700px at 110% 10%, oklch(0.22 0.09 260 / 0.55), transparent 60%),
-      radial-gradient(900px 800px at 50% 120%, oklch(0.2 0.06 240 / 0.5), transparent 60%),
-      linear-gradient(135deg, oklch(0.13 0.02 260) 0%, oklch(0.14 0.03 255) 50%, oklch(0.16 0.05 245) 100%)`,
-    tint: "255 255 255",
-    tintDark: "22 26 40",
-    swatch: "linear-gradient(135deg, #fef3c7, #dbeafe, #a5f3fc)",
-  },
-  {
-    id: "ocean",
-    label: "Océan",
-    css: `
-      radial-gradient(1200px 700px at 20% -10%, oklch(0.88 0.08 220 / 0.6), transparent 60%),
-      radial-gradient(1000px 700px at 100% 40%, oklch(0.85 0.1 200 / 0.55), transparent 60%),
-      linear-gradient(160deg, oklch(0.96 0.02 220) 0%, oklch(0.9 0.05 210) 100%)`,
-    cssDark: `
-      radial-gradient(1200px 700px at 20% -10%, oklch(0.32 0.12 220 / 0.7), transparent 60%),
-      radial-gradient(1000px 700px at 100% 40%, oklch(0.26 0.1 200 / 0.6), transparent 60%),
-      linear-gradient(160deg, oklch(0.11 0.03 220) 0%, oklch(0.14 0.06 210) 100%)`,
-    tint: "220 234 245",
-    tintDark: "18 32 48",
-    swatch: "linear-gradient(135deg, #bae6fd, #7dd3fc, #0ea5e9)",
-  },
-  {
-    id: "sunset",
-    label: "Coucher",
-    css: `
-      radial-gradient(1000px 700px at -10% 10%, oklch(0.9 0.14 30 / 0.6), transparent 60%),
-      radial-gradient(1000px 700px at 100% 100%, oklch(0.85 0.16 350 / 0.55), transparent 60%),
-      linear-gradient(160deg, oklch(0.97 0.03 40) 0%, oklch(0.92 0.08 20) 100%)`,
-    cssDark: `
-      radial-gradient(1000px 700px at -10% 10%, oklch(0.35 0.16 30 / 0.7), transparent 60%),
-      radial-gradient(1000px 700px at 100% 100%, oklch(0.3 0.16 350 / 0.6), transparent 60%),
-      linear-gradient(160deg, oklch(0.14 0.04 20) 0%, oklch(0.16 0.06 350) 100%)`,
-    tint: "252 232 220",
-    tintDark: "40 22 32",
-    swatch: "linear-gradient(135deg, #fed7aa, #fda4af, #f43f5e)",
-  },
-  {
-    id: "forest",
-    label: "Forêt",
-    css: `
-      radial-gradient(1200px 700px at 20% -10%, oklch(0.9 0.08 155 / 0.6), transparent 60%),
-      radial-gradient(1000px 700px at 100% 60%, oklch(0.86 0.1 170 / 0.55), transparent 60%),
-      linear-gradient(160deg, oklch(0.97 0.02 155) 0%, oklch(0.92 0.05 160) 100%)`,
-    cssDark: `
-      radial-gradient(1200px 700px at 20% -10%, oklch(0.32 0.1 155 / 0.7), transparent 60%),
-      radial-gradient(1000px 700px at 100% 60%, oklch(0.26 0.09 170 / 0.6), transparent 60%),
-      linear-gradient(160deg, oklch(0.12 0.03 155) 0%, oklch(0.14 0.05 165) 100%)`,
-    tint: "224 240 224",
-    tintDark: "18 34 26",
-    swatch: "linear-gradient(135deg, #bbf7d0, #86efac, #059669)",
-  },
-  {
-    id: "graphite",
-    label: "Graphite",
-    css: `
-      radial-gradient(1200px 700px at 30% 0%, oklch(0.95 0.005 260 / 0.7), transparent 60%),
-      linear-gradient(160deg, oklch(0.97 0.003 260) 0%, oklch(0.92 0.006 250) 100%)`,
-    cssDark: `
-      radial-gradient(1200px 700px at 30% 0%, oklch(0.22 0.01 260 / 0.7), transparent 60%),
-      linear-gradient(160deg, oklch(0.1 0.005 260) 0%, oklch(0.13 0.008 255) 100%)`,
-    tint: "244 244 246",
-    tintDark: "20 22 26",
-    swatch: "linear-gradient(135deg, #e5e7eb, #9ca3af, #374151)",
-  },
-  {
-    id: "orchid",
-    label: "Orchidée",
-    css: `
-      radial-gradient(1000px 700px at 10% 0%, oklch(0.9 0.1 300 / 0.6), transparent 60%),
-      radial-gradient(1000px 700px at 90% 100%, oklch(0.88 0.12 280 / 0.55), transparent 60%),
-      linear-gradient(160deg, oklch(0.97 0.03 290) 0%, oklch(0.93 0.06 295) 100%)`,
-    cssDark: `
-      radial-gradient(1000px 700px at 10% 0%, oklch(0.32 0.14 300 / 0.7), transparent 60%),
-      radial-gradient(1000px 700px at 90% 100%, oklch(0.28 0.14 280 / 0.6), transparent 60%),
-      linear-gradient(160deg, oklch(0.13 0.05 290) 0%, oklch(0.15 0.07 295) 100%)`,
-    tint: "240 226 246",
-    tintDark: "32 22 40",
-    swatch: "linear-gradient(135deg, #f5d0fe, #d8b4fe, #a855f7)",
-  },
-];
+export const WALLPAPERS: WallpaperPreset[] = [];
+
+const DEFAULT_WALLPAPER: WallpaperPreset = {
+  id: "default",
+  label: "Par défaut",
+  css: "linear-gradient(145deg, oklch(0.98 0.004 250), oklch(0.94 0.008 255))",
+  cssDark: "linear-gradient(145deg, oklch(0.14 0.006 255), oklch(0.18 0.01 255))",
+  tint: "245 246 248",
+  tintDark: "18 20 24",
+  swatch: "linear-gradient(145deg, #f8f9fb, #dfe3e9)",
+};
 
 type CustomWallpaper =
   | { kind: "custom"; dataUrl: string }
-  | { kind: "custom"; storagePath: string };
+  | { kind: "custom"; storagePath: string }
+  | { kind: "custom"; localId: string; ownerUserId: string | null };
 type WallpaperChoice = { id: string } | CustomWallpaper;
 
 const KEY = "pace.wallpaper";
-const DEFAULT: WallpaperChoice = { id: "graphite" };
+const DEFAULT: WallpaperChoice = { id: "default" };
 
 const wallpaperObjectUrls = new Map<string, Promise<string>>();
 const legacyWallpaperMigrations = new Map<string, Promise<string>>();
@@ -144,6 +64,85 @@ function releaseWallpaperObjectUrl(path: string | undefined) {
   wallpaperObjectUrls.delete(path);
   // Revocation also runs when the download is still in flight.
   void pending.then((url) => URL.revokeObjectURL(url)).catch(() => {});
+}
+
+type LocalWallpaperRow = { id: string; blob: Blob; createdAt: number; ownerUserId: string | null };
+
+function openLocalWallpaperDb(): Promise<IDBDatabase> {
+  if (typeof indexedDB === "undefined") return Promise.reject(new Error("Le stockage local de fonds d’écran n’est pas disponible sur ce navigateur."));
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("pace-local-wallpapers", 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("wallpapers")) request.result.createObjectStore("wallpapers", { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Impossible d’ouvrir le stockage local des fonds d’écran."));
+  });
+}
+
+async function saveLocalWallpaper(file: File, ownerUserId: string | null): Promise<string> {
+  const id = crypto.randomUUID();
+  const db = await openLocalWallpaperDb();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction("wallpapers", "readwrite");
+    transaction.objectStore("wallpapers").put({ id, blob: file, createdAt: Date.now(), ownerUserId } satisfies LocalWallpaperRow);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error("Impossible d’enregistrer le fond d’écran local."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Enregistrement local du fond d’écran annulé."));
+  }).finally(() => db.close());
+  return id;
+}
+
+function localWallpaperCacheKey(id: string, ownerUserId: string | null) {
+  return "local:" + (ownerUserId ?? "guest") + ":" + id;
+}
+
+function getLocalWallpaperObjectUrl(id: string, ownerUserId: string | null): Promise<string> {
+  const key = localWallpaperCacheKey(id, ownerUserId);
+  const cached = wallpaperObjectUrls.get(key);
+  if (cached) return cached;
+  let request: Promise<string>;
+  request = openLocalWallpaperDb().then((db) => new Promise<Blob>((resolve, reject) => {
+    const transaction = db.transaction("wallpapers", "readonly");
+    const getRequest = transaction.objectStore("wallpapers").get(id);
+    getRequest.onsuccess = () => {
+      const row = getRequest.result as LocalWallpaperRow | undefined;
+      if (!row?.blob || (row.ownerUserId ?? null) !== ownerUserId) reject(new Error("Fond d’écran local introuvable pour ce compte."));
+      else resolve(row.blob);
+    };
+    getRequest.onerror = () => reject(getRequest.error ?? new Error("Impossible de lire le fond d’écran local."));
+    transaction.oncomplete = () => db.close();
+    transaction.onerror = () => db.close();
+  })).then((blob) => URL.createObjectURL(blob)).catch((error) => {
+    if (wallpaperObjectUrls.get(key) === request) wallpaperObjectUrls.delete(key);
+    throw error;
+  });
+  wallpaperObjectUrls.set(key, request);
+  return request;
+}
+
+async function deleteLocalWallpaper(id: string, ownerUserId: string | null): Promise<void> {
+  releaseWallpaperObjectUrl(localWallpaperCacheKey(id, ownerUserId));
+  try {
+    const db = await openLocalWallpaperDb();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction("wallpapers", "readwrite");
+      const store = transaction.objectStore("wallpapers");
+      const getRequest = store.get(id);
+      getRequest.onsuccess = () => {
+        const row = getRequest.result as LocalWallpaperRow | undefined;
+        // Never allow a stale or tampered local preference to delete another
+        // account's IndexedDB object, even when it knows the random row ID.
+        if (row && (row.ownerUserId ?? null) === ownerUserId) store.delete(id);
+      };
+      getRequest.onerror = () => reject(getRequest.error ?? new Error("Impossible de vérifier le propriétaire du fond local."));
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error("Suppression du fond d’écran local impossible."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Suppression du fond d’écran local annulée."));
+    }).finally(() => db.close());
+  } catch (error) {
+    console.warn("[wallpaper] local object cleanup failed", error);
+  }
 }
 
 async function uploadWallpaper(blob: Blob, userId: string): Promise<string> {
@@ -362,7 +361,12 @@ export function useWallpaper() {
       choice.kind !== "custom" ||
       !("storagePath" in choice) ||
       Boolean(user?.id && choice.storagePath.startsWith(`${user.id}/`));
-    applyWallpaper(isOwnedStorageChoice ? choice : DEFAULT);
+    const isOwnedLocalChoice =
+      !("kind" in choice) ||
+      choice.kind !== "custom" ||
+      !("localId" in choice) ||
+      (choice.ownerUserId ?? null) === (user?.id ?? null);
+    applyWallpaper(isOwnedStorageChoice && isOwnedLocalChoice ? choice : DEFAULT);
   }, [choice, user?.id]);
 
   useEffect(() => {
@@ -415,48 +419,31 @@ export function useWallpaper() {
       if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
         throw new Error("Formats acceptés : JPG, PNG ou WebP.");
       }
-      if (file.size > 20 * 1024 * 1024) throw new Error("Image trop lourde (maximum 20 Mo).");
-      if (
-        (!user?.id || !isLegalCategoryAllowed("sync_cloud")) &&
-        file.size > 3 * 1024 * 1024
-      ) {
-        throw new Error("Sans synchronisation cloud, le fond local est limité à 3 Mo pour éviter de saturer le stockage du navigateur. Active la synchronisation pour utiliser des images jusqu'à 20 Mo.");
-      }
-
-      // Local fallback is intentionally small enough for browser storage.
-      // Never upload image bytes unless the user explicitly consented.
+      if (file.size <= 0) throw new Error("Le fichier image est vide.");
+      if (file.size > 50 * 1024 * 1024) throw new Error("Image trop lourde (maximum 50 Mo).");
+      const currentOwnerId = user?.id ?? null;
+      const previousLocalId = "kind" in choice && choice.kind === "custom" && "localId" in choice && (choice.ownerUserId ?? null) === currentOwnerId ? choice.localId : null;
       const saveLocally = async () => {
-        if (file.size > 3 * 1024 * 1024) {
-          throw new Error("Le stockage synchronisé n'est pas encore disponible. Sans celui-ci, le fond local est limité à 3 Mo.");
-        }
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => typeof reader.result === "string"
-            ? resolve(reader.result)
-            : reject(new Error("Impossible de lire l'image."));
-          reader.onerror = () => reject(new Error("Impossible de lire l'image."));
-          reader.readAsDataURL(file);
-        });
-        setChoice({ kind: "custom", dataUrl });
+        const localId = await saveLocalWallpaper(file, currentOwnerId);
+        setChoice({ kind: "custom", localId, ownerUserId: currentOwnerId });
+        if (previousLocalId) void deleteLocalWallpaper(previousLocalId, currentOwnerId);
         return false;
       };
-
-      if (!user?.id || !isLegalCategoryAllowed("sync_cloud")) {
-        return saveLocally();
-      }
-
+      if (!user?.id || !isLegalCategoryAllowed("sync_cloud")) return saveLocally();
       try {
         const storagePath = await uploadWallpaper(file, user.id);
         setChoice({ kind: "custom", storagePath });
+        if (previousLocalId) void deleteLocalWallpaper(previousLocalId, currentOwnerId);
         return true;
       } catch (error) {
-        // Keep small images usable while the private Storage migration is not
-        // deployed; large images must wait for the synchronized bucket.
-        if (file.size <= 3 * 1024 * 1024) return saveLocally();
-        throw error;
+        console.warn("[wallpaper] cloud upload failed; keeping image local", error);
+        return saveLocally();
       }
     },
-    reset: () => setChoice(DEFAULT),
+    reset: () => {
+      if ("kind" in choice && choice.kind === "custom" && "localId" in choice && (choice.ownerUserId ?? null) === (user?.id ?? null)) void deleteLocalWallpaper(choice.localId, user?.id ?? null);
+      setChoice(DEFAULT);
+    },
   };
 }
 
@@ -472,6 +459,26 @@ export function applyWallpaper(choice: WallpaperChoice) {
       releaseWallpaperObjectUrl(root.dataset.wallpaperPath);
       delete root.dataset.wallpaperPath;
       root.style.setProperty("--wallpaper", `url("${choice.dataUrl}")`);
+    } else if ("localId" in choice) {
+      const localKey = localWallpaperCacheKey(choice.localId, choice.ownerUserId ?? null);
+      const previousPath = root.dataset.wallpaperPath;
+      if (previousPath !== localKey) releaseWallpaperObjectUrl(previousPath);
+      root.dataset.wallpaperPath = localKey;
+      root.style.setProperty("--wallpaper", isDark
+        ? "linear-gradient(135deg, #111315, #242629)"
+        : "linear-gradient(135deg, #e7e7e7, #f5f5f5)");
+      const objectUrlRequest = getLocalWallpaperObjectUrl(choice.localId, choice.ownerUserId ?? null);
+      void objectUrlRequest.then((url) => {
+        if (root.dataset.wallpaperPath !== localKey) {
+          if (wallpaperObjectUrls.get(localKey) === objectUrlRequest) {
+            wallpaperObjectUrls.delete(localKey);
+            URL.revokeObjectURL(url);
+          }
+          return;
+        }
+        if (renderVersion !== wallpaperRenderVersion) return;
+        root.style.setProperty("--wallpaper", `url("${url}")`);
+      }).catch((error) => console.warn("[wallpaper] local image read failed", error));
     } else {
       const previousPath = root.dataset.wallpaperPath;
       if (previousPath !== choice.storagePath) {
@@ -508,7 +515,7 @@ export function applyWallpaper(choice: WallpaperChoice) {
   releaseWallpaperObjectUrl(root.dataset.wallpaperPath);
   delete root.dataset.wallpaperPath;
 
-  const preset = WALLPAPERS.find((w) => w.id === (choice as { id: string }).id) ?? WALLPAPERS[0];
+  const preset = WALLPAPERS.find((w) => w.id === (choice as { id: string }).id) ?? DEFAULT_WALLPAPER;
   const css = (isDark && preset.cssDark) ? preset.cssDark : preset.css;
   const tint = (isDark && preset.tintDark) ? preset.tintDark : preset.tint;
   root.style.setProperty("--wallpaper", css.trim());
@@ -530,6 +537,14 @@ export function readWallpaperChoice(userId?: string): WallpaperChoice {
       choice.kind === "custom" &&
       "storagePath" in choice &&
       (!userId || !choice.storagePath.startsWith(`${userId}/`))
+    ) {
+      return DEFAULT;
+    }
+    if (
+      "kind" in choice &&
+      choice.kind === "custom" &&
+      "localId" in choice &&
+      (choice.ownerUserId ?? null) !== (userId ?? null)
     ) {
       return DEFAULT;
     }

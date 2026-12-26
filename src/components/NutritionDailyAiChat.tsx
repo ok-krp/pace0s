@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { createAiConversation, getAiConversation } from "@/lib/ai-history.functions";
+import { getAiConversation } from "@/lib/ai-history.functions";
 import { describeChatError } from "@/lib/ai-debug";
 import { todayKey } from "@/lib/storage";
 import { isNutritionDeviceSyncEnabled, refreshNutritionFromFoodLog } from "@/lib/nutrition-log";
@@ -52,45 +52,52 @@ export function NutritionDailyAiChat() {
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState(todayKey());
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const [draft, setDraft] = useState(true);
   const [loading, setLoading] = useState(false);
-  const createConversation = useServerFn(createAiConversation);
   useEffect(() => { const checkDay = () => { const next = todayKey(); setDay((current) => current === next ? current : next); }; const timer = window.setInterval(checkDay, 30_000); window.addEventListener("visibilitychange", checkDay); return () => { window.clearInterval(timer); window.removeEventListener("visibilitychange", checkDay); }; }, []);
   useEffect(() => {
     setConversationId(null); if (!open) return; let cancelled = false; setLoading(true);
     void (async () => { try {
+      const user = (await supabase.auth.getUser()).data.user;
+      if (!user) throw new Error("Connectez-vous pour ouvrir le journal Nutrition IA.");
       const title = `${DAILY_TITLE_PREFIX}${localDayLabel(day)}`;
-      const { data: existing, error: existingError } = await supabase.from("ai_conversations").select("id,title").eq("agent_type", "coach").eq("title", title).eq("is_archived", false).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+      const { data: existing, error: existingError } = await supabase.from("ai_conversations").select("id,title").eq("user_id", user.id).eq("agent_type", "coach").eq("title", title).eq("is_archived", false).order("updated_at", { ascending: false }).limit(1).maybeSingle();
       if (existingError) throw existingError;
-      let id = existing?.id ?? null;
-      if (!id) { const created = await createConversation({ data: { agentType: "coach" } }); id = created.id; const { error: titleError } = await supabase.from("ai_conversations").update({ title }).eq("id", id); if (titleError) throw titleError; }
-      await supabase.from("ai_conversations").update({ is_archived: true }).eq("agent_type", "coach").eq("is_archived", false).like("title", `${DAILY_TITLE_PREFIX}%`).neq("id", id);
-      if (!cancelled) setConversationId(id);
-    } catch (error) { if (!cancelled) toast.error(error instanceof Error ? error.message : "Impossible d’ouvrir le journal IA."); } finally { if (!cancelled) setLoading(false); } })();
+      if (!cancelled) {
+        setConversationId(existing?.id ?? crypto.randomUUID());
+        // A new daily chat stays client-side until the user sends its first message.
+        setDraft(!existing?.id);
+      }
+    } catch (error) {
+      if (!cancelled) toast.error(error instanceof Error ? error.message : "Impossible d’ouvrir le journal IA.");
+    } finally {
+      if (!cancelled) setLoading(false);
+    } })();
     return () => { cancelled = true; };
-  }, [open, day, createConversation]);
+  }, [open, day]);
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label="Décrire ce que j’ai mangé aujourd’hui" className="glass-icon size-14 text-white bg-gradient-to-br from-orange-500/80 to-amber-600/80 shadow-[var(--shadow-glow)] hover:scale-105 active:scale-95 transition"><Utensils className="size-6" /></button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-w-2xl p-0 overflow-hidden">
         <DialogHeader className="px-5 py-4 border-b border-border/60"><DialogTitle className="flex items-center gap-2"><Utensils className="size-5 text-orange-500" />Nutrition du jour</DialogTitle><p className="text-xs text-muted-foreground">{localDayLabel(day)} · Le chat se réinitialise automatiquement à 00:00.</p></DialogHeader>
-        {loading || !conversationId ? <div className="h-[55vh] grid place-items-center"><Loader2 className="size-6 animate-spin text-primary" /></div> : <DailyChat conversationId={conversationId} day={day} />}
+        {loading || !conversationId ? <div className="h-[55vh] grid place-items-center"><Loader2 className="size-6 animate-spin text-primary" /></div> : <DailyChat conversationId={conversationId} day={day} draft={draft} />}
       </DialogContent>
     </Dialog>
   </>;
 }
 
-function DailyChat({ conversationId, day }: { conversationId: string; day: string }) {
+function DailyChat({ conversationId, day, draft }: { conversationId: string; day: string; draft: boolean }) {
   const getConversation = useServerFn(getAiConversation);
   const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  useEffect(() => { let cancelled = false; setInitialMessages(null); void getConversation({ data: { id: conversationId, agentType: "coach" } }).then((bundle) => { if (!cancelled) setInitialMessages((bundle?.messages ?? []) as UIMessage[]); }).catch((error) => { if (!cancelled) setFailure(error instanceof Error ? error.message : "Conversation inaccessible"); }); return () => { cancelled = true; }; }, [conversationId, getConversation]);
+  useEffect(() => { let cancelled = false; setInitialMessages(null); if (draft) { setInitialMessages([]); return () => { cancelled = true; }; } void getConversation({ data: { id: conversationId, agentType: "coach" } }).then((bundle) => { if (!cancelled) setInitialMessages((bundle?.messages ?? []) as UIMessage[]); }).catch((error) => { if (!cancelled) setFailure(error instanceof Error ? error.message : "Conversation inaccessible"); }); return () => { cancelled = true; }; }, [conversationId, draft, getConversation]);
   if (!initialMessages) return <div className="h-[55vh] grid place-items-center"><Loader2 className="size-6 animate-spin text-primary" /></div>;
-  return <DailyChatSession key={`${conversationId}-${day}`} conversationId={conversationId} initialMessages={initialMessages} failure={failure} setFailure={setFailure} />;
+  return <DailyChatSession key={`${conversationId}-${day}`} conversationId={conversationId} day={day} draft={draft} initialMessages={initialMessages} failure={failure} setFailure={setFailure} />;
 }
 
-function DailyChatSession({ conversationId, initialMessages, failure, setFailure }: { conversationId: string; initialMessages: UIMessage[]; failure: string | null; setFailure: (value: string | null) => void }) {
+function DailyChatSession({ conversationId, day, draft, initialMessages, failure, setFailure }: { conversationId: string; day: string; draft: boolean; initialMessages: UIMessage[]; failure: string | null; setFailure: (value: string | null) => void }) {
   const bottomRef = useRef<HTMLDivElement>(null); const inputRef = useRef<HTMLTextAreaElement>(null); const autoApprovalKeyRef = useRef<string | null>(null); const [input, setInput] = useState("");
-  const transport = useMemo(() => new DefaultChatTransport({ api: "/api/ai-chat", fetch: async (url, init) => { const { data, error } = await supabase.auth.getSession(); if (error || !data.session) throw new Error("Authentification expirée : reconnectez-vous puis renvoyez votre message."); const headers = new Headers(init?.headers); headers.set("Authorization", `Bearer ${data.session.access_token}`); return fetch(url, { ...init, headers }); }, prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30) } }), body: { conversationId, agentType: "coach", ephemeral: false, nutritionLogMode: true } }), [conversationId]);
+  const transport = useMemo(() => new DefaultChatTransport({ api: "/api/ai-chat", fetch: async (url, init) => { const { data, error } = await supabase.auth.getSession(); if (error || !data.session) throw new Error("Authentification expirée : reconnectez-vous puis renvoyez votre message."); const headers = new Headers(init?.headers); headers.set("Authorization", `Bearer ${data.session.access_token}`); return fetch(url, { ...init, headers }); }, prepareSendMessagesRequest: ({ messages: all, body }) => ({ body: { ...body, messages: all.slice(-30) } }), body: { conversationId, agentType: "coach", ephemeral: false, draft, nutritionLogMode: true, localDate: day } }), [conversationId, day, draft]);
   const sendAutomaticallyWhen = useMemo(() => ({ messages }: { messages: UIMessage[] }) => { const last = messages.at(-1); if (!last || last.role !== "assistant") return false; const responses = last.parts.filter((part) => { const candidate = part as unknown as Record<string, unknown>; const approval = candidate.approval; return candidate.state === "approval-responded" && typeof approval === "object" && approval !== null && typeof (approval as Record<string, unknown>).id === "string"; }).map((part) => { const approval = (part as unknown as Record<string, unknown>).approval as Record<string, unknown>; return `${approval.id}:${approval.approved === true ? "approved" : "denied"}`; }); if (!responses.length) return false; const key = `${last.id}:${responses.join("|")}`; if (autoApprovalKeyRef.current === key) return false; autoApprovalKeyRef.current = key; return true; }, []);
   const refreshCanonicalNutrition = async () => {
     // Coach IA completion must never replace the local journal with a partial

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { liquidTooltipStyle } from "@/lib/chart-style";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Moon } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, Tooltip, CartesianGrid } from "recharts";
 import { PageHeader, StatCard } from "@/components/Stat";
@@ -65,6 +65,9 @@ function SleepPage() {
   const [cloudLoaded, setCloudLoaded] = useState(false);
   // Defaults are presentation-only. Persist only after an explicit user edit.
   const [hasUserEdited, setHasUserEdited] = useState(false);
+  // Prevent a late domain/cloud hydration or sync event from replacing a draft
+  // the user is actively editing on mobile.
+  const userEditedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,18 +101,41 @@ function SleepPage() {
     return () => { cancelled = true; };
   }, [setEntries]);
 
-  const today = todayKey();
+  const [today, setToday] = useState(todayKey());
+  const lastDayRef = useRef(today);
+  useEffect(() => {
+    const refreshDay = () => setToday((current) => {
+      const next = todayKey();
+      return current === next ? current : next;
+    });
+    const timer = window.setInterval(refreshDay, 60_000);
+    window.addEventListener("visibilitychange", refreshDay);
+    refreshDay();
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("visibilitychange", refreshDay);
+    };
+  }, []);
   const existingToday = entries[today];
   const [start, setStart] = useState(existingToday?.start ?? "23:30");
   const [end, setEnd] = useState(existingToday?.end ?? "07:00");
   const [quality, setQuality] = useState(existingToday?.quality ?? 8);
 
   useEffect(() => {
+    // A new local day starts a fresh draft; edits from yesterday must not
+    // block today's hydration or leak yesterday's times into a new entry.
+    if (lastDayRef.current !== today) {
+      lastDayRef.current = today;
+      userEditedRef.current = false;
+      setHasUserEdited(false);
+    }
+    // Cloud hydration is allowed to populate presentation values until the
+    // first explicit edit. Later domain updates must never overwrite the form.
+    if (userEditedRef.current) return;
     const stored = entries[today];
-    if (!stored) return;
-    if (stored.start) setStart(stored.start);
-    if (stored.end) setEnd(stored.end);
-    if (stored.quality != null) setQuality(stored.quality);
+    setStart(stored?.start ?? "23:30");
+    setEnd(stored?.end ?? "07:00");
+    setQuality(stored?.quality ?? 8);
   }, [entries, today]);
 
   const chartDays = useMemo(() => {
@@ -142,6 +168,10 @@ function SleepPage() {
         if (current && current.start === next.start && current.end === next.end && current.hours === next.hours && current.quality === next.quality) return previous;
         return { ...previous, [today]: next };
       });
+      // The local edit is now committed. Allow later remote updates to hydrate
+      // the form instead of permanently freezing it for the whole session.
+      userEditedRef.current = false;
+      setHasUserEdited(false);
     }, 350);
     return () => window.clearTimeout(timer);
   }, [start, end, quality, today, cloudLoaded, hasUserEdited, setEntries]);
@@ -151,9 +181,9 @@ function SleepPage() {
       <PageHeader title="Sommeil" subtitle="Détectez les patterns, comblez la dette." />
       <div className="rounded-2xl glass-card p-5 mb-4">
         <div className="flex flex-wrap items-end gap-3">
-          <div><label className="text-xs text-muted-foreground">Endormi à</label><Input type="time" value={start} disabled={!cloudLoaded} onChange={(e) => { setStart(e.target.value); setHasUserEdited(true); }} className="w-32" /></div>
-          <div><label className="text-xs text-muted-foreground">Réveil</label><Input type="time" value={end} disabled={!cloudLoaded} onChange={(e) => { setEnd(e.target.value); setHasUserEdited(true); }} className="w-32" /></div>
-          <div><label className="text-xs text-muted-foreground">Qualité (1-10)</label><NumberField allowDecimal={true} min={1} max={10} value={quality} disabled={!cloudLoaded} onChange={(v) => { if (v != null) { setQuality(v); setHasUserEdited(true); } }} className="w-24" /></div>
+          <div><label className="text-xs text-muted-foreground">Endormi à</label><Input type="time" value={start} disabled={!cloudLoaded} onChange={(e) => { userEditedRef.current = true; setStart(e.target.value); setHasUserEdited(true); }} className="w-32" /></div>
+          <div><label className="text-xs text-muted-foreground">Réveil</label><Input type="time" value={end} disabled={!cloudLoaded} onChange={(e) => { userEditedRef.current = true; setEnd(e.target.value); setHasUserEdited(true); }} className="w-32" /></div>
+          <div><label className="text-xs text-muted-foreground">Qualité (1-10)</label><NumberField allowDecimal={true} min={1} max={10} value={quality} disabled={!cloudLoaded} onChange={(v) => { if (v != null) { userEditedRef.current = true; setQuality(v); setHasUserEdited(true); } }} className="w-24" /></div>
           <div className="text-sm text-muted-foreground ml-auto" aria-live="polite"><Moon className="inline size-4 mr-1" /> {formatSleepDuration(diffHours(start, end))} · sauvegardé automatiquement</div>
         </div>
       </div>

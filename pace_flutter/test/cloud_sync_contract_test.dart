@@ -270,10 +270,10 @@ void main() {
       }
     });
 
-    test('native wallpaper presets use the same IDs as the Web/PWA app', () {
+    test('native wallpaper picker no longer exposes built-in presets', () {
       expect(
         paceWallpaperPresets.map((preset) => preset.$1).toList(),
-        ['aurora', 'ocean', 'sunset', 'forest', 'graphite', 'orchid'],
+        <String>[],
       );
     });
 
@@ -300,7 +300,7 @@ void main() {
         isFalse,
       );
       expect(
-        SyncService.isLocalOnlyWallpaperValue('pace.wallpaper', {'id': 'graphite'}),
+        SyncService.isLocalOnlyWallpaperValue('pace.wallpaper', {'id': 'default'}),
         isFalse,
       );
       expect(

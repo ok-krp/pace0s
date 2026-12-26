@@ -86,11 +86,11 @@ class AppearanceSharingService extends ChangeNotifier {
   Map<String, dynamic>? get sharedWallpaper {
     if (!isFollowing) return null;
     final raw = _unwrap(_appearance?['wallpaper']);
-    if (raw is! Map) return const {'id': 'graphite'};
+    if (raw is! Map) return const {'id': 'default'};
 
     final record = Map<String, dynamic>.from(raw);
     final ownerId = sharedOwnerUserId;
-    if (ownerId == null) return const {'id': 'graphite'};
+    if (ownerId == null) return const {'id': 'default'};
 
     if (record['kind'] == 'custom' && record['storagePath'] is String) {
       final path = record['storagePath'] as String;
@@ -100,22 +100,13 @@ class AppearanceSharingService extends ChangeNotifier {
           .hasMatch(filename)) {
         return {'kind': 'custom', 'storagePath': path};
       }
-      return const {'id': 'graphite'};
+      return const {'id': 'default'};
     }
 
-    const presets = {
-      'aurora',
-      'ocean',
-      'sunset',
-      'forest',
-      'graphite',
-      'orchid',
-      'mist',
-      'slate',
-    };
+    const presets = {'default'};
     final id = record['id'];
     if (id is String && presets.contains(id)) return {'id': id};
-    return const {'id': 'graphite'};
+    return const {'id': 'default'};
   }
 
   Future<void> activate(String? userId) async {
