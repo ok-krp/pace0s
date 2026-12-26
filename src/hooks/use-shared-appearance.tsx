@@ -100,7 +100,7 @@ function normalizedDark(value: unknown): boolean {
 function sharedWallpaperChoice(appearance: SharedAppearance): WallpaperRenderChoice {
   const raw = unwrapPreference(appearance.wallpaper);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { id: "graphite" } as WallpaperRenderChoice;
+    return { id: "default" } as WallpaperRenderChoice;
   }
 
   const record = raw as Record<string, unknown>;
@@ -117,7 +117,7 @@ function sharedWallpaperChoice(appearance: SharedAppearance): WallpaperRenderCho
   if (typeof record.id === "string" && WALLPAPERS.some((preset) => preset.id === record.id)) {
     return { id: record.id } as WallpaperRenderChoice;
   }
-  return { id: "graphite" } as WallpaperRenderChoice;
+  return { id: "default" } as WallpaperRenderChoice;
 }
 
 function sharedWallpaperStoragePath(appearance: SharedAppearance | null): string | null {
