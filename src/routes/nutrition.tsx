@@ -224,9 +224,7 @@ function NutritionPage() {
         let analyzedItems = pending.items;
         let referenceItems: Array<{ name: string; fiber_g: number; sugar_g: number; sodium_mg: number; confidence: number }> = [];
         let referenceConfidence: number | undefined;
-        const needsReference = analyzedItems.some((item) =>
-          (item.missing_nutrients ?? []).some((key) => ["fiber", "sugar", "sodium", "salt"].includes(key)),
-        );
+        const needsReference = analyzedItems.some((item) => (item.missing_nutrients ?? []).length > 0);
         if (needsReference) {
           try {
             const reference = await calculateReferenceBasedNutrition(
@@ -256,8 +254,39 @@ function NutritionPage() {
             console.warn("[nutrition] photo nutrient enrichment unavailable", referenceError instanceof Error ? referenceError.message : "unknown");
           }
         }
+        const enrichedComponents = await Promise.all(analyzedItems.map(async (item) => {
+          const normalize = (value: string) => value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+          const reference = referenceItems.find((candidate) => {
+            const left = normalize(candidate.name);
+            const right = normalize(item.name);
+            return left === right || left.includes(right) || right.includes(left);
+          });
+          const missing = new Set(item.missing_nutrients ?? []);
+          let fiber = item.fiber_g;
+          let sugar = item.sugar_g;
+          let sodium = item.sodium_mg;
+          if (missing.has("fiber") && reference) { fiber = reference.fiber_g; missing.delete("fiber"); }
+          if (missing.has("sugar") && reference) { sugar = reference.sugar_g; missing.delete("sugar"); }
+          if (missing.has("sodium") && reference) { sodium = reference.sodium_mg; missing.delete("sodium"); }
+          if (missing.has("salt") && sodium !== undefined && !missing.has("sodium")) missing.delete("salt");
+          const base = {
+            name: item.name, grams: item.grams, kcal: item.kcal,
+            protein_g: item.protein_g, carbs_g: item.carbs_g, fat_g: item.fat_g,
+            fiber_g: fiber, sugar_g: sugar, sodium_mg: sodium,
+            salt_g: sodium === undefined ? undefined : sodium * 0.0025,
+            missing_nutrients: [...missing],
+          };
+          try {
+            const enriched = await enrichMissingNutrients(base, { treatZeroAsMissing: false, lookupName: [item.name, item.brand].filter(Boolean).join(" ") });
+            return { ...enriched, nutrient_source: reference ? "nutrition_reference" : enriched.nutrient_source, nutrient_confidence: reference?.confidence };
+          } catch (enrichmentError) {
+            console.warn("[nutrition] photo Open Food Facts enrichment unavailable", { ingredient: item.name, reason: enrichmentError instanceof Error ? enrichmentError.name : "unknown" });
+            return { ...base, nutrient_source: reference ? "nutrition_reference" : "photo_ai_estimate", nutrient_confidence: reference?.confidence };
+          }
+        }));
+        analyzedItems = enrichedComponents as FoodItem[];
         const totals = sumItems(analyzedItems);
-        const components = analyzedItems.map((item) => {
+        const components = enrichedComponents.map((item) => ({
           const normalize = (value: string) => value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
           const reference = referenceItems.find((candidate) => {
             const left = normalize(candidate.name);
@@ -274,12 +303,16 @@ function NutritionPage() {
             fiber_g: item.fiber_g,
             sugar_g: item.sugar_g,
             sodium_mg: item.sodium_mg,
-            salt_g: item.sodium_mg * 0.0025,
+            salt_g: item.salt_g,
+            sat_fat_g: item.sat_fat_g,
+            iron_mg: item.iron_mg,
+            calcium_mg: item.calcium_mg,
+            vit_c_mg: item.vit_c_mg,
             missing_nutrients: item.missing_nutrients ?? [],
-            nutrient_source: reference ? "nutrition_reference" : "photo_ai_estimate",
-            ...(reference ? { nutrient_confidence: reference.confidence } : {}),
-          };
-        });
+            nutrient_source: item.nutrient_source ?? "photo_ai_estimate",
+            nutrient_match_score: item.nutrient_match_score,
+            ...(item.nutrient_confidence !== undefined ? { nutrient_confidence: item.nutrient_confidence } : {}),
+          }));
         const missingNutrients = [...new Set(components.flatMap((item) => item.missing_nutrients))];
         await addNutritionItem({
           name: `${pending.result.dish_name} (${Math.round(totals.grams)}g)`,
@@ -288,15 +321,21 @@ function NutritionPage() {
           p: totals.protein_g,
           c: totals.carbs_g,
           f: totals.fat_g,
-          fiber: totals.fiber_g,
-          sugar: totals.sugar_g,
-          sodium: totals.sodium_mg,
-          salt: totals.sodium_mg * 0.0025,
+          fiber: missingNutrients.includes("fiber") ? undefined : totals.fiber_g,
+          sugar: missingNutrients.includes("sugar") ? undefined : totals.sugar_g,
+          sodium: missingNutrients.includes("sodium") ? undefined : totals.sodium_mg,
+          salt: missingNutrients.includes("salt") ? undefined : enrichedComponents.reduce((sum, item) => sum + Number(item.salt_g ?? 0), 0),
+          sat: missingNutrients.includes("sat_fat") ? undefined : enrichedComponents.reduce((sum, item) => sum + Number(item.sat_fat_g ?? 0), 0),
+          iron: missingNutrients.includes("iron") ? undefined : enrichedComponents.reduce((sum, item) => sum + Number(item.iron_mg ?? 0), 0),
+          calcium: missingNutrients.includes("calcium") ? undefined : enrichedComponents.reduce((sum, item) => sum + Number(item.calcium_mg ?? 0), 0),
+          vitC: missingNutrients.includes("vit_c") ? undefined : enrichedComponents.reduce((sum, item) => sum + Number(item.vit_c_mg ?? 0), 0),
           meta: {
             grams: totals.grams,
             ai_components: components,
             ai_aggregated: true,
-            component_source: referenceConfidence === undefined ? "photo_ai" : "photo_ai_with_reference_enrichment",
+            component_source: enrichedComponents.some((item) => item.nutrient_source === "openfoodfacts")
+              ? "photo_ai_with_openfoodfacts_enrichment"
+              : referenceConfidence === undefined ? "photo_ai" : "photo_ai_with_reference_enrichment",
             ...(referenceConfidence !== undefined ? { component_confidence: referenceConfidence } : {}),
             ...(missingNutrients.length ? { missing_nutrients: missingNutrients } : {}),
           },
