@@ -486,7 +486,17 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       execute: async ({ from_date, to_date, days }) => {
         if (!permissions.nutrition) return { ok: false, message: "Permission Nutrition désactivée." };
         const addDays = (date: string, offset: number) => new Date(Date.parse(date + "T00:00:00Z") + offset * 86400000).toISOString().slice(0, 10);
-        const validDate = (date: string) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date) && Number.isFinite(Date.parse(date + "T00:00:00Z"));
+        const validDate = (date: string) => {
+          if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)) return false;
+          const [year, month, day] = date.split("-").map(Number);
+          const parsed = new Date(Date.UTC(year, month - 1, day));
+          return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
+        };
+        const nutritionTitleDate = (title: string) => {
+          const raw = title.split("—").pop()?.trim() ?? "";
+          const frenchDate = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw);
+          return frenchDate ? `${frenchDate[3]}-${frenchDate[2]}-${frenchDate[1]}` : raw;
+        };
         const endDate = to_date ?? localDate;
         const startDate = from_date ?? addDays(endDate, -(days - 1));
         if (!validDate(startDate) || !validDate(endDate) || startDate > endDate) return { ok: false, message: "Période invalide : utilise des dates au format AAAA-MM-JJ." };
@@ -498,7 +508,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
           .order("updated_at", { ascending: false }).limit(1000);
         if (conversationError) return { ok: false, message: "Impossible de consulter l’archive Nutrition IA." };
         const conversations = (allConversations ?? []).filter((conversation) => {
-          const date = String(conversation.title ?? "").split("—").pop()?.trim() ?? "";
+          const date = nutritionTitleDate(String(conversation.title ?? ""));
           return validDate(date) && date >= startDate && date <= endDate;
         }).sort((a, b) => String(a.title).localeCompare(String(b.title)));
         const ids = conversations.map((conversation) => conversation.id);
@@ -533,7 +543,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
           from_date: startDate,
           to_date: endDate,
           conversations: conversations.map((conversation) => ({
-            date: String(conversation.title).split("—").pop()?.trim(),
+            date: nutritionTitleDate(String(conversation.title)),
             messages: messagesByConversation.get(conversation.id) ?? [],
           })),
           meals,
