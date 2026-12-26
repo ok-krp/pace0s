@@ -7,12 +7,12 @@ assert.ok(source.includes("const userEditedRef = useRef(false)"),
   "The sleep form must track edits synchronously before React state settles");
 assert.ok(source.includes("if (userEditedRef.current) return;"),
   "Cloud or domain hydration must not overwrite an active user draft");
-for (const field of ["start", "end", "quality"]) {
-  const pattern = new RegExp("userEditedRef\\\\.current = true;[\\\\s\\\\S]{0,100}set" +
-    field[0].toUpperCase() + field.slice(1) + "\\\\(");
-  assert.match(source, pattern,
-    "Editing " + field + " must set the synchronous guard before updating state");
-}
+assert.ok(source.includes("onChange={(e) => { userEditedRef.current = true; setStart(e.target.value);"),
+  "The start-time input must set the synchronous guard before changing state");
+assert.ok(source.includes("onChange={(e) => { userEditedRef.current = true; setEnd(e.target.value);"),
+  "The end-time input must set the synchronous guard before changing state");
+assert.ok(source.includes("onChange={(v) => { if (v != null) { userEditedRef.current = true; setQuality(v);"),
+  "The quality input must set the synchronous guard before changing state");
 assert.ok(source.includes("setInterval(refreshDay, 60_000)") &&
   source.includes('window.addEventListener("visibilitychange", refreshDay)'),
   "The form must detect local-day rollover while it remains mounted");
