@@ -6,7 +6,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { hasCurrentAiProcessingConsent } from "./ai-consent.server";
 import { AI_MODEL, PHOTO_INSTRUCTIONS, extractJson, foodAnalysisSchema } from "./nutrition-ai.shared";
 import { calculateReferenceBasedNutrition, findDishReference, scaleDishReference } from "./nutrition-engine";
-import { enrichMissingNutrients } from "./nutrition-enrichment";
+import { enrichMissingNutrients, lookupIngredientNutrition } from "./nutrition-enrichment";
 
 const PHOTO_BUCKET = "nutrition-ai";
 const MAX_PHOTO_BYTES = 50 * 1024 * 1024;
@@ -260,12 +260,50 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
     const referenceByName = new Map(referenceItems.map((item) => [item.name.trim().toLocaleLowerCase("fr-FR"), item]));
     const completeItems = await Promise.all(parsed.items.map(async (visionItem) => {
       const reference = referenceByName.get(visionItem.name.trim().toLocaleLowerCase("fr-FR"));
-      const base = reference
+      let base = reference
         ? { name: reference.name, brand: visionItem.brand, grams: reference.grams, kcal: reference.kcal, protein_g: reference.protein_g, carbs_g: reference.carbs_g, fat_g: reference.fat_g, fiber_g: reference.fiber_g, sugar_g: reference.sugar_g, sodium_mg: reference.sodium_mg }
         : { name: visionItem.name, brand: visionItem.brand, grams: visionItem.grams, kcal: Math.round(visionItem.kcal), protein_g: Math.round(visionItem.protein_g * 10) / 10, carbs_g: Math.round(visionItem.carbs_g * 10) / 10, fat_g: Math.round(visionItem.fat_g * 10) / 10, fiber_g: Math.round(visionItem.fiber_g * 10) / 10, sugar_g: Math.round(visionItem.sugar_g * 10) / 10, sodium_mg: Math.round(visionItem.sodium_mg * 10) / 10 };
+      const missing = new Set(visionItem.missing_nutrients);
+      const coreKeys = ["kcal", "protein", "carbs", "fat"];
+      const coreFields: Record<string, keyof typeof base> = {
+        kcal: "kcal", protein: "protein_g", carbs: "carbs_g", fat: "fat_g",
+      };
+      if (reference) {
+        for (const key of coreKeys) missing.delete(key);
+      } else if (coreKeys.some((key) => missing.has(key))) {
+        try {
+          const product = await withPhotoBudget(
+            () => lookupIngredientNutrition(visionItem.name, visionItem.grams),
+            deadlineAt,
+            4_000,
+            "Référence produit pour les macros principales",
+          );
+          if (product) {
+            for (const key of coreKeys) {
+              if (!missing.has(key) || product.missing_nutrients.includes(key)) continue;
+              (base as Record<string, unknown>)[coreFields[key]] = product[key === "kcal" ? "kcal" : key === "protein" ? "protein_g" : key === "carbs" ? "carbs_g" : "fat_g"];
+              missing.delete(key);
+            }
+            base = {
+              ...base,
+              fiber_g: missing.has("fiber") ? product.fiber_g : base.fiber_g,
+              sugar_g: missing.has("sugar") ? product.sugar_g : base.sugar_g,
+              sodium_mg: missing.has("sodium") ? product.sodium_mg : base.sodium_mg,
+            };
+          }
+        } catch (coreLookupError) {
+          console.warn("[nutrition-ai] photo core nutrient reference unavailable", {
+            ingredient: visionItem.name,
+            reason: coreLookupError instanceof Error ? coreLookupError.name : "unknown",
+          });
+        }
+      }
       try {
         return await withPhotoBudget(
-          () => enrichMissingNutrients({ ...base, missing_nutrients: visionItem.missing_nutrients }, { treatZeroAsMissing: true }),
+          () => enrichMissingNutrients({
+            ...base,
+            missing_nutrients: [...missing],
+          }, { treatZeroAsMissing: true }),
           deadlineAt,
           4_000,
           "Complément des nutriments manquants",
@@ -275,7 +313,7 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
           ingredient: visionItem.name,
           reason: enrichmentError instanceof Error ? enrichmentError.name : "unknown",
         });
-        return { ...base, missing_nutrients: visionItem.missing_nutrients };
+        return { ...base, missing_nutrients: [...missing] };
       }
     }));
     const referenceCount = parsed.items.filter((item) => referenceByName.has(item.name.trim().toLocaleLowerCase("fr-FR"))).length;
