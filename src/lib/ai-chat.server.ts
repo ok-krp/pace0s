@@ -8,6 +8,7 @@ import type { AgentType, AiPermissions } from "./ai-history.types";
 import { getAiRuntimeConfig, type AiGateway, PROVIDER_LABELS } from "./ai-provider.server";
 import { canonicalSportTools } from "./sport-ai-tools";
 import { coachDomainTools } from "./coach-domain-tools.server";
+import { calculateReferenceBasedNutrition } from "./nutrition-engine";
 
 type Client = SupabaseClient<Database>;
 type ChatBody = { messages?: unknown; conversationId?: unknown; agentType?: unknown; ephemeral?: unknown; draft?: unknown; contextArea?: unknown; nutritionLogMode?: unknown; localDate?: unknown };
@@ -22,7 +23,7 @@ function normalizeChatLocalDate(value: unknown): string | null {
     ? value
     : null;
 }
-type NutritionComponent = { name: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number };
+type NutritionComponent = { name: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; missing_nutrients?: string[]; nutrient_source?: string; nutrient_confidence?: number };
 
 type SportExercise = { id: string; name: string; muscle: string; equipment?: string; notes?: string; defaultSets?: number; defaultReps?: number; defaultWeight?: number; restSec?: number };
 type SportProgramItem = { exerciseId: string; sets: number; reps: number; weight?: number; restSec?: number };
@@ -137,12 +138,74 @@ function aggregateNutritionItems(items: NutritionBatchItem[]) {
     current.protein_g += item.protein_g;
     current.carbs_g += item.carbs_g;
     current.fat_g += item.fat_g;
-    current.fiber_g = (current.fiber_g ?? 0) + (item.fiber_g ?? 0);
-    current.sugar_g = (current.sugar_g ?? 0) + (item.sugar_g ?? 0);
-    current.sodium_mg = (current.sodium_mg ?? 0) + (item.sodium_mg ?? 0);
+    current.fiber_g = current.fiber_g === undefined || item.fiber_g === undefined ? undefined : current.fiber_g + item.fiber_g;
+    current.sugar_g = current.sugar_g === undefined || item.sugar_g === undefined ? undefined : current.sugar_g + item.sugar_g;
+    current.sodium_mg = current.sodium_mg === undefined || item.sodium_mg === undefined ? undefined : current.sodium_mg + item.sodium_mg;
     current.components = [...(current.components ?? []), ...(item.components ?? [])];
   }
   return [...grouped.values()];
+}
+async function enrichNutritionEntry(
+  client: Client,
+  input: { name: string; grams: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; components?: NutritionComponent[] },
+) {
+  const components = input.components ?? [];
+  const needsLookup = input.fiber_g === undefined || input.sugar_g === undefined || input.sodium_mg === undefined ||
+    components.some((component) => component.fiber_g === undefined || component.sugar_g === undefined || component.sodium_mg === undefined);
+  let referenceResult: Awaited<ReturnType<typeof calculateReferenceBasedNutrition>> | null = null;
+  if (needsLookup) {
+    const portions = components.length
+      ? components.map((component) => ({ name: component.name, grams: component.grams }))
+      : [{ name: input.name, grams: input.grams }];
+    try { referenceResult = await calculateReferenceBasedNutrition(portions, client); }
+    catch (error) { console.warn("[nutrition] nutrient reference lookup failed", error instanceof Error ? error.message : "unknown"); }
+  }
+
+  const enrichedComponents = components.map((component) => {
+    const reference = referenceResult?.items.find((item) => {
+      const left = normalizeFoodName(item.name);
+      const right = normalizeFoodName(component.name);
+      return left === right || left.includes(right) || right.includes(left);
+    });
+    const missing = new Set(component.missing_nutrients ?? []);
+    const fiber = component.fiber_g ?? reference?.fiber_g;
+    const sugar = component.sugar_g ?? reference?.sugar_g;
+    const sodium = component.sodium_mg ?? reference?.sodium_mg;
+    if (fiber === undefined) missing.add("fiber");
+    if (sugar === undefined) missing.add("sugar");
+    if (sodium === undefined) missing.add("sodium");
+    return {
+      ...component,
+      fiber_g: fiber ?? 0,
+      sugar_g: sugar ?? 0,
+      sodium_mg: sodium ?? 0,
+      missing_nutrients: [...missing],
+      ...(reference ? { nutrient_source: "nutrition_reference", nutrient_confidence: referenceResult?.confidence } : {}),
+    };
+  });
+
+  const componentMissing = new Set(enrichedComponents.flatMap((component) => component.missing_nutrients ?? []));
+  const componentTotalsValue = enrichedComponents.length ? componentTotals(enrichedComponents) : null;
+  const dishReference = !components.length ? referenceResult?.items[0] : undefined;
+  const fiber = input.fiber_g ?? (componentTotalsValue && !componentMissing.has("fiber") ? componentTotalsValue.fiber_g : dishReference?.fiber_g);
+  const sugar = input.sugar_g ?? (componentTotalsValue && !componentMissing.has("sugar") ? componentTotalsValue.sugar_g : dishReference?.sugar_g);
+  const sodium = input.sodium_mg ?? (componentTotalsValue && !componentMissing.has("sodium") ? componentTotalsValue.sodium_mg : dishReference?.sodium_mg);
+  const missing = [
+    ...(fiber === undefined ? ["fiber"] : []),
+    ...(sugar === undefined ? ["sugar"] : []),
+    ...(sodium === undefined ? ["sodium"] : []),
+  ];
+  const meta: Record<string, unknown> = {
+    ...(enrichedComponents.length ? { ai_components: enrichedComponents, ai_aggregated: true, component_source: "nutrition_reference", component_confidence: referenceResult?.confidence } : {}),
+    ...(missing.length ? { missing_nutrients: missing } : {}),
+    ...(sodium !== undefined ? { client_nutrients: { salt: round1(sodium * 0.0025), salt_source: "derived_from_sodium" } } : {}),
+  };
+  return {
+    fiber_g: fiber ?? 0,
+    sugar_g: sugar ?? 0,
+    sodium_mg: sodium ?? 0,
+    meta,
+  };
 }
 function componentList(meta: Json | null | undefined): NutritionComponent[] { if (!meta || typeof meta !== "object" || Array.isArray(meta)) return []; const raw = (meta as Record<string, unknown>).ai_components; return Array.isArray(raw) ? raw.filter((x): x is NutritionComponent => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).name === "string" && typeof (x as Record<string, unknown>).grams === "number" && typeof (x as Record<string, unknown>).kcal === "number" && typeof (x as Record<string, unknown>).protein_g === "number" && typeof (x as Record<string, unknown>).carbs_g === "number" && typeof (x as Record<string, unknown>).fat_g === "number") : []; }
 function round1(n: number) { return Math.round(n * 10) / 10; }
