@@ -68,9 +68,9 @@ class _AiPageState extends State<AiPage> {
     final protein = number(goals['protein']) ?? number(goals['protein_g']) ?? number(goals['daily_protein_goal']);
     final trainingGoal = (goals['trainingGoal'] ?? goals['training_goal'] ?? '').toString().toLowerCase();
     final goalWeight = number(goals['weightGoalKg']) ?? number(goals['weight_goal_kg']);
-    double? currentWeight;
+    double? currentWeight = number(goals['weightKg']) ?? number(goals['weight_kg']);
     final rawWeights = widget.localStore.read('pace.weight');
-    if (rawWeights is Map) {
+    if (currentWeight == null && rawWeights is Map) {
       final entries = rawWeights.entries.toList()..sort((a, b) => b.key.toString().compareTo(a.key.toString()));
       for (final entry in entries) {
         final value = entry.value;
