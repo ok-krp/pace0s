@@ -287,32 +287,25 @@ function NutritionPage() {
         analyzedItems = enrichedComponents as FoodItem[];
         const totals = sumItems(analyzedItems);
         const components = enrichedComponents.map((item) => ({
-          const normalize = (value: string) => value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-          const reference = referenceItems.find((candidate) => {
-            const left = normalize(candidate.name);
-            const right = normalize(item.name);
-            return left === right || left.includes(right) || right.includes(left);
-          });
-          return {
-            name: item.name,
-            grams: item.grams,
-            kcal: item.kcal,
-            protein_g: item.protein_g,
-            carbs_g: item.carbs_g,
-            fat_g: item.fat_g,
-            fiber_g: item.fiber_g,
-            sugar_g: item.sugar_g,
-            sodium_mg: item.sodium_mg,
-            salt_g: item.salt_g,
-            sat_fat_g: item.sat_fat_g,
-            iron_mg: item.iron_mg,
-            calcium_mg: item.calcium_mg,
-            vit_c_mg: item.vit_c_mg,
-            missing_nutrients: item.missing_nutrients ?? [],
-            nutrient_source: item.nutrient_source ?? "photo_ai_estimate",
-            nutrient_match_score: item.nutrient_match_score,
-            ...(item.nutrient_confidence !== undefined ? { nutrient_confidence: item.nutrient_confidence } : {}),
-          }));
+          name: item.name,
+          grams: item.grams,
+          kcal: item.kcal,
+          protein_g: item.protein_g,
+          carbs_g: item.carbs_g,
+          fat_g: item.fat_g,
+          fiber_g: item.fiber_g,
+          sugar_g: item.sugar_g,
+          sodium_mg: item.sodium_mg,
+          salt_g: item.salt_g,
+          sat_fat_g: item.sat_fat_g,
+          iron_mg: item.iron_mg,
+          calcium_mg: item.calcium_mg,
+          vit_c_mg: item.vit_c_mg,
+          missing_nutrients: item.missing_nutrients ?? [],
+          nutrient_source: item.nutrient_source ?? "photo_ai_estimate",
+          nutrient_match_score: item.nutrient_match_score,
+          ...(item.nutrient_confidence !== undefined ? { nutrient_confidence: item.nutrient_confidence } : {}),
+        }));
         const missingNutrients = [...new Set(components.flatMap((item) => item.missing_nutrients))];
         await addNutritionItem({
           name: `${pending.result.dish_name} (${Math.round(totals.grams)}g)`,
