@@ -18,7 +18,7 @@ assert.match(off, /missing_core_nutrients/,
   "Product references must distinguish absent core macros from measured zero");
 assert.match(off, /energy-kj_100g[\s\S]*\/ 4\.184/,
   "Energy in kJ must be converted to kcal when kcal is not supplied");
-assert.match(off, /hasSodium \? num\("sodium_100g"\) \* 2\.5/,
+assert.match(off, /has\("sodium_100g"\) \? num\("sodium_100g"\) \* 2\.5/,
   "Salt may be derived from known sodium using the standard conversion factor");
 assert.match(off, /scoreFoodName\(clean, \(name \+ " " \+ brand\)\.trim\(\)\)/,
   "Brand-aware lookup must compare the brand together with the product name");
