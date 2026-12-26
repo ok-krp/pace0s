@@ -58,8 +58,10 @@ export function NutritionDailyAiChat() {
   useEffect(() => {
     setConversationId(null); if (!open) return; let cancelled = false; setLoading(true);
     void (async () => { try {
+      const user = (await supabase.auth.getUser()).data.user;
+      if (!user) throw new Error("Connectez-vous pour ouvrir le journal Nutrition IA.");
       const title = `${DAILY_TITLE_PREFIX}${localDayLabel(day)}`;
-      const { data: existing, error: existingError } = await supabase.from("ai_conversations").select("id,title").eq("agent_type", "coach").eq("title", title).eq("is_archived", false).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+      const { data: existing, error: existingError } = await supabase.from("ai_conversations").select("id,title").eq("user_id", user.id).eq("agent_type", "coach").eq("title", title).eq("is_archived", false).order("updated_at", { ascending: false }).limit(1).maybeSingle();
       if (existingError) throw existingError;
       if (!cancelled) {
         setConversationId(existing?.id ?? crypto.randomUUID());
