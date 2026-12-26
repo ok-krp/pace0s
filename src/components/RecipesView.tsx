@@ -137,7 +137,7 @@ export function RecipesView() {
             meta: {
               ...item.meta,
               grams: portions.reduce((sum, portion) => sum + portion.grams, 0),
-              ai_components: reference.items.map((entry) => ({ name: entry.name, grams: entry.grams, kcal: entry.kcal, protein_g: entry.protein_g, carbs_g: entry.carbs_g, fat_g: entry.fat_g, fiber_g: entry.fiber_g, sugar_g: entry.sugar_g, sodium_mg: entry.sodium_mg })),
+              ai_components: reference.items.map((entry) => ({ name: entry.name, grams: entry.grams, kcal: entry.kcal, protein_g: entry.protein_g, carbs_g: entry.carbs_g, fat_g: entry.fat_g, fiber_g: entry.fiber_g, sugar_g: entry.sugar_g, sodium_mg: entry.sodium_mg, salt_g: entry.sodium_mg * 0.0025 })),
               missing_ingredients: missing.map((portion) => portion.name),
               component_source: "nutrition_reference",
               component_confidence: reference.confidence,
