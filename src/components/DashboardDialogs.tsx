@@ -58,18 +58,11 @@ function ScoreDetails() {
   const today = todayKey();
   const days = lastNDays(7);
 
-  const scoreSleep = (hours: number) => {
-    if (hours <= 0) return 0.5;
+  const scoreSleep = (hours: number | null) => {
+    if (hours == null || hours <= 0) return 0.5;
     if (hours >= 7 && hours <= 9) return 1;
     if (hours < 7) return Math.max(0, hours / 7);
     return Math.max(0, Math.min(1, 1 - (hours - 9) / 3));
-  };
-  const scoreNutrition = (kcal: number) => {
-    if (kcal <= 0 || goals.kcal <= 0) return 0.5;
-    const ratio = kcal / goals.kcal;
-    if (ratio >= 0.9 && ratio <= 1.1) return 1;
-    if (ratio < 0.9) return Math.max(0, Math.min(1, 0.5 + ((ratio - 0.5) / 0.4) * 0.5));
-    return Math.max(0, Math.min(1, 1 - ((ratio - 1.1) / 0.5) * 0.5));
   };
   const progressAt = (d: string, at = new Date()) => {
     if (d !== today) return 1;
