@@ -487,3 +487,11 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
 [class~="rounded-[32px]"] {
   border-radius: 20px !important;
 }
+
+
+/* Shared Apple-like corner scale for non-material controls as well. */
+.rounded-3xl { border-radius: 16px !important; }
+.rounded-2xl { border-radius: 14px !important; }
+.rounded-xl { border-radius: 11px !important; }
+.rounded-lg { border-radius: 8px !important; }
+.rounded-md { border-radius: 6px !important; }
