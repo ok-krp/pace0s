@@ -478,6 +478,7 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
 .pace-desktop-sidebar { box-shadow: 0 10px 32px rgb(0 0 0 / 0.12) !important; }
 .pace-mobile-topbar { min-height: 3.75rem; }
 .pace-mobile-topbar button { border-radius: 10px !important; }
+.pace-mobile-topbar { min-height: 4.25rem !important; border-radius: 10px !important; }
 
 
 /* Restrained Apple-like geometry: smaller control radii and consistent card corners. */
@@ -485,7 +486,7 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
 [class~="rounded-[24px]"],
 [class~="rounded-[28px]"],
 [class~="rounded-[32px]"] {
-  border-radius: 20px !important;
+  border-radius: 16px !important;
 }
 
 
