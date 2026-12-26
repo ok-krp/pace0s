@@ -33,6 +33,44 @@ const OPTIONAL_NUTRIENTS: NutrientField[] = [
   { key: "vit_c", componentKey: "vit_c_mg", sourceKey: "vit_c_mg" },
 ];
 
+export type ResolvedIngredientNutrition = NutritionLookupComponent & {
+  kcal: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  missing_nutrients: string[];
+  nutrient_source?: string;
+  nutrient_match_score?: number;
+};
+
+/** Resolve a named ingredient from a high-confidence product reference. */
+export async function lookupIngredientNutrition(name: string, grams: number): Promise<ResolvedIngredientNutrition | null> {
+  if (!name.trim() || !Number.isFinite(grams) || grams <= 0) return null;
+  const match = await findProductNutritionByName(name);
+  if (!match || match.match_score < 0.8) return null;
+  const factor = grams / 100;
+  const scale = (value: number) => Math.round(value * factor * 10) / 10;
+  return {
+    name: match.name,
+    grams,
+    kcal: scale(match.kcal),
+    protein_g: scale(match.protein_g),
+    carbs_g: scale(match.carbs_g),
+    fat_g: scale(match.fat_g),
+    fiber_g: scale(match.fiber_g),
+    sugar_g: scale(match.sugar_g),
+    sodium_mg: scale(match.sodium_mg),
+    sat_fat_g: scale(match.sat_fat_g),
+    salt_g: scale(match.salt_g),
+    iron_mg: scale(match.iron_mg),
+    calcium_mg: scale(match.calcium_mg),
+    vit_c_mg: scale(match.vit_c_mg),
+    missing_nutrients: [...match.missing_nutrients, ...match.missing_core_nutrients],
+    nutrient_source: "openfoodfacts",
+    nutrient_match_score: match.match_score,
+  };
+}
+
 /**
  * Fill optional nutrient fields only from a strong Open Food Facts name match.
  * A missing value stays explicitly missing; it is never fabricated as zero.
