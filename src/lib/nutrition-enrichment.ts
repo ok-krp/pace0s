@@ -78,7 +78,7 @@ export async function lookupIngredientNutrition(name: string, grams: number): Pr
  */
 export async function enrichMissingNutrients<T extends NutritionLookupComponent>(
   component: T,
-  options: { treatZeroAsMissing?: boolean } = {},
+  options: { treatZeroAsMissing?: boolean; lookupName?: string } = {},
 ): Promise<T & { missing_nutrients: string[]; nutrient_source?: string; nutrient_match_score?: number }> {
   const treatZeroAsMissing = options.treatZeroAsMissing ?? true;
   const missing = new Set(component.missing_nutrients ?? []);
@@ -90,7 +90,7 @@ export async function enrichMissingNutrients<T extends NutritionLookupComponent>
     return { ...component, missing_nutrients: [...missing] };
   }
 
-  const match = await findProductNutritionByName(component.name);
+  const match = await findProductNutritionByName(options.lookupName?.trim() || component.name);
   if (!match) {
     for (const field of fieldsToLookup) missing.add(field.key);
     return { ...component, missing_nutrients: [...missing] };
