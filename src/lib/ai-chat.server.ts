@@ -632,7 +632,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         const conversations = (allConversations ?? []).filter((conversation) => {
           const date = nutritionTitleDate(String(conversation.title ?? ""));
           return validDate(date) && date >= startDate && date <= endDate;
-        }).sort((a, b) => String(a.title).localeCompare(String(b.title)));
+        }).sort((a, b) => nutritionTitleDate(String(a.title)).localeCompare(nutritionTitleDate(String(b.title))));
         const ids = conversations.map((conversation) => conversation.id);
         const { data: messages, error: messageError } = ids.length
           ? await client.from("ai_messages").select("conversation_id,role,plain_text,created_at")
