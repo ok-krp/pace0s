@@ -148,6 +148,7 @@ function NutritionPage() {
         let fiber = pending.product.fiber_g * factor;
         let sugar = pending.product.sugar_g * factor;
         let sodium = pending.product.sodium_mg * factor;
+        let salt = pending.product.salt_g * factor;
         let enrichment: Record<string, unknown> | undefined;
         if (missing.size) {
           try {
@@ -157,6 +158,7 @@ function NutritionPage() {
               if (missing.has("fiber")) { fiber = values.fiber_g; missing.delete("fiber"); }
               if (missing.has("sugar")) { sugar = values.sugar_g; missing.delete("sugar"); }
               if (missing.has("sodium")) { sodium = values.sodium_mg; missing.delete("sodium"); }
+              if (missing.has("salt") && sodium > 0) { salt = sodium * 0.0025; missing.delete("salt"); }
               enrichment = { source: reference.source, confidence: reference.confidence, version: reference.version };
             }
           } catch (referenceError) {
@@ -173,6 +175,7 @@ function NutritionPage() {
           fiber: +fiber.toFixed(1),
           sugar: +sugar.toFixed(1),
           sodium: +sodium.toFixed(1),
+          salt: +salt.toFixed(2),
           meta: {
             grams: pending.grams,
             off_ingredients: pending.product.ingredients,
@@ -205,6 +208,7 @@ function NutritionPage() {
           fiber: totals.fiber_g,
           sugar: totals.sugar_g,
           sodium: totals.sodium_mg,
+          salt: totals.sodium_mg * 0.0025,
           meta: { grams: totals.grams, ai_components: components, ai_aggregated: true, component_source: "photo_ai" },
         }, undefined, "photo_ai");
       }
