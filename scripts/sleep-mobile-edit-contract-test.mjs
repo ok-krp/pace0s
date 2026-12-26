@@ -14,7 +14,7 @@ for (const field of ["start", "end", "quality"]) {
 }
 assert.match(source, /setInterval\(refreshDay, 60_000\)[\s\S]*visibilitychange/,
   "The mobile form must notice a local-day rollover while it remains open");
-assert.match(source, /lastDayRef\\.current !== today[\\s\\S]*userEditedRef\\.current = false[\\s\\S]*setHasUserEdited\\(false\\)/,
+assert.ok(source.includes("if (lastDayRef.current !== today)") && source.includes("userEditedRef.current = false;") && source.includes("setHasUserEdited(false);"),
   "A new local day must reset the edit guard and hydrate the new date");
 assert.match(source, /if \(!cloudLoaded \|\| !hasUserEdited\) return;/,
   "Autosave must wait for cloud hydration and an explicit edit");
