@@ -487,7 +487,7 @@ async function loadHiddenNutritionHistory(client: Client, userId: string, permis
     const { data: conversations, error: conversationError } = await client.from('ai_conversations')
       .select('id,title,updated_at').eq('user_id', userId).eq('agent_type', 'coach')
       .eq('is_ephemeral', false).like('title', 'Nutrition du jour —%')
-      .order('updated_at', { ascending: false }).limit(14);
+      .order('updated_at', { ascending: false }).limit(365);
     if (conversationError || !conversations?.length) {
       if (conversationError) console.warn('[ai-chat] hidden Nutrition history lookup failed', conversationError.message);
       return '';
@@ -497,17 +497,17 @@ async function loadHiddenNutritionHistory(client: Client, userId: string, permis
     const { data: rows, error: messageError } = await client.from('ai_messages')
       .select('conversation_id,role,plain_text,created_at').eq('user_id', userId)
       .in('conversation_id', ids).in('role', ['user', 'assistant'])
-      .order('created_at', { ascending: true }).limit(100);
+      .order('created_at', { ascending: true }).limit(1000);
     if (messageError || !rows?.length) {
       if (messageError) console.warn('[ai-chat] hidden Nutrition messages lookup failed', messageError.message);
       return '';
     }
     return rows.filter((row) => typeof row.plain_text === 'string' && row.plain_text.trim().length > 0)
-      .slice(-70).map((row) => {
+      .slice(-160).map((row) => {
         const title = titleById.get(row.conversation_id) ?? 'Nutrition';
         const role = row.role === 'user' ? 'Utilisateur' : 'Assistant';
         return '[' + title + '] ' + role + ': ' + String(row.plain_text).trim();
-      }).join('\n').slice(-10000);
+      }).join('\n').slice(-18000);
   } catch (error) {
     console.warn('[ai-chat] hidden Nutrition history unavailable', error instanceof Error ? error.message : 'unknown');
     return '';
