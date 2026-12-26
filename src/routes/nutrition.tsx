@@ -301,8 +301,8 @@ function NutritionLogView() {
         const reference = await calculateReferenceBasedNutrition(portions, supabase);
         referenceTotals = reference.totals;
         const normalize = (value: string) => value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-        const foundNames = new Set(reference.items.map((item) => normalize(item.name)));
-        const missingIngredients = portions.filter((portion) => !foundNames.has(normalize(portion.name)));
+        const foundNames = reference.items.map((item) => normalize(item.name));
+        const missingIngredients = portions.filter((portion) => !foundNames.some((name) => name.includes(normalize(portion.name)) || normalize(portion.name).includes(name)));
         if (missingIngredients.length && (!fields.kcal || !fields.protein || !fields.carbs || !fields.fat)) {
           throw new Error(`Références disponibles pour ${reference.items.length}/${portions.length} ingrédients. Renseigne les macros totales pour les ingrédients non reconnus.`);
         }
