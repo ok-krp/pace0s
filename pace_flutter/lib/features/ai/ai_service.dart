@@ -63,13 +63,13 @@ class PaceAiService {
     return raw
         .whereType<Map>()
         .map((value) => AiConversation.fromJson(Map<String, dynamic>.from(value)))
-        .where((conversation) => !conversation.ephemeral)
+        .where((conversation) => !conversation.ephemeral && !conversation.isDraft && !conversation.title.startsWith('Nutrition du jour —'))
         .toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   }
 
   Future<List<AiConversation>> loadConversations({PaceAiAgent agent = PaceAiAgent.coach}) async {
-    final local = loadLocalConversations().where((item) => item.agent == agent).toList();
+    final local = loadLocalConversations().where((item) => item.agent == agent && !item.title.startsWith('Nutrition du jour —')).toList();
     final client = _client;
     final user = auth.currentUser;
     if (client == null || user == null) return local;
@@ -81,6 +81,7 @@ class PaceAiService {
           .eq('user_id', user.id)
           .eq('agent_type', agent.name)
           .eq('is_ephemeral', false)
+          .not('title', 'like', 'Nutrition du jour —%')
           .order('updated_at', ascending: false);
       final remote = rows.whereType<Map>().map((row) {
         final value = Map<String, dynamic>.from(row);
@@ -95,7 +96,7 @@ class PaceAiService {
       for (final item in remote) {
         merged[item.id] = (merged[item.id] ?? item).copyWith(title: item.title, updatedAt: item.updatedAt);
       }
-      final result = merged.values.where((item) => item.agent == agent).toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      final result = merged.values.where((item) => item.agent == agent && !item.isDraft && !item.title.startsWith('Nutrition du jour —')).toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       await _saveLocalConversations(result);
       return result;
     } catch (_) {
