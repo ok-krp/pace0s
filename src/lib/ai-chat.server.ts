@@ -196,14 +196,13 @@ async function enrichNutritionEntry(
   });
   const enrichedComponents = await Promise.all(components.map(async (component) => {
     const reference = referenceFor(component.name);
+    const baseSodium = component.sodium_mg ?? reference?.sodium_mg;
     const base = {
       ...component,
       fiber_g: component.fiber_g ?? reference?.fiber_g,
       sugar_g: component.sugar_g ?? reference?.sugar_g,
-      sodium_mg: component.sodium_mg ?? reference?.sodium_mg,
-      salt_g: component.salt_g ?? (component.sodium_mg ?? reference?.sodium_mg) === undefined
-        ? undefined
-        : round1(Number(component.sodium_mg ?? reference?.sodium_mg) * 0.0025),
+      sodium_mg: baseSodium,
+      salt_g: component.salt_g ?? (baseSodium === undefined ? undefined : round1(baseSodium * 0.0025)),
       missing_nutrients: [...new Set(component.missing_nutrients ?? [])],
     };
     const missing = new Set(base.missing_nutrients);
@@ -254,11 +253,9 @@ async function enrichNutritionEntry(
     lookupName: input.name,
   });
   const sourceComponents = enrichedComponents.length > 0 ? enrichedComponents : [];
-  const allMissing = new Set<string>([
-    ...(input.missing_nutrients ?? []),
-    ...componentMissing,
-    ...(singleEnriched?.missing_nutrients ?? []),
-  ]);
+  const allMissing = new Set<string>(
+    components.length ? [...componentMissing] : [...(singleEnriched?.missing_nutrients ?? input.missing_nutrients ?? [])],
+  );
   const optionalValue = (key: string, value: number | undefined, componentValue: number | undefined, singleValue: number | undefined) => {
     if (components.length) return componentMissing.has(key) ? undefined : componentValue;
     if (singleEnriched?.missing_nutrients.includes(key)) return undefined;
