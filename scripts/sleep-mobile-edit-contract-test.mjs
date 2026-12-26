@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const source = fs.readFileSync("src/routes/sleep.tsx", "utf8");
+assert.match(source, /useRef, useState from "react"/,
+  "Sleep form must keep a synchronous edit guard");
+assert.match(source, /const userEditedRef = useRef\(false\)/,
+  "Sleep form must track user edits before React state settles");
+assert.match(source, /if \(userEditedRef\.current\) return;[\s\S]*const stored = entries\[today\]/,
+  "Hydration and sync updates must not overwrite an active user draft");
+for (const field of ["start", "end", "quality"]) {
+  assert.match(source, new RegExp(`userEditedRef\\.current = true;[\\s\\S]{0,100}set${field[0].toUpperCase()+field.slice(1)}\\(`),
+    `Editing ${field} must set the synchronous guard before updating state`);
+}
+assert.match(source, /if \(!cloudLoaded \|\| !hasUserEdited\) return;/,
+  "Autosave must wait for cloud hydration and an explicit edit");
+assert.match(source, /const timer = window\.setTimeout\(\(\) => \{[\s\S]*setEntries\(\(previous\) => \{/,
+  "Sleep changes must continue to autosave through the domain store");
+
+console.log("sleep-mobile-edit-contract-test: PASS");
