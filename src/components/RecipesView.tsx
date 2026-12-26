@@ -8,6 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { addNutritionItem, isNutritionDeviceSyncEnabled } from "@/lib/nutrition-log";
 import { recipeToNutritionItem } from "@/lib/recipe-nutrition";
+import { calculateReferenceBasedNutrition } from "@/lib/nutrition-engine";
+import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
 type Recipe = {
@@ -116,7 +118,36 @@ export function RecipesView() {
     setAddingRecipeIds((current) => [...current, r.id]);
     try {
       const item = recipeToNutritionItem(r, meal);
-      const saved = await addNutritionItem(item, undefined, "recipe");
+      const portions = r.ingredients.flatMap((line) => {
+        const match = line.match(/^\s*(\d+(?:[.,]\d+)?)\s*g\s+(.+)$/i) ?? line.match(/^\s*(.+?)\s+(\d+(?:[.,]\d+)?)\s*g\s*$/i);
+        if (!match) return [];
+        const grams = Number((match[1].match(/^\d/) ? match[1] : match[2]).replace(",", "."));
+        const name = match[1].match(/^\d/) ? match[2].trim() : match[1].trim();
+        return Number.isFinite(grams) && grams > 0 && name ? [{ name, grams }] : [];
+      });
+      let enrichedItem = item;
+      if (portions.length) {
+        try {
+          const reference = await calculateReferenceBasedNutrition(portions, supabase);
+          const normalize = (value: string) => value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+          const foundNames = reference.items.map((entry) => normalize(entry.name));
+          const missing = portions.filter((portion) => !foundNames.some((name) => name.includes(normalize(portion.name)) || normalize(portion.name).includes(name)));
+          enrichedItem = {
+            ...item,
+            meta: {
+              ...item.meta,
+              grams: portions.reduce((sum, portion) => sum + portion.grams, 0),
+              ai_components: reference.items.map((entry) => ({ name: entry.name, grams: entry.grams, kcal: entry.kcal, protein_g: entry.protein_g, carbs_g: entry.carbs_g, fat_g: entry.fat_g, fiber_g: entry.fiber_g, sugar_g: entry.sugar_g, sodium_mg: entry.sodium_mg })),
+              missing_ingredients: missing.map((portion) => portion.name),
+              component_source: "nutrition_reference",
+              component_confidence: reference.confidence,
+            },
+          };
+        } catch (referenceError) {
+          console.warn("[nutrition] recipe ingredient references unavailable", referenceError);
+        }
+      }
+      const saved = await addNutritionItem(enrichedItem, undefined, "recipe");
       if (!saved) {
         toast.info("Cette recette a déjà été prise en compte.");
         return;
