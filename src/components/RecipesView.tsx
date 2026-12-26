@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { addNutritionItem, isNutritionDeviceSyncEnabled } from "@/lib/nutrition-log";
 import { recipeToNutritionItem } from "@/lib/recipe-nutrition";
 import { calculateReferenceBasedNutrition } from "@/lib/nutrition-engine";
+import { enrichMissingNutrients, lookupIngredientNutrition } from "@/lib/nutrition-enrichment";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -125,26 +126,76 @@ export function RecipesView() {
         const name = match[1].match(/^\d/) ? match[2].trim() : match[1].trim();
         return Number.isFinite(grams) && grams > 0 && name ? [{ name, grams }] : [];
       });
+      const unquantifiedIngredients = r.ingredients.filter((line) =>
+        !/^\s*\d+(?:[.,]\d+)?\s*g\s+.+$/i.test(line) &&
+        !/^\s*.+?\s+\d+(?:[.,]\d+)?\s*g\s*$/i.test(line),
+      );
       let enrichedItem = item;
       if (portions.length) {
         try {
           const reference = await calculateReferenceBasedNutrition(portions, supabase);
           const normalize = (value: string) => value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
-          const foundNames = reference.items.map((entry) => normalize(entry.name));
-          const missing = portions.filter((portion) => !foundNames.some((name) => name.includes(normalize(portion.name)) || normalize(portion.name).includes(name)));
+          const byName = new Map(reference.items.map((entry) => [normalize(entry.name), entry]));
+          const missing: string[] = [];
+          const components = await Promise.all(portions.map(async (portion) => {
+            const internal = [...byName.entries()].find(([name]) =>
+              name === normalize(portion.name) || name.includes(normalize(portion.name)) || normalize(portion.name).includes(name),
+            )?.[1];
+            if (internal) return enrichMissingNutrients({
+              name: internal.name, grams: internal.grams, kcal: internal.kcal,
+              protein_g: internal.protein_g, carbs_g: internal.carbs_g, fat_g: internal.fat_g,
+              fiber_g: internal.fiber_g, sugar_g: internal.sugar_g,
+              sodium_mg: internal.sodium_mg, salt_g: internal.sodium_mg * 0.0025,
+              missing_nutrients: [],
+            }, { treatZeroAsMissing: true });
+            const product = await lookupIngredientNutrition(portion.name, portion.grams);
+            if (product) return product;
+            missing.push(portion.name);
+            return {
+              name: portion.name, grams: portion.grams, kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0,
+              fiber_g: 0, sugar_g: 0, sodium_mg: 0, salt_g: 0,
+              missing_nutrients: ["kcal", "protein", "carbs", "fat", "fiber", "sugar", "sodium", "sat_fat", "salt", "iron", "calcium", "vit_c"],
+            };
+          }));
+          const missingNutrients = [...new Set(components.flatMap((component) => component.missing_nutrients ?? []))];
+          const allCoreKnown = missing.length === 0 && components.every((component) =>
+            !["kcal", "protein", "carbs", "fat"].some((key) => component.missing_nutrients?.includes(key)),
+          );
+          const sum = (field: keyof typeof components[number]) => components.reduce((total, component) => total + Number(component[field] ?? 0), 0);
           enrichedItem = {
             ...item,
+            ...(allCoreKnown ? {
+              kcal: Math.round(sum("kcal")),
+              p: +sum("protein_g").toFixed(1),
+              c: +sum("carbs_g").toFixed(1),
+              f: +sum("fat_g").toFixed(1),
+              fiber: missingNutrients.includes("fiber") ? undefined : +sum("fiber_g").toFixed(1),
+              sugar: missingNutrients.includes("sugar") ? undefined : +sum("sugar_g").toFixed(1),
+              sodium: missingNutrients.includes("sodium") ? undefined : +sum("sodium_mg").toFixed(1),
+              salt: missingNutrients.includes("salt") ? undefined : +sum("salt_g").toFixed(2),
+            } : {}),
             meta: {
               ...item.meta,
-              grams: portions.reduce((sum, portion) => sum + portion.grams, 0),
-              ai_components: reference.items.map((entry) => ({ name: entry.name, grams: entry.grams, kcal: entry.kcal, protein_g: entry.protein_g, carbs_g: entry.carbs_g, fat_g: entry.fat_g, fiber_g: entry.fiber_g, sugar_g: entry.sugar_g, sodium_mg: entry.sodium_mg, salt_g: entry.sodium_mg * 0.0025 })),
-              missing_ingredients: missing.map((portion) => portion.name),
-              component_source: "nutrition_reference",
+              grams: portions.reduce((total, portion) => total + portion.grams, 0),
+              ingredient_names: [...portions.map((portion) => portion.name), ...unquantifiedIngredients],
+              ai_components: components,
+              missing_ingredients: [...missing, ...unquantifiedIngredients],
+              missing_nutrients: missingNutrients,
+              component_source: components.some((component) => component.nutrient_source === "openfoodfacts")
+                ? "nutrition_reference+openfoodfacts"
+                : "nutrition_reference",
               component_confidence: reference.confidence,
             },
           };
+          if (missing.length || unquantifiedIngredients.length) {
+            toast.warning("Certains ingrédients de cette recette n’ont pas de référence fiable ; leurs détails restent signalés.");
+          }
         } catch (referenceError) {
           console.warn("[nutrition] recipe ingredient references unavailable", referenceError);
+          enrichedItem = {
+            ...item,
+            meta: { ...item.meta, ingredient_names: r.ingredients, missing_ingredients: r.ingredients },
+          };
         }
       }
       const saved = await addNutritionItem(enrichedItem, undefined, "recipe");
