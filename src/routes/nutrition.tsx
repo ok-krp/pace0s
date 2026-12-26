@@ -197,6 +197,7 @@ function NutritionPage() {
           fiber_g: item.fiber_g,
           sugar_g: item.sugar_g,
           sodium_mg: item.sodium_mg,
+          salt_g: item.sodium_mg * 0.0025,
         }));
         await addNutritionItem({
           name: `${pending.result.dish_name} (${Math.round(totals.grams)}g)`,
