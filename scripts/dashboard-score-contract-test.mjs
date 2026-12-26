@@ -53,5 +53,10 @@ assert.ok(scoreDetails.includes("scoreAgainstExpected(w, goals.waterMl, progress
   "The score details dialog must scale hydration expectations by elapsed day progress");
 assert.ok(scoreDetails.includes("scoreAgainstExpected(k, goals.kcal, progress)"),
   "The score details dialog must scale nutrition expectations by elapsed day progress");
+assert.ok(scoreDetails.includes("kcalActive > 250 ? Math.round(kcalActive * 0.6) : 0"),
+  "The score details dialog must include the same active-energy calorie adjustment as the main score");
+assert.ok(scoreDetails.includes("kcalActive={kcalActive}"),
+  "The main dashboard must pass its consent-gated Health aggregate into score details");
+
 
 console.log("dashboard-score-contract-test: PASS");
