@@ -755,10 +755,11 @@ assert.match(flutterNutrition, /Active « Synchronisation entre appareils » dan
 
 // AI meal additions are append-only. Replaying the same tool call is handled
 // by the idempotency RPC; a later add must never merge/delete an older meal.
-const aiAddStart = nutritionAi.indexOf("const toolCallId = options.toolCallId");
+const aiAddStart = nutritionAi.indexOf("const messageKey = latestUserMessageId(requestMessages)");
 const aiAddEnd = nutritionAi.indexOf("await mirrorAiFoodToNutritionState", aiAddStart);
 assert.ok(aiAddStart >= 0 && aiAddEnd > aiAddStart, "AI add_food insert path must remain identifiable");
 const aiAddPath = nutritionAi.slice(aiAddStart, aiAddEnd);
+assert.match(aiAddPath, /stableNutritionItemKey\(messageKey, input\)/);
 assert.match(aiAddPath, /insert_coach_ai_food_idempotent_v2/);
 assert.doesNotMatch(aiAddPath, /\.delete\s*\(/, "AI add_food must never delete a previous food_log row");
 assert.doesNotMatch(aiAddPath, /\.update\s*\(/, "AI add_food must never overwrite a previous food_log row");
