@@ -25,13 +25,16 @@ assert.match(ai, /calculateReferenceBasedNutrition\(portions, client\)/,
   "Coach AI must resolve missing ingredient nutrients through the reference engine");
 assert.match(ai, /missing_nutrients: missing/,
   "Unresolved nutrient values must be explicitly marked as missing");
-assert.match(source, /calculateReferenceBasedNutrition\\([\\s\\S]*pending\\.items\.map/,
+assert.ok(source.includes("calculateReferenceBasedNutrition(") && source.includes("analyzedItems.map((item) => ({ name: item.name, grams: item.grams }))"),
   "Photo ingredient nutrients must be enriched from the Pace reference database when marked missing");
-assert.match(source, /missingNutrients = \\[\.\.\.new Set\\(components\.flatMap/,
+  "Photo ingredient nutrients must be enriched from the Pace reference database when marked missing");
+assert.ok(source.includes("const missingNutrients = [...new Set(components.flatMap((item) => item.missing_nutrients))]"),
+  "Unresolved photo nutrients must remain marked as missing on the dish");
   "Unresolved photo nutrients must remain marked as missing on the dish");
 assert.match(source, /component\.missing_nutrients[\\s\\S]*formatNutrient/,
   "Ingredient tables must show missing nutrients as unavailable rather than zero");
-assert.match(editor, /missing_nutrients\\?\.includes\\("fiber"\\)/,
+assert.ok(editor.includes('item.missing_nutrients?.includes("fiber")'),
+  "The photo review editor must not present unknown fiber as a known zero");
   "The photo review editor must not present unknown fiber as a known zero");
 assert.match(ai, /hasCurrentCloudSyncConsent\(client, userId\)/,
   "Historical food-log access must be gated by cloud-sync consent");
