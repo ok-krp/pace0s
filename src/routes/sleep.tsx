@@ -101,8 +101,21 @@ function SleepPage() {
     return () => { cancelled = true; };
   }, [setEntries]);
 
-  const today = todayKey();
+  const [today, setToday] = useState(todayKey());
   const lastDayRef = useRef(today);
+  useEffect(() => {
+    const refreshDay = () => setToday((current) => {
+      const next = todayKey();
+      return current === next ? current : next;
+    });
+    const timer = window.setInterval(refreshDay, 60_000);
+    window.addEventListener("visibilitychange", refreshDay);
+    refreshDay();
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("visibilitychange", refreshDay);
+    };
+  }, []);
   const existingToday = entries[today];
   const [start, setStart] = useState(existingToday?.start ?? "23:30");
   const [end, setEnd] = useState(existingToday?.end ?? "07:00");
