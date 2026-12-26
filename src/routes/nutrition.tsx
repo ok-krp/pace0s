@@ -220,7 +220,8 @@ function NutritionPage() {
             ...(provenance ? { nutrient_enrichment: provenance } : {}),
           },
         }, undefined, "barcode");
-      } else {et analyzedItems = pending.items;
+      } else {
+        let analyzedItems = pending.items;
         let referenceItems: Array<{ name: string; fiber_g: number; sugar_g: number; sodium_mg: number; confidence: number }> = [];
         let referenceConfidence: number | undefined;
         const needsReference = analyzedItems.some((item) =>
