@@ -33,7 +33,7 @@ import { calculateNutrition, findNutritionReference } from "@/lib/nutrition-engi
 const searchSchema = z.object({ tab: z.enum(["nutrition", "recipes", "water"]).optional() });
 export const Route = createFileRoute("/nutrition")({ head: () => ({ meta: [{ title: "Nutrition — Pace" }, { name: "description", content: "Nutrition, recettes et hydratation." }] }), validateSearch: searchSchema, component: NutritionPage });
 type Item = NutritionItem;
-type NutritionComponent = { name: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; sat_fat_g?: number; salt_g?: number; iron_mg?: number; calcium_mg?: number; vit_c_mg?: number };
+type NutritionComponent = { name: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; sat_fat_g?: number; salt_g?: number; iron_mg?: number; calcium_mg?: number; vit_c_mg?: number; missing_nutrients?: string[] };
 function readNutritionComponents(item: Item): NutritionComponent[] {
   const raw = item.meta?.ai_components;
   if (!Array.isArray(raw)) return [];
@@ -369,7 +369,7 @@ function NutritionLogView() {
     const missingKey = MISSING_FIELD[key];
     return formatNutrient(item[COL_FIELD[key]], Boolean(missingKey && missing.includes(missingKey)));
   };
-  const componentValue = (component: NutritionComponent, key: NutCol) => formatNutrient(component[COMPONENT_FIELD[key]]);
+  const componentValue = (component: NutritionComponent, key: NutCol) => { const missingKey = MISSING_FIELD[key]; return formatNutrient(component[COMPONENT_FIELD[key]], Boolean(missingKey && component.missing_nutrients?.includes(missingKey))); };
   return <div>
     <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
       <button type="button" className="text-left" onClick={() => setDetailMetric("kcal")} aria-label="Détail des calories"><StatCard label="Calories" value={t.kcal} unit={`/ ${goal}`} icon={<Apple className="size-4" />} delta={((t.kcal - goal) / goal) * 100} /></button>
