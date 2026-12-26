@@ -51,7 +51,7 @@ assert.ok(scoreDetails.includes("done > 0 && expected > 0 ? Math.max(0, Math.min
   "An untouched routine list must be neutral in the score details dialog");
 assert.ok(scoreDetails.includes("scoreAgainstExpected(w, goals.waterMl, progress)"),
   "The score details dialog must scale hydration expectations by elapsed day progress");
-assert.ok(scoreDetails.includes("scoreAgainstExpected(k, goals.kcal, progress)"),
+assert.ok(scoreDetails.includes("scoreAgainstExpected(k, kcalTarget, progress)"),
   "The score details dialog must scale nutrition expectations by elapsed day progress");
 assert.ok(scoreDetails.includes("kcalActive > 250 ? Math.round(kcalActive * 0.6) : 0"),
   "The score details dialog must include the same active-energy calorie adjustment as the main score");
