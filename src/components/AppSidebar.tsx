@@ -126,7 +126,7 @@ export function MobileTopBar() {
   const current = getNavItem(path)?.label ?? "Pace";
 
   return <>
-    <header className="pace-mobile-topbar xl:hidden sticky top-0 z-[120] flex items-center gap-2 mx-3 mt-[max(0.5rem,env(safe-area-inset-top))] mb-1 px-3 py-3 glass-card rounded-xl border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)]">
+    <header className="pace-mobile-topbar xl:hidden sticky top-0 z-[120] flex min-h-[4.25rem] items-center gap-2 mx-3 mt-[max(0.5rem,env(safe-area-inset-top))] mb-1 px-4 py-4 glass-card rounded-lg border border-white/20 bg-white/5 backdrop-blur-3xl shadow-[0_12px_40px_0_rgba(0,0,0,0.15)]">
       <button
         type="button"
         className={`relative z-[130] size-10 ${interactiveRing}`}
