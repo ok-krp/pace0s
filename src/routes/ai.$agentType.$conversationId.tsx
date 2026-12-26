@@ -4,6 +4,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { useServerFn } from "@tanstack/react-start";
 import { Component, memo, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
+import { createPortal } from "react-dom";
 import { AlertTriangle, Archive, Bot, Check, ChevronRight, Clock3, History, ImagePlus, Loader2, Menu, MoreHorizontal, Plus, RefreshCw, Send, Sparkles, Star, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -128,6 +129,17 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   const [suggestionsEnabled] = useLocalState<boolean>("pace.settings.ai.suggestions.enabled", true);
   const suggestions = agentType === "coach" ? coachSuggestions(goals) : BUILD_SUGGESTIONS;
   const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => {
+    if (!historyOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setHistoryOpen(false); };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [historyOpen]);
   const finishDraft = async () => {
     if (!draft || ephemeral) return;
     onDraftChange(false);
@@ -259,12 +271,16 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
         <div className="min-w-0 flex-1 hidden sm:block"><div className="text-sm font-medium truncate">{ephemeral ? "Chat éphémère" : title}</div><div className="text-[11px] text-muted-foreground">{agentType === "coach" ? "Assistant personnel & actions autorisées" : "Bugs, idées & développement"}</div></div>
         <div className="ml-auto shrink-0 flex items-center gap-2"><Clock3 className="size-3.5 text-muted-foreground" /><span className="hidden lg:inline text-xs text-muted-foreground">Éphémère</span><Switch checked={ephemeral} onCheckedChange={toggleEphemeral} /></div>
       </header>
-      {historyOpen && <div className="fixed inset-0 z-[10000] md:hidden" role="presentation">
-        <button type="button" className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" onClick={() => setHistoryOpen(false)} aria-label="Fermer les conversations" />
-        <aside className="absolute inset-y-0 left-0 z-[10001] flex w-[min(88vw,360px)] max-w-[calc(100vw-1.5rem)] flex-col rounded-r-3xl glass-card p-4 shadow-2xl" role="dialog" aria-modal="true" aria-label="Historique des conversations">
-          <ConversationHistory activeId={conversationId} agentType={agentType} onNavigate={() => setHistoryOpen(false)} />
-        </aside>
-      </div>}
+      {historyOpen && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[10000] md:hidden" role="presentation">
+          <button type="button" className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" onClick={() => setHistoryOpen(false)} aria-label="Fermer les conversations" />
+          <aside className="absolute inset-y-0 left-0 z-[10001] flex w-[min(88vw,360px)] max-w-[calc(100vw-1.5rem)] flex-col rounded-r-2xl glass-card p-4 shadow-2xl" role="dialog" aria-modal="true" aria-label="Historique des conversations">
+            <Button type="button" variant="ghost" size="icon" className="absolute right-3 top-3 z-10" onClick={() => setHistoryOpen(false)} aria-label="Fermer"><X className="size-4" /></Button>
+            <ConversationHistory activeId={conversationId} agentType={agentType} onNavigate={() => setHistoryOpen(false)} />
+          </aside>
+        </div>,
+        document.body
+      )}
       <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-5 space-y-5">
         {messages.length === 0 && !pendingUserText && <EmptyState agentType={agentType} suggestions={suggestionsEnabled ? suggestions : []} onPick={(text) => void send(text)} />}
         {messages.map((message) => <MessageBubble key={message.id} message={message} onApproval={(id, approved) => addToolApprovalResponse({ id, approved })} />)}
