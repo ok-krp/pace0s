@@ -4,7 +4,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { useServerFn } from "@tanstack/react-start";
 import { Component, memo, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
-import { AlertTriangle, Archive, Bot, Brain, Check, ChevronRight, Clock3, Code2, History, ImagePlus, Loader2, Menu, MoreHorizontal, Plus, RefreshCw, Send, Sparkles, Star, Trash2, X } from "lucide-react";
+import { AlertTriangle, Archive, Bot, Check, ChevronRight, Clock3, Code2, History, ImagePlus, Loader2, Menu, MoreHorizontal, Plus, RefreshCw, Send, Sparkles, Star, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,7 +16,8 @@ import { createAiConversation, deleteAiConversation, getAiConversation, listAiCo
 import type { AgentType, AiConversation } from "@/lib/ai-history.types";
 import { clearPendingMessage, describeChatError, logAiDebug, readPendingMessage, savePendingMessage } from "@/lib/ai-debug";
 import { generateLocalAi, getLocalAiProfile, localAiSupported, type LocalAiMessage } from "@/lib/local-ai";
-import { todayKey } from "@/lib/storage";
+import { todayKey, useLocalState } from "@/lib/storage";
+import { useUserGoals } from "@/hooks/use-user-goals";
 
 export const Route = createFileRoute("/ai/$agentType/$conversationId")({
   validateSearch: (search: Record<string, unknown>) => search.mode === "sport" ? { mode: "sport" as const } : {},
@@ -25,10 +26,32 @@ export const Route = createFileRoute("/ai/$agentType/$conversationId")({
   component: AiConversationPage,
 });
 
-const SUGGESTIONS: Record<AgentType, string[]> = {
-  coach: ["Analyse ma journée et donne-moi la priorité de ce soir", "J'ai mangé un poulet curry avec du riz", "Mets mon poids à 78,4 kg"],
-  build: ["Créer un bug : le scan se ferme trop tôt", "Proposer une amélioration pour le suivi du sommeil", "Structurer une fonctionnalité de planification des repas"],
-};
+const BUILD_SUGGESTIONS = ["Créer un bug : le scan se ferme trop tôt", "Proposer une amélioration pour le suivi du sommeil", "Structurer une fonctionnalité de planification des repas"];
+
+function coachSuggestions(goals: ReturnType<typeof useUserGoals>): string[] {
+  const direction = goals.weightKg == null || goals.weightGoalKg == null
+    ? "maintenance"
+    : goals.weightGoalKg < goals.weightKg
+      ? "perte"
+      : goals.weightGoalKg > goals.weightKg
+        ? "prise"
+        : "maintenance";
+  if (direction === "perte") return [
+    "Propose un repas rassasiant cohérent avec mon objectif de perte de poids",
+    `Aide-moi à organiser une journée autour de ${goals.kcal} kcal`,
+    `Vérifie si mon apport en protéines approche mon objectif de ${goals.protein} g`,
+  ];
+  if (direction === "prise") return [
+    "Propose un repas énergétique cohérent avec mon objectif de prise de poids",
+    `Aide-moi à organiser une journée autour de ${goals.kcal} kcal`,
+    `Vérifie si mon apport en protéines approche mon objectif de ${goals.protein} g`,
+  ];
+  return [
+    `Aide-moi à organiser une journée adaptée à ${goals.kcal} kcal et ${goals.protein} g de protéines`,
+    "Analyse ma journée et indique-moi un ajustement utile",
+    "Propose un repas équilibré adapté à mes objectifs",
+  ];
+}
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const LOCAL_SAFE_QUERY = /^(?!.*\b(ajoute|ajouter|supprime|supprimer|modifie|modifier|mets|mettre|crée|créer|enregistre|programme|séance|exercice|nutrition|repas|poids|objectif|calories|macro|scan|photo|bug|développement|donnée|donnees|data|habitude|routine|hydratation|eau|sommeil|dormi|travail|note|bu)\b).{1,4000}$/is;
 
@@ -90,6 +113,9 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [pendingUserText, setPendingUserText] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const goals = useUserGoals();
+  const [suggestionsEnabled] = useLocalState<boolean>("pace.settings.ai.suggestions.enabled", true);
+  const suggestions = agentType === "coach" ? coachSuggestions(goals) : BUILD_SUGGESTIONS;
   const [historyOpen, setHistoryOpen] = useState(false);
   const transport = useMemo(() => new DefaultChatTransport({
     api: "/api/ai-chat",
@@ -179,21 +205,17 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   };
   const retryPending = useMemo(() => () => { const pending = readPendingMessage(conversationId); if (pending && !busy) void send(pending); }, [busy, conversationId, send]);
   useEffect(() => { const onOnline = () => retryPending(); window.addEventListener("online", onOnline); return () => window.removeEventListener("online", onOnline); }, [retryPending]);
-  const switchAgent = async (next: AgentType) => { if (next === agentType) return; const { data } = await supabase.from("ai_conversations").select("id").eq("agent_type", next).eq("is_archived", false).order("updated_at", { ascending: false }).limit(1).maybeSingle(); let id = data?.id; if (!id) { const user = (await supabase.auth.getUser()).data.user; if (!user) return; const { data: created, error: createError } = await supabase.from("ai_conversations").insert({ agent_type: next, user_id: user.id }).select("id").single(); if (createError) { toast.error(createError.message); return; } id = created.id; } await navigate({ to: "/ai/$agentType/$conversationId", params: { agentType: next, conversationId: id } }); };
   const toggleEphemeral = (value: boolean) => { onEphemeralChange(value); setMessages([]); };
 
   return <div className="h-[calc(100dvh-7rem)] md:h-[calc(100dvh-5rem)] flex gap-3 overflow-hidden">
     <section className="flex-1 min-w-0 flex flex-col glass-card rounded-[24px] overflow-hidden">
       <header className="relative z-10 shrink-0 px-2 sm:px-5 py-3 border-b border-border/60 bg-[rgb(var(--glass-tint)/0.12)] backdrop-blur-[5px] flex items-center gap-2 sm:gap-3 overflow-x-auto scrollbar-none">
         <div className="md:hidden"><Sheet open={historyOpen} onOpenChange={setHistoryOpen}><SheetTrigger asChild><Button variant="ghost" size="icon" aria-label="Ouvrir les conversations"><Menu className="size-4" /></Button></SheetTrigger><SheetContent side="left" className="w-[min(88vw,360px)] p-4"><ConversationHistory activeId={conversationId} agentType={agentType} onNavigate={() => setHistoryOpen(false)} /></SheetContent></Sheet></div>
-        <div className="flex shrink-0 rounded-xl glass-thin p-1">
-          <Button className="shrink-0 whitespace-nowrap" size="sm" variant={agentType === "coach" ? "default" : "ghost"} onClick={() => void switchAgent("coach")}><Brain className="size-4 mr-1.5" />Coach IA</Button>
-        </div>
-        <div className="min-w-0 flex-1 hidden sm:block"><div className="text-sm font-medium truncate">{ephemeral ? "Chat éphémère" : title}</div><div className="text-[11px] text-muted-foreground">{agentType === "coach" ? "Suivi personnel & actions santé" : "Bugs, idées & développement"}</div></div>
+        <div className="min-w-0 flex-1 hidden sm:block"><div className="text-sm font-medium truncate">{ephemeral ? "Chat éphémère" : title}</div><div className="text-[11px] text-muted-foreground">{agentType === "coach" ? "Assistant personnel & actions autorisées" : "Bugs, idées & développement"}</div></div>
         <div className="ml-auto shrink-0 flex items-center gap-2"><Clock3 className="size-3.5 text-muted-foreground" /><span className="hidden lg:inline text-xs text-muted-foreground">Éphémère</span><Switch checked={ephemeral} onCheckedChange={toggleEphemeral} /></div>
       </header>
       <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-5 space-y-5">
-        {messages.length === 0 && !pendingUserText && <EmptyState agentType={agentType} onPick={(text) => void send(text)} />}
+        {messages.length === 0 && !pendingUserText && <EmptyState agentType={agentType} suggestions={suggestionsEnabled ? suggestions : []} onPick={(text) => void send(text)} />}
         {messages.map((message) => <MessageBubble key={message.id} message={message} onApproval={(id, approved) => addToolApprovalResponse({ id, approved })} />)}
         {pendingUserText && !messages.some((message) => message.role === "user" && message.parts.some((part) => part.type === "text" && part.text === pendingUserText)) && <div className="flex gap-3 justify-end"><div className="max-w-[88%] sm:max-w-[78%] rounded-2xl bg-primary text-primary-foreground px-4 py-2.5"><div className="text-sm leading-relaxed">{pendingUserText}</div></div></div>}
         {status === "submitted" && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Réflexion en cours…</div>}
@@ -216,7 +238,7 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   </div>;
 }
 
-function EmptyState({ agentType, onPick }: { agentType: AgentType; onPick: (text: string) => void }) { const Icon = agentType === "coach" ? Brain : Code2; return <div className="max-w-xl mx-auto pt-12 text-center"><span className="glass-icon size-14 mx-auto"><Icon className="size-6 text-primary" /></span><h1 className="font-display text-2xl font-semibold mt-4">{agentType === "coach" ? "Votre coach connaît votre Pace" : "Construisons Pace intelligemment"}</h1><p className="text-sm text-muted-foreground mt-2">{agentType === "coach" ? "Analyse, conseils et actions directes sur vos données autorisées." : "Transformez vos retours en éléments de développement structurés."}</p><div className="mt-6 grid gap-2 text-left">{SUGGESTIONS[agentType].map((suggestion) => <Button key={suggestion} variant="outline" className="h-auto justify-between text-left py-3 whitespace-normal" onClick={() => onPick(suggestion)}><span>{suggestion}</span><ChevronRight className="size-4 shrink-0" /></Button>)}</div></div>; }
+function EmptyState({ agentType, suggestions, onPick }: { agentType: AgentType; suggestions: string[]; onPick: (text: string) => void }) { return <div className="max-w-xl mx-auto pt-12 text-center"><span className="glass-icon size-14 mx-auto"><Sparkles className="size-6 text-primary" /></span><h1 className="font-display text-2xl font-semibold mt-4">{agentType === "coach" ? "Assistant IA" : "Construisons Pace intelligemment"}</h1><p className="text-sm text-muted-foreground mt-2">{agentType === "coach" ? "Analyse, conseils et actions directes sur vos données autorisées." : "Transformez vos retours en éléments de développement structurés."}</p>{suggestions.length > 0 && <div className="mt-6 grid gap-2 text-left">{suggestions.map((suggestion) => <Button key={suggestion} variant="outline" className="h-auto justify-between text-left py-3 whitespace-normal" onClick={() => onPick(suggestion)}><span>{suggestion}</span><ChevronRight className="size-4 shrink-0" /></Button>)}</div>}</div>; }
 
 function MessageBubble({ message, onApproval }: { message: UIMessage; onApproval: (id: string, approved: boolean) => void }) { const assistant = message.role === "assistant"; return <div className={`flex gap-3 ${assistant ? "justify-start" : "justify-end"}`}>{assistant && <span className="glass-icon size-8 shrink-0"><Bot className="size-4 text-primary" /></span>}<div className={`max-w-[88%] sm:max-w-[78%] space-y-2 ${assistant ? "" : "rounded-2xl bg-primary text-primary-foreground px-4 py-2.5"}`}>{message.parts.map((part, index) => { if (part.type === "text") return <div key={index} className="text-sm leading-relaxed [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5"><MemoizedMarkdown>{part.text}</MemoizedMarkdown></div>; if (part.type === "file") return part.mediaType.startsWith("image/") ? <img key={index} src={part.url} alt={part.filename ?? "Image jointe"} className="max-w-full rounded-xl max-h-72 object-contain" /> : null; if (part.type === "reasoning") return <details key={index} className="text-xs text-muted-foreground glass-thin rounded-xl px-3 py-2"><summary className="cursor-pointer">Raisonnement</summary><div className="mt-2 whitespace-pre-wrap">{part.text}</div></details>; if (part.type.startsWith("tool-")) return <ToolPart key={index} part={part as unknown as Record<string, unknown>} onApproval={onApproval} />; return null; })}</div></div>; }
 
