@@ -35,7 +35,7 @@ function coachSuggestions(goals: ReturnType<typeof useUserGoals>): string[] {
   const trainingGoal = (goals.trainingGoal ?? "").toLocaleLowerCase("fr-FR");
   const direction = goals.weightKg != null && goals.weightGoalKg != null
     ? goals.weightGoalKg < goals.weightKg ? "perte" : goals.weightGoalKg > goals.weightKg ? "prise" : "maintenance"
-    : /^(cut|perte|weight[-_ ]?loss|lose[-_ ]?weight)$/.test(trainingGoal) ? "perte" : "maintenance";
+    : /(cut|perte|maigrir|weight[-_ ]?loss|lose[-_ ]?weight)/.test(trainingGoal) ? "perte" : /(prise|bulk|gain|weight[-_ ]?gain|gain[-_ ]?weight)/.test(trainingGoal) ? "prise" : "maintenance";
   if (direction === "perte") return [
     "Propose un repas rassasiant cohérent avec mon objectif de perte de poids",
     `Aide-moi à organiser une journée autour de ${goals.kcal} kcal`,
