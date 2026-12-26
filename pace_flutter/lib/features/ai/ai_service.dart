@@ -104,34 +104,50 @@ class PaceAiService {
   }
 
   Future<AiConversation> createConversation({PaceAiAgent agent = PaceAiAgent.coach, bool ephemeral = false}) async {
-    final now = DateTime.now();
-    final conversation = AiConversation(
+    return AiConversation(
       id: _uuid(),
       agent: agent,
       title: ephemeral ? 'Chat éphémère' : 'Nouvelle conversation',
-      updatedAt: now,
+      updatedAt: DateTime.now(),
       ephemeral: ephemeral,
+      isDraft: !ephemeral,
     );
-    if (!ephemeral) {
-      final conversations = loadLocalConversations()..insert(0, conversation);
-      await _saveLocalConversations(conversations);
-      final client = _client;
-      final user = auth.currentUser;
-      if (client != null && user != null) {
-        try {
-          await client.from('ai_conversations').insert({
-            'id': conversation.id,
-            'user_id': user.id,
-            'agent_type': agent.name,
-            'title': conversation.title,
-            'is_ephemeral': false,
-          });
-        } catch (_) {
-          // Local conversation remains valid and will be retried by a later sync.
-        }
-      }
+  }
+
+  Future<AiConversation> _ensureConversationPersisted(AiConversation conversation) async {
+    if (conversation.ephemeral || !conversation.isDraft) return conversation;
+    final client = _client;
+    final user = auth.currentUser;
+    if (client == null || user == null) {
+      throw StateError('Connectez-vous à Pace pour enregistrer cette conversation.');
     }
-    return conversation;
+
+    final existing = await client
+        .from('ai_conversations')
+        .select('id')
+        .eq('id', conversation.id)
+        .eq('user_id', user.id)
+        .maybeSingle();
+    if (existing == null) {
+      await client.from('ai_conversations').insert({
+        'id': conversation.id,
+        'user_id': user.id,
+        'agent_type': conversation.agent.name,
+        'title': conversation.title,
+        'is_ephemeral': false,
+      });
+    }
+
+    final persisted = conversation.copyWith(isDraft: false, updatedAt: DateTime.now());
+    final local = loadLocalConversations();
+    final index = local.indexWhere((item) => item.id == persisted.id);
+    if (index < 0) {
+      local.insert(0, persisted);
+    } else {
+      local[index] = persisted;
+    }
+    await _saveLocalConversations(local);
+    return persisted;
   }
 
   Future<void> renameConversation(String id, String title) async {
@@ -187,20 +203,21 @@ class PaceAiService {
   Future<String> send({required AiConversation conversation, required String text}) async {
     final clean = text.trim();
     if (clean.isEmpty) return '';
+    final activeConversation = await _ensureConversationPersisted(conversation);
     final now = DateTime.now();
     final userMessage = AiMessage(id: _uuid(), role: 'user', text: clean, createdAt: now);
-    final previous = await loadMessages(conversation.id);
+    final previous = await loadMessages(activeConversation.id);
     final next = [...previous, userMessage];
-    if (!conversation.ephemeral) await _replaceMessages(conversation.id, next);
-    await _insertCloudMessage(conversation, userMessage);
+    if (!activeConversation.ephemeral) await _replaceMessages(activeConversation.id, next);
+    await _insertCloudMessage(activeConversation, userMessage);
 
-    final responseText = await _requestModel(conversation: conversation, messages: next);
+    final responseText = await _requestModel(conversation: activeConversation, messages: next);
     final assistant = AiMessage(id: _uuid(), role: 'assistant', text: responseText, createdAt: DateTime.now());
-    if (!conversation.ephemeral) {
-      await _replaceMessages(conversation.id, [...next, assistant]);
-      await _insertCloudMessage(conversation, assistant);
-      if (conversation.title == 'Nouvelle conversation') {
-        await renameConversation(conversation.id, clean.length > 52 ? '${clean.substring(0, 52).trim()}…' : clean);
+    if (!activeConversation.ephemeral) {
+      await _replaceMessages(activeConversation.id, [...next, assistant]);
+      await _insertCloudMessage(activeConversation, assistant);
+      if (activeConversation.title == 'Nouvelle conversation') {
+        await renameConversation(activeConversation.id, clean.length > 52 ? '${clean.substring(0, 52).trim()}…' : clean);
       }
     }
     return responseText;
