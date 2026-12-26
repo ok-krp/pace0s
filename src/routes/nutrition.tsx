@@ -538,6 +538,12 @@ function NutritionLogView() {
         if (entered[fieldKey] !== undefined) missingNutrients.delete(nutrientKey);
         else if (!components.length || !allOptionalKnown(nutrientKey)) missingNutrients.add(nutrientKey);
       }
+      if (!components.length) {
+        for (const key of coreKeys) {
+          if (entered[key] === undefined) missingNutrients.add(key);
+          else missingNutrients.delete(key);
+        }
+      }
       const allCoreKnown = components.length > 0 && !unknownCore && missingIngredients.length === 0;
       const meta: Record<string, unknown> | undefined = components.length ? {
         grams: referenceTotals?.grams ?? 0,
