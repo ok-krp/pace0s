@@ -363,7 +363,7 @@ class PaceWallpaperBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final choice = wallpaperOverride ??
         localStore.read('pace.wallpaper') ??
-        const {'id': 'graphite'};
+        const {'id': 'default'};
     return Stack(
       fit: StackFit.expand,
       children: [
