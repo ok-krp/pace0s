@@ -247,7 +247,7 @@ export function MobileTabBar() {
   return (
     <nav className="xl:hidden fixed bottom-0 inset-x-0 z-50 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none select-none">
       <div className="glass-card pointer-events-auto mx-auto max-w-md rounded-3xl px-2 py-1.5">
-        <div className="grid grid-cols-5 gap-1">
+        <div className="grid grid-flow-col auto-cols-[minmax(3.5rem,1fr)] gap-1 overflow-x-auto">
           {bottom.map((to, index) => {
             const it = getNavItem(to);
             if (!it) return null;
