@@ -168,6 +168,10 @@ function SleepPage() {
         if (current && current.start === next.start && current.end === next.end && current.hours === next.hours && current.quality === next.quality) return previous;
         return { ...previous, [today]: next };
       });
+      // The local edit is now committed. Allow later remote updates to hydrate
+      // the form instead of permanently freezing it for the whole session.
+      userEditedRef.current = false;
+      setHasUserEdited(false);
     }, 350);
     return () => window.clearTimeout(timer);
   }, [start, end, quality, today, cloudLoaded, hasUserEdited, setEntries]);
