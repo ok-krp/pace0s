@@ -199,13 +199,23 @@ export async function persistNutritionItem(
       !isLegalCategoryAllowed("sync_cloud")) {
     throw new Error("La session ou le consentement a changé ; l'ajout Nutrition a été interrompu.");
   }
-  const meta = { ...(item.meta ?? {}), client_nutrients: { sat: item.sat ?? null, salt: item.salt ?? null, iron: item.iron ?? null, calcium: item.calcium ?? null, vitC: item.vitC ?? null } };
+  const existingClientNutrients = item.meta?.client_nutrients && typeof item.meta.client_nutrients === "object"
+    ? item.meta.client_nutrients as Record<string, unknown>
+    : {};
+  const meta = { ...(item.meta ?? {}), client_nutrients: {
+    ...existingClientNutrients,
+    sat: item.sat ?? existingClientNutrients.sat ?? null,
+    salt: item.salt ?? existingClientNutrients.salt ?? null,
+    iron: item.iron ?? existingClientNutrients.iron ?? null,
+    calcium: item.calcium ?? existingClientNutrients.calcium ?? null,
+    vitC: item.vitC ?? existingClientNutrients.vitC ?? null,
+  } };
   const foodLogSource = source === "photo_ai" ? "photo" : source;
   const { data, error } = await supabase.from("food_log").upsert({ id, user_id: expectedUserId, log_date: logDate, meal: item.meal, name: item.name, kcal: item.kcal, protein_g: item.p, carbs_g: item.c, fat_g: item.f, fiber_g: item.fiber ?? 0, sugar_g: item.sugar ?? 0, sodium_mg: item.sodium ?? 0, source: foodLogSource, health_score: item.healthScore ?? null, meta: meta as Json }, { onConflict: "id" }).select("id,name,meal,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,health_score,meta").single();
   if (error || !data) throw new Error(error?.message ?? "Enregistrement nutritionnel impossible.");
   const returnedMeta = data.meta && typeof data.meta === "object" && !Array.isArray(data.meta) ? data.meta as Record<string, unknown> : meta;
   const returnedScore = data.health_score === "green" || data.health_score === "orange" || data.health_score === "red" ? data.health_score : item.healthScore;
-  return { id: data.id ?? id, name: data.name, meal: data.meal, kcal: Number(data.kcal ?? 0), p: Number(data.protein_g ?? 0), c: Number(data.carbs_g ?? 0), f: Number(data.fat_g ?? 0), fiber: Number(data.fiber_g ?? 0), sugar: Number(data.sugar_g ?? 0), sodium: Number(data.sodium_mg ?? 0), sat: item.sat, salt: item.salt, iron: item.iron, calcium: item.calcium, vitC: item.vitC, healthScore: returnedScore, meta: returnedMeta, qty: item.qty ?? 1 };
+  return { id: data.id ?? id, name: data.name, meal: data.meal, kcal: Number(data.kcal ?? 0), p: Number(data.protein_g ?? 0), c: Number(data.carbs_g ?? 0), f: Number(data.fat_g ?? 0), fiber: Number(data.fiber_g ?? 0), sugar: Number(data.sugar_g ?? 0), sodium: Number(data.sodium_mg ?? 0), sat: item.sat, salt: typeof (returnedMeta.client_nutrients as Record<string, unknown> | undefined)?.salt === "number" ? (returnedMeta.client_nutrients as Record<string, unknown>).salt as number : item.salt, iron: item.iron, calcium: item.calcium, vitC: item.vitC, healthScore: returnedScore, meta: returnedMeta, qty: item.qty ?? 1 };
 }
 
 export async function deletePersistedNutritionItem(
