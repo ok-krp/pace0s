@@ -18,6 +18,8 @@ assert.ok(aiChat.includes("loadHiddenNutritionHistory(client, userId, preference
 assert.ok(aiChat.includes("function asksAboutPastNutrition"));
 assert.ok(aiChat.includes(".eq('user_id', userId)") && aiChat.includes(".like('title', 'Nutrition du jour —%')"));
 assert.ok(aiChat.includes("HISTORIQUE INTERNE NUTRITION"));
+assert.ok(aiChat.includes("get_nutrition_history: tool("));
+assert.ok(aiChat.includes("La période maximale par consultation est de 90 jours"));
 assert.ok(aiChat.includes("gte('log_date', fromDate)") && aiChat.includes("lt('log_date', localDate)"));
 assert.ok(aiChat.includes("hasCurrentCloudSyncConsent(client, userId)"));
 assert.ok(flutterAi.includes("!conversation.isDraft && !conversation.title.startsWith('Nutrition du jour —')"));
