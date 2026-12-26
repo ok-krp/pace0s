@@ -6,6 +6,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { hasCurrentAiProcessingConsent } from "./ai-consent.server";
 import { AI_MODEL, PHOTO_INSTRUCTIONS, extractJson, foodAnalysisSchema } from "./nutrition-ai.shared";
 import { calculateReferenceBasedNutrition, findDishReference, scaleDishReference } from "./nutrition-engine";
+import { enrichMissingNutrients } from "./nutrition-enrichment";
 
 const PHOTO_BUCKET = "nutrition-ai";
 const MAX_PHOTO_BYTES = 50 * 1024 * 1024;
@@ -33,7 +34,7 @@ async function withPhotoBudget<T>(
     if (timer) clearTimeout(timer);
   }
 }
-const visionItemSchema = z.object({ name: z.string().min(1).max(200), brand: z.string().nullable().default(null), grams: z.number().min(0).max(50000), kcal: z.number().min(0).max(20000), protein_g: z.number().min(0).max(1000), carbs_g: z.number().min(0).max(1000), fat_g: z.number().min(0).max(1000), fiber_g: z.number().min(0).max(500), sugar_g: z.number().min(0).max(500), sodium_mg: z.number().min(0).max(10000) });
+const visionItemSchema = z.object({ name: z.string().min(1).max(200), brand: z.string().nullable().default(null), grams: z.number().min(0).max(50000), kcal: z.number().min(0).max(20000), protein_g: z.number().min(0).max(1000), carbs_g: z.number().min(0).max(1000), fat_g: z.number().min(0).max(1000), fiber_g: z.number().min(0).max(500), sugar_g: z.number().min(0).max(500), sodium_mg: z.number().min(0).max(10000), missing_nutrients: z.array(z.enum(["fiber", "sugar", "sodium", "sat_fat", "salt", "iron", "calcium", "vit_c"])).default([]) });
 const visionSchema = z.object({ dish_name: z.string().min(1).max(300), items: z.array(visionItemSchema).max(50), health_score: z.enum(["green", "orange", "red"]), quality: z.enum(["bulking", "cutting", "balanced", "treat"]), confidence: z.number().min(0).max(1), confidence_note: z.string().default(""), notes: z.string().default("") });
 const PHOTO_AI_MODEL = "google/gemini-3.5-flash-lite";
 const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite"] as const;
@@ -257,11 +258,26 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
       matchedCount: referenceItems.length,
     });
     const referenceByName = new Map(referenceItems.map((item) => [item.name.trim().toLocaleLowerCase("fr-FR"), item]));
-    const completeItems = parsed.items.map((visionItem) => {
+    const completeItems = await Promise.all(parsed.items.map(async (visionItem) => {
       const reference = referenceByName.get(visionItem.name.trim().toLocaleLowerCase("fr-FR"));
-      if (reference) return { name: reference.name, brand: visionItem.brand, grams: reference.grams, kcal: reference.kcal, protein_g: reference.protein_g, carbs_g: reference.carbs_g, fat_g: reference.fat_g, fiber_g: reference.fiber_g, sugar_g: reference.sugar_g, sodium_mg: reference.sodium_mg };
-      return { name: visionItem.name, brand: visionItem.brand, grams: visionItem.grams, kcal: Math.round(visionItem.kcal), protein_g: Math.round(visionItem.protein_g * 10) / 10, carbs_g: Math.round(visionItem.carbs_g * 10) / 10, fat_g: Math.round(visionItem.fat_g * 10) / 10, fiber_g: Math.round(visionItem.fiber_g * 10) / 10, sugar_g: Math.round(visionItem.sugar_g * 10) / 10, sodium_mg: Math.round(visionItem.sodium_mg * 10) / 10 };
-    });
+      const base = reference
+        ? { name: reference.name, brand: visionItem.brand, grams: reference.grams, kcal: reference.kcal, protein_g: reference.protein_g, carbs_g: reference.carbs_g, fat_g: reference.fat_g, fiber_g: reference.fiber_g, sugar_g: reference.sugar_g, sodium_mg: reference.sodium_mg }
+        : { name: visionItem.name, brand: visionItem.brand, grams: visionItem.grams, kcal: Math.round(visionItem.kcal), protein_g: Math.round(visionItem.protein_g * 10) / 10, carbs_g: Math.round(visionItem.carbs_g * 10) / 10, fat_g: Math.round(visionItem.fat_g * 10) / 10, fiber_g: Math.round(visionItem.fiber_g * 10) / 10, sugar_g: Math.round(visionItem.sugar_g * 10) / 10, sodium_mg: Math.round(visionItem.sodium_mg * 10) / 10 };
+      try {
+        return await withPhotoBudget(
+          () => enrichMissingNutrients({ ...base, missing_nutrients: visionItem.missing_nutrients }, { treatZeroAsMissing: true }),
+          deadlineAt,
+          4_000,
+          "Complément des nutriments manquants",
+        );
+      } catch (enrichmentError) {
+        console.warn("[nutrition-ai] optional nutrient enrichment skipped", {
+          ingredient: visionItem.name,
+          reason: enrichmentError instanceof Error ? enrichmentError.name : "unknown",
+        });
+        return { ...base, missing_nutrients: visionItem.missing_nutrients };
+      }
+    }));
     const referenceCount = parsed.items.filter((item) => referenceByName.has(item.name.trim().toLocaleLowerCase("fr-FR"))).length;
     const result = foodAnalysisSchema.parse({
       dish_name: parsed.dish_name,
