@@ -250,7 +250,7 @@ class _AiPageState extends State<AiPage> {
                       : ListView.builder(
                           controller: _scroll,
                           padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-                          itemCount: _messages.length + (_messages.isEmpty && _suggestionsEnabled ? 1 : 0) + (_loading ? 1 : 0),
+                          itemCount: _messages.length + (_messages.isEmpty && _suggestionsEnabled ? 1 : 0) + (_messages.isEmpty && !_suggestionsEnabled && !_loading ? 1 : 0) + (_loading ? 1 : 0),
                           itemBuilder: (_, index) {
                             final showSuggestions = _messages.isEmpty && _suggestionsEnabled;
                             if (showSuggestions && index == 0) {
@@ -273,6 +273,15 @@ class _AiPageState extends State<AiPage> {
                                       )).toList(),
                                     ),
                                   ],
+                                ),
+                              );
+                            }
+                            if (_messages.isEmpty && !_suggestionsEnabled && !_loading) {
+                              return Center(
+                                child: Text(
+                                  'Pose ta question à Pace IA ou décris ce que tu veux enregistrer.',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                                 ),
                               );
                             }
