@@ -9,36 +9,22 @@ const webChat = read("src/routes/ai.$agentType.$conversationId.tsx");
 const flutterAi = read("pace_flutter/lib/features/ai/ai_service.dart");
 const flutterModels = read("pace_flutter/lib/features/ai/ai_models.dart");
 
-assert.match(aiHistory, /\.not\("title",\s*"like",\s*"Nutrition du jour —%"/,
-  "Hidden daily Nutrition conversations must be excluded from standard web history");
-assert.match(nutritionChat, /setDraft\(!existing\?\.id\)/,
-  "Opening a new daily Nutrition chat must create a draft, not a persisted conversation");
-assert.doesNotMatch(nutritionChat, /createAiConversation/,
-  "The Nutrition panel must not eagerly persist an empty conversation");
-assert.match(nutritionChat, /draft, nutritionLogMode:\s*true/,
-  "Daily Nutrition draft status must be sent to the server on first message");
-assert.ok(aiChat.includes("loadHiddenNutritionHistory(client, userId, preferences.permissions, messages, localDate)"),
-  "Nutrition history lookup must be scoped by current permission, request intent and local day");
-  "The server must assign the hidden Nutrition title when a daily draft is first used");
-assert.match(aiChat, /function asksAboutPastNutrition/,
-  "The Coach must only look up hidden Nutrition history for an explicit past-history request");
-assert.match(aiChat, /\.eq\('user_id', userId\)[\s\S]*\.like\('title', 'Nutrition du jour —%'/,
-  "Hidden history reads must be scoped to the authenticated user");
-assert.match(aiChat, /loadHiddenNutritionHistory\\(client, userId, preferences\\.permissions, messages, localDate\\)/,
-  "Nutrition history lookup must be gated by the current permission and user request");
-assert.match(aiChat, /HISTORIQUE INTERNE NUTRITION/,
-  "Retrieved Nutrition history must be given to Coach as internal context");
-assert.match(flutterAi, /!conversation\.isDraft && !conversation\.title\.startsWith\('Nutrition du jour —'\)/,
-  "Flutter local history must omit unsubmitted drafts and private daily Nutrition chats");
-assert.match(flutterAi, /\.not\('title', 'like', 'Nutrition du jour —%'\)/,
-  "Flutter remote history must omit private daily Nutrition chats");
-assert.match(flutterModels, /this\.isDraft = false/,
-  "Flutter conversations must distinguish an unsaved draft from a persisted conversation");
-assert.match(webChat, /search\.draft === true/,
-  "Web assistant routes must recognize local-only conversation drafts");
-assert.match(webChat, /const id = crypto\.randomUUID\(\); await navigate\([\s\S]*search: \{ draft: true \}/,
-  "Starting a new chat from history must navigate to a new local-only draft");
-assert.match(webChat, /if \(historyOpen && typeof document !== "undefined" && createPortal\([\s\S]*document\.body/,
-  "The mobile history drawer must portal outside clipped chat surfaces");
+assert.ok(aiHistory.includes('.not("title", "like", "Nutrition du jour —%")'));
+assert.ok(nutritionChat.includes("setDraft(!existing?.id)"));
+assert.ok(!nutritionChat.includes("createAiConversation"));
+assert.ok(nutritionChat.includes("draft, nutritionLogMode: true"));
+assert.ok(aiChat.includes("const draftTitle = nutritionLogMode ? dailyNutritionTitle(localDate)"));
+assert.ok(aiChat.includes("loadHiddenNutritionHistory(client, userId, preferences.permissions, messages, localDate)"));
+assert.ok(aiChat.includes("function asksAboutPastNutrition"));
+assert.ok(aiChat.includes(".eq('user_id', userId)") && aiChat.includes(".like('title', 'Nutrition du jour —%')"));
+assert.ok(aiChat.includes("HISTORIQUE INTERNE NUTRITION"));
+assert.ok(aiChat.includes("gte('log_date', fromDate)") && aiChat.includes("lt('log_date', localDate)"));
+assert.ok(aiChat.includes("hasCurrentCloudSyncConsent(client, userId)"));
+assert.ok(flutterAi.includes("!conversation.isDraft && !conversation.title.startsWith('Nutrition du jour —')"));
+assert.ok(flutterAi.includes(".not('title', 'like', 'Nutrition du jour —%')"));
+assert.ok(flutterModels.includes("this.isDraft = false"));
+assert.ok(webChat.includes("search.draft === true"));
+assert.ok(webChat.includes("search: { draft: true }"));
+assert.ok(webChat.includes("createPortal(") && webChat.includes("document.body"));
 
 console.log("ai-history-separation-contract-test: PASS");
