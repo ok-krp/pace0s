@@ -34,6 +34,8 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
   const n = p.nutriments ?? {};
   const num = (k: string) => Number(n[k]) || 0;
   const has = (k: string) => n[k] !== undefined && n[k] !== null && Number.isFinite(Number(n[k]));
+  const hasSalt = has("salt_100g");
+  const hasSodium = has("sodium_100g");
   const missing_core_nutrients = [
     ...(!has("energy-kcal_100g") && !has("energy-kj_100g") ? ["kcal"] : []),
     ...(!has("proteins_100g") ? ["protein"] : []),
