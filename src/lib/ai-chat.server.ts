@@ -229,35 +229,114 @@ async function enrichNutritionEntry(
   });
   const enrichedComponents = await Promise.all(components.map(async (component) => {
     const reference = referenceFor(component.name);
-    const baseSodium = component.sodium_mg ?? reference?.sodium_mg;
+    const missing = new Set(component.missing_nutrients ?? []);
+    const core: Record<string, number> = {
+      kcal: component.kcal,
+      protein: component.protein_g,
+      carbs: component.carbs_g,
+      fat: component.fat_g,
+    };
+    const referenceCore: Record<string, number | undefined> = {
+      kcal: reference?.kcal,
+      protein: reference?.protein_g,
+      carbs: reference?.carbs_g,
+      fat: reference?.fat_g,
+    };
+    for (const key of ["kcal", "protein", "carbs", "fat"]) {
+      if (missing.has(key) && referenceCore[key] !== undefined) {
+        core[key] = Number(referenceCore[key]);
+        missing.delete(key);
+      }
+    }
+    let offReference: Awaited<ReturnType<typeof lookupIngredientNutrition>> = null;
+    if (["kcal", "protein", "carbs", "fat"].some((key) => missing.has(key))) {
+      try {
+        offReference = await lookupIngredientNutrition(component.name, component.grams);
+        if (offReference) {
+          const values: Record<string, number> = {
+            kcal: offReference.kcal,
+            protein: offReference.protein_g,
+            carbs: offReference.carbs_g,
+            fat: offReference.fat_g,
+          };
+          for (const key of ["kcal", "protein", "carbs", "fat"]) {
+            if (missing.has(key) && !offReference.missing_nutrients.includes(key)) {
+              core[key] = values[key];
+              missing.delete(key);
+            }
+          }
+        }
+      } catch (error) {
+        console.warn("[nutrition] AI ingredient core lookup unavailable", {
+          ingredient: component.name,
+          reason: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    }
+    const internalOptional: Record<string, number | undefined> = {
+      fiber: reference?.fiber_g,
+      sugar: reference?.sugar_g,
+      sodium: reference?.sodium_mg,
+    };
+    const offOptional: Record<string, number | undefined> = {
+      fiber: offReference?.fiber_g,
+      sugar: offReference?.sugar_g,
+      sodium: offReference?.sodium_mg,
+      salt: offReference?.salt_g,
+      sat_fat: offReference?.sat_fat_g,
+      iron: offReference?.iron_mg,
+      calcium: offReference?.calcium_mg,
+      vit_c: offReference?.vit_c_mg,
+    };
+    for (const key of ["fiber", "sugar", "sodium", "salt", "sat_fat", "iron", "calcium", "vit_c"]) {
+      const current = key === "fiber" ? component.fiber_g
+        : key === "sugar" ? component.sugar_g
+        : key === "sodium" ? component.sodium_mg
+        : key === "salt" ? component.salt_g
+        : key === "sat_fat" ? component.sat_fat_g
+        : key === "iron" ? component.iron_mg
+        : key === "calcium" ? component.calcium_mg
+        : component.vit_c_mg;
+      if (current !== undefined) {
+        missing.delete(key);
+        continue;
+      }
+      if (internalOptional[key] !== undefined) {
+        missing.delete(key);
+        continue;
+      }
+      if (offOptional[key] !== undefined && !offReference?.missing_nutrients.includes(key)) {
+        missing.delete(key);
+      }
+    }
+    const resolvedSodium = component.sodium_mg ?? reference?.sodium_mg ?? offReference?.sodium_mg;
     const base = {
       ...component,
-      fiber_g: component.fiber_g ?? reference?.fiber_g,
-      sugar_g: component.sugar_g ?? reference?.sugar_g,
-      sodium_mg: baseSodium,
-      salt_g: component.salt_g ?? (baseSodium === undefined ? undefined : round1(baseSodium * 0.0025)),
-      missing_nutrients: [...new Set(component.missing_nutrients ?? [])],
+      kcal: core.kcal,
+      protein_g: core.protein,
+      carbs_g: core.carbs,
+      fat_g: core.fat,
+      fiber_g: component.fiber_g ?? reference?.fiber_g ?? offReference?.fiber_g,
+      sugar_g: component.sugar_g ?? reference?.sugar_g ?? offReference?.sugar_g,
+      sodium_mg: resolvedSodium,
+      salt_g: component.salt_g ?? offReference?.salt_g ??
+        (resolvedSodium === undefined ? undefined : round1(resolvedSodium * 0.0025)),
+      sat_fat_g: component.sat_fat_g ?? offReference?.sat_fat_g,
+      iron_mg: component.iron_mg ?? offReference?.iron_mg,
+      calcium_mg: component.calcium_mg ?? offReference?.calcium_mg,
+      vit_c_mg: component.vit_c_mg ?? offReference?.vit_c_mg,
+      missing_nutrients: [...missing],
+      nutrient_source: offReference ? "openfoodfacts" : reference ? "nutrition_reference" : component.nutrient_source,
+      nutrient_match_score: offReference?.nutrient_match_score ?? component.nutrient_match_score,
     };
-    const missing = new Set(base.missing_nutrients);
-    for (const key of ["fiber", "sugar", "sodium", "salt", "sat_fat", "iron", "calcium", "vit_c"]) {
-      const field = key === "fiber" ? base.fiber_g
-        : key === "sugar" ? base.sugar_g
-        : key === "sodium" ? base.sodium_mg
-        : key === "salt" ? base.salt_g
-        : key === "sat_fat" ? base.sat_fat_g
-        : key === "iron" ? base.iron_mg
-        : key === "calcium" ? base.calcium_mg
-        : base.vit_c_mg;
-      if (field === undefined) missing.add(key);
-    }
-    const enriched = await enrichMissingNutrients({ ...base, missing_nutrients: [...missing] }, {
+    const enriched = await enrichMissingNutrients(base, {
       treatZeroAsMissing: false,
       lookupName: component.name,
     });
     return {
       ...enriched,
       salt_g: enriched.salt_g ?? (enriched.sodium_mg === undefined ? undefined : round1(enriched.sodium_mg * 0.0025)),
-      ...(reference ? { nutrient_source: "nutrition_reference", nutrient_confidence: referenceResult?.confidence } : {}),
+      ...(reference ? { nutrient_confidence: referenceResult?.confidence } : {}),
     };
   }));
 
