@@ -147,48 +147,80 @@ function NutritionPage() {
       if (pending.kind === "barcode") {
         const factor = pending.grams / 100;
         const missing = new Set(pending.product.missing_nutrients ?? []);
-        let fiber = Number(pending.product.fiber_g ?? 0) * factor;
-        let sugar = Number(pending.product.sugar_g ?? 0) * factor;
-        let sodium = Number(pending.product.sodium_mg ?? 0) * factor;
-        let salt = Number(pending.product.salt_g ?? 0) * factor;
-        let enrichment: Record<string, unknown> | undefined;
+        let base = {
+          name: pending.product.name,
+          grams: pending.grams,
+          kcal: pending.product.kcal * factor,
+          protein_g: pending.product.protein_g * factor,
+          carbs_g: pending.product.carbs_g * factor,
+          fat_g: pending.product.fat_g * factor,
+          fiber_g: pending.product.fiber_g * factor,
+          sugar_g: pending.product.sugar_g * factor,
+          sodium_mg: pending.product.sodium_mg * factor,
+          salt_g: pending.product.salt_g * factor,
+          sat_fat_g: pending.product.sat_fat_g * factor,
+          iron_mg: pending.product.iron_mg * factor,
+          calcium_mg: pending.product.calcium_mg * factor,
+          vit_c_mg: pending.product.vit_c_mg * factor,
+          missing_nutrients: [...missing],
+        };
+        let internalEnrichment: Record<string, unknown> | undefined;
         if (missing.size) {
           try {
             const reference = await findNutritionReference(pending.product.name, supabase);
             if (reference) {
               const values = calculateNutrition(reference, pending.grams);
-              if (missing.has("fiber")) { fiber = values.fiber_g; missing.delete("fiber"); }
-              if (missing.has("sugar")) { sugar = values.sugar_g; missing.delete("sugar"); }
-              if (missing.has("sodium")) { sodium = values.sodium_mg; missing.delete("sodium"); }
-              if (missing.has("salt") && !missing.has("sodium")) { salt = sodium * 0.0025; missing.delete("salt"); }
-              enrichment = { source: reference.source, confidence: reference.confidence, version: reference.version };
+              if (missing.has("fiber")) { base.fiber_g = values.fiber_g; missing.delete("fiber"); }
+              if (missing.has("sugar")) { base.sugar_g = values.sugar_g; missing.delete("sugar"); }
+              if (missing.has("sodium")) { base.sodium_mg = values.sodium_mg; missing.delete("sodium"); }
+              if (missing.has("salt") && !missing.has("sodium")) { base.salt_g = base.sodium_mg * 0.0025; missing.delete("salt"); }
+              internalEnrichment = { source: reference.source, confidence: reference.confidence, version: reference.version };
             }
           } catch (referenceError) {
-            console.warn("[nutrition] barcode nutrient enrichment unavailable", referenceError);
+            console.warn("[nutrition] barcode internal reference unavailable", referenceError);
           }
         }
+        let enriched = base;
+        try {
+          enriched = await enrichMissingNutrients(
+            { ...base, missing_nutrients: [...missing] },
+            {
+              treatZeroAsMissing: false,
+              lookupName: [pending.product.name, pending.product.brand].filter(Boolean).join(" "),
+            },
+          );
+        } catch (enrichmentError) {
+          console.warn("[nutrition] barcode Open Food Facts enrichment unavailable", enrichmentError);
+        }
+        const remainingMissing = [...new Set(enriched.missing_nutrients ?? [])];
+        const provenance = enriched.nutrient_source
+          ? { source: enriched.nutrient_source, matchScore: enriched.nutrient_match_score }
+          : internalEnrichment;
         await addNutritionItem({
           name: `${pending.product.name}${pending.product.brand ? ` · ${pending.product.brand}` : ""} (${pending.grams}g)`,
           meal: pending.meal,
-          kcal: Math.round(pending.product.kcal * factor),
-          p: +(pending.product.protein_g * factor).toFixed(1),
-          c: +(pending.product.carbs_g * factor).toFixed(1),
-          f: +(pending.product.fat_g * factor).toFixed(1),
-          fiber: +fiber.toFixed(1),
-          sugar: +sugar.toFixed(1),
-          sodium: +sodium.toFixed(1),
-          salt: +salt.toFixed(2),
+          kcal: Math.round(enriched.kcal),
+          p: +enriched.protein_g.toFixed(1),
+          c: +enriched.carbs_g.toFixed(1),
+          f: +enriched.fat_g.toFixed(1),
+          fiber: remainingMissing.includes("fiber") ? undefined : +Number(enriched.fiber_g ?? 0).toFixed(1),
+          sugar: remainingMissing.includes("sugar") ? undefined : +Number(enriched.sugar_g ?? 0).toFixed(1),
+          sodium: remainingMissing.includes("sodium") ? undefined : +Number(enriched.sodium_mg ?? 0).toFixed(1),
+          salt: remainingMissing.includes("salt") ? undefined : +Number(enriched.salt_g ?? 0).toFixed(2),
+          sat: remainingMissing.includes("sat_fat") ? undefined : enriched.sat_fat_g,
+          iron: remainingMissing.includes("iron") ? undefined : enriched.iron_mg,
+          calcium: remainingMissing.includes("calcium") ? undefined : enriched.calcium_mg,
+          vitC: remainingMissing.includes("vit_c") ? undefined : enriched.vit_c_mg,
           meta: {
             grams: pending.grams,
             off_ingredients: pending.product.ingredients,
             off_additives: pending.product.additives,
             off_allergens: pending.product.allergens,
-            missing_nutrients: [...missing],
-            ...(enrichment ? { nutrient_enrichment: enrichment } : {}),
+            missing_nutrients: remainingMissing,
+            ...(provenance ? { nutrient_enrichment: provenance } : {}),
           },
         }, undefined, "barcode");
-      } else {
-        let analyzedItems = pending.items;
+      } else {et analyzedItems = pending.items;
         let referenceItems: Array<{ name: string; fiber_g: number; sugar_g: number; sodium_mg: number; confidence: number }> = [];
         let referenceConfidence: number | undefined;
         const needsReference = analyzedItems.some((item) =>
