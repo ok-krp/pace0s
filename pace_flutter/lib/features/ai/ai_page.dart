@@ -48,11 +48,7 @@ class _AiPageState extends State<AiPage> {
     final history = await _service.loadConversations();
     if (!mounted) return;
     setState(() => _history = history);
-    if (history.isNotEmpty) {
-      await _openConversation(history.first);
-    } else {
-      await _newConversation();
-    }
+    await _newConversation();
   }
 
   Future<void> _newConversation() async {
@@ -63,7 +59,7 @@ class _AiPageState extends State<AiPage> {
       _messages = const [];
       _selectedImage = null;
     });
-    if (!_ephemeral) setState(() => _history = _service.loadLocalConversations());
+    setState(() => _history = _service.loadLocalConversations());
   }
 
   Future<void> _openConversation(AiConversation conversation) async {
@@ -82,9 +78,10 @@ class _AiPageState extends State<AiPage> {
     final text = _input.text.trim();
     final conversation = _conversation;
     final image = _selectedImage;
-    if (text.isEmpty || conversation == null || _loading) return;
+    final messageText = text.isEmpty && image != null ? 'Analyse cette image.' : text;
+    if (messageText.isEmpty || conversation == null || _loading) return;
     _input.clear();
-    final optimistic = AiMessage(id: 'local-${DateTime.now().microsecondsSinceEpoch}', role: 'user', text: text, createdAt: DateTime.now());
+    final optimistic = AiMessage(id: 'local-${DateTime.now().microsecondsSinceEpoch}', role: 'user', text: messageText, createdAt: DateTime.now());
     setState(() {
       _messages = [..._messages, optimistic];
       _loading = true;
@@ -92,8 +89,8 @@ class _AiPageState extends State<AiPage> {
     _jumpToEnd();
     try {
       final response = image == null
-          ? await _service.send(conversation: conversation, text: text)
-          : await _service.sendWithImage(conversation: conversation, text: text, image: image);
+          ? await _service.send(conversation: conversation, text: messageText)
+          : await _service.sendWithImage(conversation: conversation, text: messageText, image: image);
       if (!mounted) return;
       setState(() {
         _messages = [..._messages, AiMessage(id: 'assistant-${DateTime.now().microsecondsSinceEpoch}', role: 'assistant', text: response, createdAt: DateTime.now())];
