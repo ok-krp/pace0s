@@ -336,7 +336,28 @@ async function enrichNutritionEntry(
 }
 function componentList(meta: Json | null | undefined): NutritionComponent[] { if (!meta || typeof meta !== "object" || Array.isArray(meta)) return []; const raw = (meta as Record<string, unknown>).ai_components; return Array.isArray(raw) ? raw.filter((x): x is NutritionComponent => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).name === "string" && typeof (x as Record<string, unknown>).grams === "number" && typeof (x as Record<string, unknown>).kcal === "number" && typeof (x as Record<string, unknown>).protein_g === "number" && typeof (x as Record<string, unknown>).carbs_g === "number" && typeof (x as Record<string, unknown>).fat_g === "number") : []; }
 function round1(n: number) { return Math.round(n * 10) / 10; }
-function componentTotals(list: NutritionComponent[]) { return list.reduce((a, x) => ({ grams: a.grams + Number(x.grams || 0), kcal: a.kcal + Number(x.kcal || 0), protein_g: a.protein_g + Number(x.protein_g || 0), carbs_g: a.carbs_g + Number(x.carbs_g || 0), fat_g: a.fat_g + Number(x.fat_g || 0), fiber_g: a.fiber_g + Number(x.fiber_g || 0), sugar_g: a.sugar_g + Number(x.sugar_g || 0), sodium_mg: a.sodium_mg + Number(x.sodium_mg || 0) }), { grams: 0, kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, sodium_mg: 0 }); }
+function componentTotals(list: NutritionComponent[]) {
+  const fieldByKey: Record<string, keyof NutritionComponent> = {
+    fiber: "fiber_g", sugar: "sugar_g", sodium: "sodium_mg", salt: "salt_g",
+    sat_fat: "sat_fat_g", iron: "iron_mg", calcium: "calcium_mg", vit_c: "vit_c_mg",
+  };
+  const hasMissing = (key: string, field: keyof NutritionComponent) =>
+    list.some((item) => item.missing_nutrients?.includes(key) || item[field] === undefined);
+  const sum = (field: keyof NutritionComponent) => list.reduce((total, item) => total + Number(item[field] ?? 0), 0);
+  const missing = Object.entries(fieldByKey).filter(([key, field]) => hasMissing(key, field)).map(([key]) => key);
+  return {
+    grams: sum("grams"), kcal: sum("kcal"), protein_g: sum("protein_g"), carbs_g: sum("carbs_g"), fat_g: sum("fat_g"),
+    fiber_g: missing.includes("fiber") ? undefined : sum("fiber_g"),
+    sugar_g: missing.includes("sugar") ? undefined : sum("sugar_g"),
+    sodium_mg: missing.includes("sodium") ? undefined : sum("sodium_mg"),
+    salt_g: missing.includes("salt") ? undefined : sum("salt_g"),
+    sat_fat_g: missing.includes("sat_fat") ? undefined : sum("sat_fat_g"),
+    iron_mg: missing.includes("iron") ? undefined : sum("iron_mg"),
+    calcium_mg: missing.includes("calcium") ? undefined : sum("calcium_mg"),
+    vit_c_mg: missing.includes("vit_c") ? undefined : sum("vit_c_mg"),
+    missing_nutrients: missing,
+  };
+}
 async function contextForCoach(client: Client, userId: string, permissions: AiPermissions, localDate: string) { const context: Record<string, unknown> = {}; const jobs: Promise<void>[] = []; if (permissions.profile) jobs.push((async () => { const { data } = await client.from("profiles").select("display_name,age,sex,height_cm,weight_kg,weight_goal_kg,daily_calorie_goal,daily_protein_goal,daily_water_ml_goal,training_goal,activity_level").eq("user_id", userId).maybeSingle(); context.profile = data; })()); let nutritionCloudSyncAllowed = false;
   if (permissions.nutrition) {
     try {
