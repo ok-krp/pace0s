@@ -120,11 +120,16 @@ class _AiPageState extends State<AiPage> {
     final conversation = _conversation;
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Historique des conversations',
+          icon: const Icon(Icons.menu),
+          onPressed: _openHistoryDrawer,
+        ),
         title: Text(_ephemeral ? 'Chat éphémère' : 'Pace IA'),
         actions: [
           IconButton(
             tooltip: 'Chat éphémère',
-            icon: Icon(_ephemeral ? Icons.lock_clock : Icons.history),
+            icon: const Icon(Icons.lock_clock),
             onPressed: () async {
               setState(() => _ephemeral = !_ephemeral);
               await _newConversation();
@@ -199,7 +204,41 @@ class _AiPageState extends State<AiPage> {
     );
   }
 
-  Widget _historyPanel() {
+  Future<void> _openHistoryDrawer() async {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Historique des conversations',
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (dialogContext, animation, secondaryAnimation) {
+        final width = MediaQuery.sizeOf(dialogContext).width;
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: Material(
+            color: Theme.of(dialogContext).colorScheme.surface,
+            elevation: 24,
+            child: SafeArea(
+              child: SizedBox(
+                width: width * .88 > 360 ? 360 : width * .88,
+                height: double.infinity,
+                child: _historyPanel(onClose: () => Navigator.of(dialogContext).pop()),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionBuilder: (context, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+        return SlideTransition(
+          position: Tween<Offset>(begin: const Offset(-1, 0), end: Offset.zero).animate(curved),
+          child: child,
+        );
+      },
+    );
+  }
+
+  Widget _historyPanel({VoidCallback? onClose}) {
     final filtered = _history.where((item) => item.title.toLowerCase().contains(_search.toLowerCase())).toList();
     return DecoratedBox(
       decoration: BoxDecoration(border: Border(right: BorderSide(color: Theme.of(context).dividerColor))),
@@ -207,7 +246,7 @@ class _AiPageState extends State<AiPage> {
         children: [
           Padding(
             padding: const EdgeInsets.all(12),
-            child: Row(children: [Expanded(child: TextField(onChanged: (value) => setState(() => _search = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Rechercher', border: OutlineInputBorder()))), const SizedBox(width: 8), IconButton(onPressed: _newConversation, icon: const Icon(Icons.add))]),
+            child: Row(children: [Expanded(child: TextField(onChanged: (value) => setState(() => _search = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Rechercher', border: OutlineInputBorder()))), const SizedBox(width: 8), IconButton(onPressed: () async { await _newConversation(); onClose?.call(); }, icon: const Icon(Icons.add)), if (onClose != null) IconButton(onPressed: onClose, icon: const Icon(Icons.close))]),
           ),
           Expanded(
             child: ListView.builder(
@@ -219,7 +258,7 @@ class _AiPageState extends State<AiPage> {
                   selected: selected,
                   title: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis),
                   subtitle: Text(_formatDate(item.updatedAt)),
-                  onTap: () => _openConversation(item),
+                  onTap: () async { await _openConversation(item); onClose?.call(); },
                   onLongPress: () => _conversationMenu(item),
                 );
               },
