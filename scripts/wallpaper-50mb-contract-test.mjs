@@ -12,9 +12,13 @@ assert.ok(web.includes("file.size > 50 * 1024 * 1024"),
   "Web wallpaper upload must enforce a 50 MiB maximum");
 assert.ok(web.includes('indexedDB.open("pace-local-wallpapers", 1)'),
   "Local-only large wallpapers must use IndexedDB rather than localStorage data URLs");
+assert.ok(web.includes("ownerUserId: string | null") && web.includes("(choice.ownerUserId ?? null) === (user?.id ?? null)"),
+  "Local IndexedDB wallpaper images must be bound to the active account");
+assert.ok(web.includes("(row.ownerUserId ?? null) !== ownerUserId"),
+  "IndexedDB wallpaper reads must verify the stored owner before returning image bytes");
 assert.ok(web.includes("saveLocalWallpaper(file)"),
   "The local fallback must store the original Blob");
-assert.ok(web.includes("getLocalWallpaperObjectUrl(choice.localId)"),
+assert.ok(web.includes("getLocalWallpaperObjectUrl(choice.localId, choice.ownerUserId ?? null)"),
   "Locally stored wallpapers must be rendered from IndexedDB");
 assert.ok(!web.includes("file.size > 3 * 1024 * 1024"),
   "The old 3 MiB browser fallback cap must be removed");
