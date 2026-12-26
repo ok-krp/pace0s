@@ -53,6 +53,7 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
     sugar_g: num("sugars_100g"),
     salt_g: num("salt_100g"),
     sodium_mg: has("sodium_100g") ? num("sodium_100g") * 1000 : has("salt_100g") ? num("salt_100g") * 400 : 0,
+    salt_g: has("salt_100g") ? num("salt_100g") : has("sodium_100g") ? num("sodium_100g") * 2.5 : 0,
     iron_mg: num("iron_100g") * 1000,
     calcium_mg: num("calcium_100g") * 1000,
     vit_c_mg: num("vitamin-c_100g") * 1000,
