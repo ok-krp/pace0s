@@ -452,7 +452,7 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
 
 
 /* Compact Apple-like geometry and translucent persistent navigation surfaces. */
-:root { --radius: 0.6875rem; --glass-radius: 14px; --glass-radius-sm: 10px; }
+:root { --radius: 0.625rem; --glass-radius: 14px; --glass-radius-sm: 8px; }
 .glass-card,
 .glass-thin,
 [data-slot="card"],
@@ -478,3 +478,12 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
 .pace-desktop-sidebar { box-shadow: 0 10px 32px rgb(0 0 0 / 0.12) !important; }
 .pace-mobile-topbar { min-height: 3.75rem; }
 .pace-mobile-topbar button { border-radius: 10px !important; }
+
+
+/* Restrained Apple-like geometry: smaller control radii and consistent card corners. */
+.rounded-3xl,
+[class~="rounded-[24px]"],
+[class~="rounded-[28px]"],
+[class~="rounded-[32px]"] {
+  border-radius: 20px !important;
+}
