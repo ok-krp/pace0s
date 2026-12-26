@@ -456,7 +456,7 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
 .glass-card,
 .glass-thin,
 [data-slot="card"],
-.card { border-radius: 14px !important; }
+.card { border-radius: 16px !important; }
 .pace-mobile-topbar,
 .pace-desktop-sidebar,
 .pace-mobile-drawer,
