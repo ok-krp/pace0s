@@ -36,7 +36,8 @@ const DEFAULT_WALLPAPER: WallpaperPreset = {
 
 type CustomWallpaper =
   | { kind: "custom"; dataUrl: string }
-  | { kind: "custom"; storagePath: string };
+  | { kind: "custom"; storagePath: string }
+  | { kind: "custom"; localId: string };
 type WallpaperChoice = { id: string } | CustomWallpaper;
 
 const KEY = "pace.wallpaper";
@@ -63,6 +64,73 @@ function releaseWallpaperObjectUrl(path: string | undefined) {
   wallpaperObjectUrls.delete(path);
   // Revocation also runs when the download is still in flight.
   void pending.then((url) => URL.revokeObjectURL(url)).catch(() => {});
+}
+
+type LocalWallpaperRow = { id: string; blob: Blob; createdAt: number };
+
+function openLocalWallpaperDb(): Promise<IDBDatabase> {
+  if (typeof indexedDB === "undefined") return Promise.reject(new Error("Le stockage local de fonds d’écran n’est pas disponible sur ce navigateur."));
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("pace-local-wallpapers", 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("wallpapers")) request.result.createObjectStore("wallpapers", { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Impossible d’ouvrir le stockage local des fonds d’écran."));
+  });
+}
+
+async function saveLocalWallpaper(file: File): Promise<string> {
+  const id = crypto.randomUUID();
+  const db = await openLocalWallpaperDb();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction("wallpapers", "readwrite");
+    transaction.objectStore("wallpapers").put({ id, blob: file, createdAt: Date.now() });
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error("Impossible d’enregistrer le fond d’écran local."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Enregistrement local du fond d’écran annulé."));
+  }).finally(() => db.close());
+  return id;
+}
+
+function getLocalWallpaperObjectUrl(id: string): Promise<string> {
+  const key = "local:" + id;
+  const cached = wallpaperObjectUrls.get(key);
+  if (cached) return cached;
+  let request: Promise<string>;
+  request = openLocalWallpaperDb().then((db) => new Promise<Blob>((resolve, reject) => {
+    const transaction = db.transaction("wallpapers", "readonly");
+    const getRequest = transaction.objectStore("wallpapers").get(id);
+    getRequest.onsuccess = () => {
+      const row = getRequest.result as LocalWallpaperRow | undefined;
+      if (!row?.blob) reject(new Error("Fond d’écran local introuvable."));
+      else resolve(row.blob);
+    };
+    getRequest.onerror = () => reject(getRequest.error ?? new Error("Impossible de lire le fond d’écran local."));
+    transaction.oncomplete = () => db.close();
+    transaction.onerror = () => db.close();
+  })).then((blob) => URL.createObjectURL(blob)).catch((error) => {
+    if (wallpaperObjectUrls.get(key) === request) wallpaperObjectUrls.delete(key);
+    throw error;
+  });
+  wallpaperObjectUrls.set(key, request);
+  return request;
+}
+
+async function deleteLocalWallpaper(id: string): Promise<void> {
+  releaseWallpaperObjectUrl("local:" + id);
+  try {
+    const db = await openLocalWallpaperDb();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction("wallpapers", "readwrite");
+      transaction.objectStore("wallpapers").delete(id);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error("Suppression du fond d’écran local impossible."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Suppression du fond d’écran local annulée."));
+    }).finally(() => db.close());
+  } catch (error) {
+    console.warn("[wallpaper] local object cleanup failed", error);
+  }
 }
 
 async function uploadWallpaper(blob: Blob, userId: string): Promise<string> {
@@ -334,45 +402,24 @@ export function useWallpaper() {
       if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
         throw new Error("Formats acceptés : JPG, PNG ou WebP.");
       }
+      if (file.size <= 0) throw new Error("Le fichier image est vide.");
       if (file.size > 50 * 1024 * 1024) throw new Error("Image trop lourde (maximum 50 Mo).");
-      if (
-        (!user?.id || !isLegalCategoryAllowed("sync_cloud")) &&
-        file.size > 3 * 1024 * 1024
-      ) {
-        throw new Error("Sans synchronisation cloud, le fond local est limité à 3 Mo pour éviter de saturer le stockage du navigateur. Active la synchronisation cloud pour utiliser des images jusqu'à 50 Mo.");
-      }
-
-      // Local fallback is intentionally small enough for browser storage.
-      // Never upload image bytes unless the user explicitly consented.
+      const previousLocalId = "kind" in choice && choice.kind === "custom" && "localId" in choice ? choice.localId : null;
       const saveLocally = async () => {
-        if (file.size > 3 * 1024 * 1024) {
-          throw new Error("Le stockage synchronisé n'est pas encore disponible. Sans celui-ci, le fond local reste limité à 3 Mo.");
-        }
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => typeof reader.result === "string"
-            ? resolve(reader.result)
-            : reject(new Error("Impossible de lire l'image."));
-          reader.onerror = () => reject(new Error("Impossible de lire l'image."));
-          reader.readAsDataURL(file);
-        });
-        setChoice({ kind: "custom", dataUrl });
+        const localId = await saveLocalWallpaper(file);
+        setChoice({ kind: "custom", localId });
+        if (previousLocalId) void deleteLocalWallpaper(previousLocalId);
         return false;
       };
-
-      if (!user?.id || !isLegalCategoryAllowed("sync_cloud")) {
-        return saveLocally();
-      }
-
+      if (!user?.id || !isLegalCategoryAllowed("sync_cloud")) return saveLocally();
       try {
         const storagePath = await uploadWallpaper(file, user.id);
         setChoice({ kind: "custom", storagePath });
+        if (previousLocalId) void deleteLocalWallpaper(previousLocalId);
         return true;
       } catch (error) {
-        // Keep small images usable while the private Storage migration is not
-        // deployed; large images must wait for the synchronized bucket.
-        if (file.size <= 3 * 1024 * 1024) return saveLocally();
-        throw error;
+        console.warn("[wallpaper] cloud upload failed; keeping image local", error);
+        return saveLocally();
       }
     },
     reset: () => setChoice(DEFAULT),
