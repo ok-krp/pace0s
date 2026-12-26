@@ -343,28 +343,71 @@ async function enrichNutritionEntry(
   const componentMissing = new Set(enrichedComponents.flatMap((component) => component.missing_nutrients ?? []));
   const componentTotalsValue = enrichedComponents.length ? componentTotals(enrichedComponents) : null;
   const dishReference = !components.length ? referenceFor(input.name) : undefined;
+  const singleMissing = new Set(input.missing_nutrients ?? []);
+  const singleCore: Record<string, number> = {
+    kcal: input.kcal,
+    protein: input.protein_g,
+    carbs: input.carbs_g,
+    fat: input.fat_g,
+  };
+  const dishCore: Record<string, number | undefined> = {
+    kcal: dishReference?.kcal,
+    protein: dishReference?.protein_g,
+    carbs: dishReference?.carbs_g,
+    fat: dishReference?.fat_g,
+  };
+  for (const key of ["kcal", "protein", "carbs", "fat"]) {
+    if (singleMissing.has(key) && dishCore[key] !== undefined) {
+      singleCore[key] = Number(dishCore[key]);
+      singleMissing.delete(key);
+    }
+  }
+  let singleProduct: Awaited<ReturnType<typeof lookupIngredientNutrition>> = null;
+  if (["kcal", "protein", "carbs", "fat"].some((key) => singleMissing.has(key))) {
+    try {
+      singleProduct = await lookupIngredientNutrition(input.name, input.grams);
+      if (singleProduct) {
+        const productCore: Record<string, number> = {
+          kcal: singleProduct.kcal,
+          protein: singleProduct.protein_g,
+          carbs: singleProduct.carbs_g,
+          fat: singleProduct.fat_g,
+        };
+        for (const key of ["kcal", "protein", "carbs", "fat"]) {
+          if (singleMissing.has(key) && !singleProduct.missing_nutrients.includes(key)) {
+            singleCore[key] = productCore[key];
+            singleMissing.delete(key);
+          }
+        }
+      }
+    } catch (error) {
+      console.warn("[nutrition] AI dish core lookup unavailable", error instanceof Error ? error.name : "unknown");
+    }
+  }
   const singleBase = {
     name: input.name,
     grams: input.grams,
-    kcal: input.kcal,
-    protein_g: input.protein_g,
-    carbs_g: input.carbs_g,
-    fat_g: input.fat_g,
-    fiber_g: input.fiber_g ?? dishReference?.fiber_g,
-    sugar_g: input.sugar_g ?? dishReference?.sugar_g,
-    sodium_mg: input.sodium_mg ?? dishReference?.sodium_mg,
-    salt_g: input.salt_g ?? ((input.sodium_mg ?? dishReference?.sodium_mg) === undefined ? undefined : round1(Number(input.sodium_mg ?? dishReference?.sodium_mg) * 0.0025)),
-    sat_fat_g: input.sat_fat_g,
-    iron_mg: input.iron_mg,
-    calcium_mg: input.calcium_mg,
-    vit_c_mg: input.vit_c_mg,
-    missing_nutrients: [...new Set(input.missing_nutrients ?? [])],
+    kcal: singleCore.kcal,
+    protein_g: singleCore.protein,
+    carbs_g: singleCore.carbs,
+    fat_g: singleCore.fat,
+    fiber_g: input.fiber_g ?? dishReference?.fiber_g ?? singleProduct?.fiber_g,
+    sugar_g: input.sugar_g ?? dishReference?.sugar_g ?? singleProduct?.sugar_g,
+    sodium_mg: input.sodium_mg ?? dishReference?.sodium_mg ?? singleProduct?.sodium_mg,
+    salt_g: input.salt_g ?? singleProduct?.salt_g ??
+      ((input.sodium_mg ?? dishReference?.sodium_mg ?? singleProduct?.sodium_mg) === undefined
+        ? undefined
+        : round1(Number(input.sodium_mg ?? dishReference?.sodium_mg ?? singleProduct?.sodium_mg) * 0.0025)),
+    sat_fat_g: input.sat_fat_g ?? singleProduct?.sat_fat_g,
+    iron_mg: input.iron_mg ?? singleProduct?.iron_mg,
+    calcium_mg: input.calcium_mg ?? singleProduct?.calcium_mg,
+    vit_c_mg: input.vit_c_mg ?? singleProduct?.vit_c_mg,
+    missing_nutrients: [...singleMissing, ...(singleProduct?.missing_nutrients ?? [])],
   };
   const singleEnriched = components.length ? null : await enrichMissingNutrients(singleBase, {
     treatZeroAsMissing: false,
     lookupName: input.name,
-  });
-  const sourceComponents = enrichedComponents.length > 0 ? enrichedComponents : [];
+  });  const sourceComponents = enrichedComponents.length > 0 ? enrichedComponents : [];
   const allMissing = new Set<string>(
     components.length ? [...componentMissing] : [...(singleEnriched?.missing_nutrients ?? input.missing_nutrients ?? [])],
   );
