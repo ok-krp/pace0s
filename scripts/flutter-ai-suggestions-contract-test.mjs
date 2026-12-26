@@ -23,6 +23,12 @@ assert.ok(page.includes("goalWeight < currentWeight ? 'perte' : 'prise'"),
   "Flutter must infer loss versus gain from current and target weight");
 assert.ok(page.includes("Propose un repas rassasiant adapté à mon objectif de perte de poids"),
   "Weight-loss suggestions must remain consistent with a loss goal");
+assert.ok(page.includes("trainingGoal == 'hypertrophy'") && page.includes("objectif d’hypertrophie"),
+  "Hypertrophy goals must receive hypertrophy-specific suggestions");
+assert.ok(page.includes("trainingGoal == 'strength'") && page.includes("objectif de force"),
+  "Strength goals must receive strength-specific suggestions");
+assert.ok(page.includes("trainingGoal == 'fitness'") && page.includes("remise en forme"),
+  "Fitness goals must receive fitness-specific suggestions");
 assert.ok(page.includes("Propose un repas énergétique adapté à mon objectif de prise de poids"),
   "Weight-gain suggestions must remain consistent with a gain goal");
 assert.ok(webSettings.includes(preferenceKey) && webChat.includes(preferenceKey),
