@@ -63,15 +63,46 @@ class DashboardSnapshot {
   final Map<String, int> routineDoneByDay;
   final Map<String, double> weightByDay;
 
-  double _ratio(double value, double target) => target <= 0 ? 0 : (value / target).clamp(0, 1).toDouble();
+  double _clamp01(double value) => value.clamp(0, 1).toDouble();
 
-  int scoreFor(String day) {
-    final routineTotalSafe = routineTotal == 0 ? 1 : routineTotal;
-    return (_ratio(sleepByDay[day] ?? 0, 8) * 20 +
-            _ratio(waterByDay[day] ?? 0, goals.waterMl) * 15 +
-            _ratio(kcalByDay[day] ?? 0, goals.kcal) * 15 +
-            ((routineDoneByDay[day] ?? 0) / routineTotalSafe) * 30 +
-            _ratio(focusByDay[day] ?? 0, 240) * 20)
+  double _scoreAgainstExpected(double? value, double target, double progress) {
+    if (value == null || value <= 0 || target <= 0) return 0.5;
+    final expected = target * progress;
+    if (expected <= 0) return 0.5;
+    final ratio = value / expected;
+    if (ratio >= 0.8 && ratio <= 1.2) return 1;
+    if (ratio < 0.8) return _clamp01(ratio / 0.8);
+    return _clamp01(1 - ((ratio - 1.2) / 0.8));
+  }
+
+  double _scoreSleep(double? hours) {
+    if (hours == null || hours <= 0) return 0.5;
+    if (hours >= 7 && hours <= 9) return 1;
+    if (hours < 7) return _clamp01(hours / 7);
+    return _clamp01(1 - (hours - 9) / 3);
+  }
+
+  int scoreFor(String day, [DateTime? at]) {
+    final now = at ?? DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day);
+    final elapsed = now.difference(midnight).inMilliseconds;
+    final progress = day == today
+        ? (elapsed / Duration.millisecondsPerDay).clamp(0.1, 1.0).toDouble()
+        : 1.0;
+    final routineDone = routineDoneByDay[day] ?? 0;
+    final expectedRoutine = routineTotal > 0 ? routineTotal * progress : 0.0;
+
+    // Routine items have no due-time metadata. An untouched list cannot be
+    // treated as overdue; keep it neutral until a completion is recorded.
+    final routineScore = routineDone > 0 && expectedRoutine > 0
+        ? _clamp01(routineDone / expectedRoutine)
+        : 0.5;
+
+    return (_scoreSleep(sleepByDay[day]) * 25 +
+            _scoreAgainstExpected(waterByDay[day], goals.waterMl, progress) * 20 +
+            _scoreAgainstExpected(kcalByDay[day], goals.kcal, progress) * 20 +
+            routineScore * 20 +
+            _scoreAgainstExpected(focusByDay[day], 240, progress) * 15)
         .round();
   }
 }
