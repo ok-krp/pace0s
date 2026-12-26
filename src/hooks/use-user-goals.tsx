@@ -10,9 +10,10 @@ export type UserGoals = {
   waterMl: number;
   weightKg: number | null;
   weightGoalKg: number | null;
+  trainingGoal: string | null;
 };
 
-const DEFAULT: UserGoals = { kcal: 2300, protein: 140, waterMl: 2500, weightKg: null, weightGoalKg: null };
+const DEFAULT: UserGoals = { kcal: 2300, protein: 140, waterMl: 2500, weightKg: null, weightGoalKg: null, trainingGoal: null };
 
 function goalsFromProfile(data: Partial<RemoteProfile>): UserGoals {
   return {
@@ -21,6 +22,7 @@ function goalsFromProfile(data: Partial<RemoteProfile>): UserGoals {
     waterMl: Number(data.daily_water_ml_goal ?? DEFAULT.waterMl),
     weightKg: data.weight_kg == null ? null : Number(data.weight_kg),
     weightGoalKg: data.weight_goal_kg == null ? null : Number(data.weight_goal_kg),
+    trainingGoal: typeof data.training_goal === "string" ? data.training_goal : null,
   };
 }
 
@@ -40,7 +42,7 @@ export function useUserGoals(): UserGoals {
 
     supabase
       .from("profiles")
-      .select("daily_calorie_goal,daily_protein_goal,daily_water_ml_goal,weight_kg,weight_goal_kg")
+      .select("daily_calorie_goal,daily_protein_goal,daily_water_ml_goal,weight_kg,weight_goal_kg,training_goal")
       .eq("user_id", user.id)
       .maybeSingle()
       .then(({ data }) => {
