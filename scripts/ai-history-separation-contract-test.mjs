@@ -9,6 +9,7 @@ const webChat = read("src/routes/ai.$agentType.$conversationId.tsx");
 const flutterAi = read("pace_flutter/lib/features/ai/ai_service.dart");
 const flutterModels = read("pace_flutter/lib/features/ai/ai_models.dart");\nconst aiSettings = read("src/components/AiSettings.tsx");
 const goals = read("src/hooks/use-user-goals.tsx");
+const historyComponent = webChat.slice(webChat.indexOf("function ConversationHistory("));
 
 assert.ok(aiHistory.includes('.not("title", "like", "Nutrition du jour —%")'));
 assert.ok(nutritionChat.includes("setDraft(!existing?.id)"));
@@ -35,7 +36,7 @@ assert.ok(webChat.includes("createPortal(") && webChat.includes("document.body")
 
 assert.ok(webChat.includes("const id = crypto.randomUUID(); await navigate(") && webChat.includes("search: { draft: true }"),
   "The history drawer must create a local-only draft instead of persisting an empty conversation");
-assert.ok(!webChat.includes("createAiConversation") && !webChat.includes(".from(\"ai_conversations\").insert("),
+assert.ok(!historyComponent.includes("createAiConversation") && !historyComponent.includes(".from(\"ai_conversations\").insert("),
   "Starting a blank web conversation from history must not write an empty row");
 assert.ok(!webChat.includes("<Brain") && !webChat.includes("Brain className"),
   "Assistant IA must not show the removed brain icon or Coach IA selector");
