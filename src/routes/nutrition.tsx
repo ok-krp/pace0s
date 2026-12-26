@@ -10,6 +10,7 @@ import { useLocalState, todayKey } from "@/lib/storage";
 import { useDomainState } from "@/lib/domain-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useUserGoals } from "@/hooks/use-user-goals";
@@ -250,9 +251,65 @@ function NutritionPage() {
 
 function NutritionLogView() {
   const [items, setItems] = useDomainState<Record<string, Item[]>>("nutrition.items", {}); const [totals, setTotals] = useDomainState<Record<string, { kcal: number; p: number; c: number; f: number }>>("nutrition.totals", {}); const [cols] = useNutritionCols(); const goals = useUserGoals(); const goal = goals.kcal; const today = todayKey(); const list = items[today] ?? [];
-  const [meal, setMeal] = useState("Petit déjeuner"); const [name, setName] = useState(""); const [fields, setFields] = useState<Record<NutCol, string>>(Object.fromEntries(NUT_COLS.map((c) => [c.key, ""])) as Record<NutCol, string>); const setField = (k: NutCol, v: string) => setFields((p) => ({ ...p, [k]: v }));
+  const [meal, setMeal] = useState("Petit déjeuner"); const [name, setName] = useState(""); const [ingredientsText, setIngredientsText] = useState(""); const [fields, setFields] = useState<Record<NutCol, string>>(Object.fromEntries(NUT_COLS.map((c) => [c.key, ""])) as Record<NutCol, string>); const setField = (k: NutCol, v: string) => setFields((p) => ({ ...p, [k]: v }));
   const recompute = (arr: Item[]) => arr.reduce((a, x) => ({ kcal: a.kcal + x.kcal, p: a.p + x.p, c: a.c + x.c, f: a.f + x.f }), { kcal: 0, p: 0, c: 0, f: 0 });
-  const [saving, setSaving] = useState(false); const add = async () => { if (!name.trim() || !fields.kcal || saving) return; setSaving(true); try { const saved = await addNutritionItem({ name: name.trim(), meal, kcal: +fields.kcal || 0, p: +fields.protein || 0, c: +fields.carbs || 0, f: +fields.fat || 0, sat: +fields.sat_fat || undefined, sugar: +fields.sugar || undefined, fiber: +fields.fiber || undefined, salt: +fields.salt || undefined, sodium: +fields.sodium || undefined, iron: +fields.iron || undefined, calcium: +fields.calcium || undefined, vitC: +fields.vit_c || undefined }, undefined, "manual"); if (saved) { setName(""); setFields(Object.fromEntries(NUT_COLS.map((c) => [c.key, ""])) as Record<NutCol, string>); if (isNutritionDeviceSyncEnabled()) toast.success("Aliment enregistré ; synchronisation entre appareils en cours."); else toast.info("Aliment enregistré sur cet appareil. Active « Fonctionnel — Synchronisation » dans les consentements pour le retrouver sur tes autres appareils."); } } catch (error) { toast.error(error instanceof Error ? error.message : "Enregistrement impossible ; la modification n’a pas été validée."); } finally { setSaving(false); } };
+  const [saving, setSaving] = useState(false);
+  const add = async () => {
+    if (!name.trim() || (!fields.kcal && !ingredientsText.trim()) || saving) return;
+    setSaving(true);
+    try {
+      const ingredientLines = ingredientsText.split("\n").map((line) => line.trim()).filter(Boolean);
+      let referenceTotals: { grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number; sugar_g: number; sodium_mg: number } | null = null;
+      let meta: Record<string, unknown> | undefined;
+      if (ingredientLines.length) {
+        const portions = ingredientLines.map((line) => {
+          const match = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*g$/i);
+          if (!match) throw new Error(`Format ingrédient invalide : « ${line} ». Utilise « Poulet 150 g ».`);
+          return { name: match[1].trim(), grams: Number(match[2].replace(",", ".")) };
+        });
+        const reference = await calculateReferenceBasedNutrition(portions, supabase);
+        referenceTotals = reference.totals;
+        const normalize = (value: string) => value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
+        const foundNames = new Set(reference.items.map((item) => normalize(item.name)));
+        const missingIngredients = portions.filter((portion) => !foundNames.has(normalize(portion.name)));
+        if (missingIngredients.length && (!fields.kcal || !fields.protein || !fields.carbs || !fields.fat)) {
+          throw new Error(`Références disponibles pour ${reference.items.length}/${portions.length} ingrédients. Renseigne les macros totales pour les ingrédients non reconnus.`);
+        }
+        meta = {
+          grams: portions.reduce((sum, portion) => sum + portion.grams, 0),
+          ingredient_names: portions.map((portion) => portion.name),
+          ai_components: reference.items.map((item) => ({ name: item.name, grams: item.grams, kcal: item.kcal, protein_g: item.protein_g, carbs_g: item.carbs_g, fat_g: item.fat_g, fiber_g: item.fiber_g, sugar_g: item.sugar_g, sodium_mg: item.sodium_mg })),
+          missing_ingredients: missingIngredients.map((portion) => portion.name),
+          component_source: "nutrition_reference",
+          component_confidence: reference.confidence,
+        };
+        if (missingIngredients.length) toast.warning(`Références nutritionnelles trouvées pour ${reference.items.length}/${portions.length} ingrédients.`);
+      }
+      const allIngredientsMatched = ingredientLines.length > 0 && meta?.missing_ingredients instanceof Array && meta.missing_ingredients.length === 0;
+      const saved = await addNutritionItem({
+        name: name.trim(), meal,
+        kcal: +fields.kcal || (allIngredientsMatched ? referenceTotals?.kcal ?? 0 : 0),
+        p: +fields.protein || (allIngredientsMatched ? referenceTotals?.protein_g ?? 0 : 0),
+        c: +fields.carbs || (allIngredientsMatched ? referenceTotals?.carbs_g ?? 0 : 0),
+        f: +fields.fat || (allIngredientsMatched ? referenceTotals?.fat_g ?? 0 : 0),
+        sat: +fields.sat_fat || undefined,
+        sugar: +fields.sugar || (allIngredientsMatched ? referenceTotals?.sugar_g : undefined),
+        fiber: +fields.fiber || (allIngredientsMatched ? referenceTotals?.fiber_g : undefined),
+        salt: +fields.salt || undefined,
+        sodium: +fields.sodium || (allIngredientsMatched ? referenceTotals?.sodium_mg : undefined),
+        iron: +fields.iron || undefined, calcium: +fields.calcium || undefined, vitC: +fields.vit_c || undefined,
+        meta,
+      }, undefined, "manual");
+      if (saved) {
+        setName(""); setIngredientsText("");
+        setFields(Object.fromEntries(NUT_COLS.map((c) => [c.key, ""])) as Record<NutCol, string>);
+        if (isNutritionDeviceSyncEnabled()) toast.success("Plat enregistré ; synchronisation entre appareils en cours.");
+        else toast.info("Plat enregistré sur cet appareil. Active « Fonctionnel — Synchronisation » dans les consentements pour le retrouver sur tes autres appareils.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Enregistrement impossible ; la modification n’a pas été validée.");
+    } finally { setSaving(false); }
+  };
   const remove = (id: string) => {
     const expectedUserId = currentNutritionAccountId();
     void (async () => {
@@ -277,5 +334,5 @@ function NutritionLogView() {
     })();
   };
   const t = totals[today] ?? { kcal: 0, p: 0, c: 0, f: 0 }; const meals = ["Petit déjeuner", "Déjeuner", "Goûter", "Dîner"]; const activeCols: NutCol[] = cols.includes("kcal") ? cols : ["kcal", ...cols]; const sumCol = (arr: Item[], k: NutCol) => arr.reduce((s, x) => s + (Number(x[COL_FIELD[k]] as number | undefined) || 0), 0);
-  return <div><div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4"><StatCard label="Calories" value={t.kcal} unit={`/ ${goal}`} icon={<Apple className="size-4" />} delta={((t.kcal - goal) / goal) * 100} /><StatCard label="Protéines" value={t.p.toFixed(0)} unit="g" /><StatCard label="Glucides" value={t.c.toFixed(0)} unit="g" /><StatCard label="Lipides" value={t.f.toFixed(0)} unit="g" /></div><motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl glass-card p-4 mb-4"><div className="grid md:grid-cols-3 gap-2 mb-2"><Input placeholder="Aliment" value={name} onChange={(e) => setName(e.target.value)} className="md:col-span-2" /><Select value={meal} onValueChange={setMeal}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{meals.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <Input key={k} placeholder={`${meta.label} (${meta.unit})`} type="number" value={fields[k]} onChange={(e) => setField(k, e.target.value)} />; })}</div><div className="flex justify-between items-center mt-3 flex-wrap gap-2"><div className="text-xs text-muted-foreground">Objectif : {goal} kcal · {activeCols.length} colonnes</div><Button onClick={add} disabled={saving} className="rounded-xl"><Plus className="size-4 mr-1" />{saving ? "Enregistrement…" : "Ajouter"}</Button></div></motion.div><div className="space-y-3 pb-24 md:pb-4">{meals.map((m) => { const sub = list.filter((x) => x.meal === m); if (sub.length === 0) return null; return <div key={m} className="rounded-2xl glass-card overflow-hidden"><div className="px-4 py-3 border-b border-border flex justify-between items-center bg-muted/30 flex-wrap gap-2"><div className="font-medium">{m}</div><div className="text-xs text-muted-foreground flex flex-wrap gap-3">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <span key={k}>{Math.round(sumCol(sub, k))} {meta.unit}</span>; })}</div></div><ul className="divide-y divide-border">{sub.map((x) => <li key={x.id} className="px-4 py-3 flex justify-between items-center group gap-3"><div className="min-w-0"><div className="text-sm font-medium truncate">{x.name}</div><div className="text-xs text-muted-foreground truncate">{activeCols.filter((k) => k !== "kcal").map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; const v = Number(x[COL_FIELD[k]] as number | undefined) || 0; return `${meta.label.split(" ")[0]} ${v.toFixed(1)}${meta.unit}`; }).join(" · ")}</div></div><div className="flex items-center gap-3 shrink-0"><span className="text-sm font-medium">{x.kcal} kcal</span><button onClick={() => remove(x.id)} aria-label={`Supprimer ${x.name}`} className="text-muted-foreground hover:text-destructive opacity-60 group-hover:opacity-100 transition"><Trash2 className="size-4" /></button></div></li>)}</ul></div>; })}{list.length === 0 && <div className="text-center py-10 text-muted-foreground text-sm">Aucun aliment aujourd'hui. Ajoute un repas ou scanne un code-barres.</div>}</div></div>;
+  return <div><div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4"><StatCard label="Calories" value={t.kcal} unit={`/ ${goal}`} icon={<Apple className="size-4" />} delta={((t.kcal - goal) / goal) * 100} /><StatCard label="Protéines" value={t.p.toFixed(0)} unit="g" /><StatCard label="Glucides" value={t.c.toFixed(0)} unit="g" /><StatCard label="Lipides" value={t.f.toFixed(0)} unit="g" /></div><motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="rounded-2xl glass-card p-4 mb-4"><div className="grid md:grid-cols-3 gap-2 mb-2"><Input placeholder="Nom du plat" value={name} onChange={(e) => setName(e.target.value)} className="md:col-span-2" /><Select value={meal} onValueChange={setMeal}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{meals.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select></div><Textarea placeholder="Ingrédients facultatifs, un par ligne : Poulet 150 g&#10;Riz 120 g" value={ingredientsText} onChange={(e) => setIngredientsText(e.target.value)} rows={3} className="mb-2" /><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <Input key={k} placeholder={`${meta.label} (${meta.unit})`} type="number" value={fields[k]} onChange={(e) => setField(k, e.target.value)} />; })}</div><div className="flex justify-between items-center mt-3 flex-wrap gap-2"><div className="text-xs text-muted-foreground">Objectif : {goal} kcal · {activeCols.length} colonnes</div><Button onClick={add} disabled={saving || (!name.trim()) || (!fields.kcal && !ingredientsText.trim())} className="rounded-xl"><Plus className="size-4 mr-1" />{saving ? "Enregistrement…" : "Ajouter le plat"}</Button></div></motion.div><div className="space-y-3 pb-24 md:pb-4">{meals.map((m) => { const sub = list.filter((x) => x.meal === m); if (sub.length === 0) return null; return <div key={m} className="rounded-2xl glass-card overflow-hidden"><div className="px-4 py-3 border-b border-border flex justify-between items-center bg-muted/30 flex-wrap gap-2"><div className="font-medium">{m}</div><div className="text-xs text-muted-foreground flex flex-wrap gap-3">{activeCols.map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; return <span key={k}>{Math.round(sumCol(sub, k))} {meta.unit}</span>; })}</div></div><ul className="divide-y divide-border">{sub.map((x) => <li key={x.id} className="px-4 py-3 flex justify-between items-center group gap-3"><div className="min-w-0"><div className="text-sm font-medium truncate">{x.name}</div><div className="text-xs text-muted-foreground truncate">{activeCols.filter((k) => k !== "kcal").map((k) => { const meta = NUT_COLS.find((c) => c.key === k)!; const v = Number(x[COL_FIELD[k]] as number | undefined) || 0; return `${meta.label.split(" ")[0]} ${v.toFixed(1)}${meta.unit}`; }).join(" · ")}</div></div><div className="flex items-center gap-3 shrink-0"><span className="text-sm font-medium">{x.kcal} kcal</span><button onClick={() => remove(x.id)} aria-label={`Supprimer ${x.name}`} className="text-muted-foreground hover:text-destructive opacity-60 group-hover:opacity-100 transition"><Trash2 className="size-4" /></button></div></li>)}</ul></div>; })}{list.length === 0 && <div className="text-center py-10 text-muted-foreground text-sm">Aucun aliment aujourd'hui. Ajoute un repas ou scanne un code-barres.</div>}</div></div>;
 }
