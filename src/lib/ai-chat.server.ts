@@ -10,7 +10,7 @@ import { canonicalSportTools } from "./sport-ai-tools";
 import { coachDomainTools } from "./coach-domain-tools.server";
 
 type Client = SupabaseClient<Database>;
-type ChatBody = { messages?: unknown; conversationId?: unknown; agentType?: unknown; ephemeral?: unknown; contextArea?: unknown; nutritionLogMode?: unknown; localDate?: unknown };
+type ChatBody = { messages?: unknown; conversationId?: unknown; agentType?: unknown; ephemeral?: unknown; draft?: unknown; contextArea?: unknown; nutritionLogMode?: unknown; localDate?: unknown };
 const RECENT_WINDOW = 30;
 const MAX_TEXT_CHARS = 400_000;
 
@@ -472,7 +472,7 @@ export async function handleAiChat(request: Request) {
   const startedAt = Date.now(); try {
     let body: ChatBody; try { body = (await request.json()) as ChatBody; } catch { return fail(400, "invalid_json", "Requête illisible : le message n’a pas pu être transmis."); }
     if (!Array.isArray(body.messages) || body.messages.length === 0) fail(400, "no_messages", "Aucun message à envoyer."); if (typeof body.conversationId !== "string") fail(400, "no_conversation", "Conversation introuvable : ouvrez ou créez une conversation."); if (body.agentType !== "coach" && body.agentType !== "build") fail(400, "bad_agent", "Assistant inconnu.");
-    const messages = body.messages as UIMessage[]; const agentType = body.agentType; const ephemeral = body.ephemeral === true; const nutritionLogMode = body.nutritionLogMode === true && agentType === "coach"; const contextArea = body.contextArea === "sport" ? "sport" : "general"; const conversationId = body.conversationId; const newest = messages[messages.length - 1]; if (newest && textOf(newest).length > MAX_TEXT_CHARS) fail(413, "message_too_long", `Message trop long : réduisez-le sous ${Math.round(MAX_TEXT_CHARS / 1000)} 000 caractères.`);
+    const messages = body.messages as UIMessage[]; const agentType = body.agentType; const ephemeral = body.ephemeral === true; const draft = body.draft === true; const nutritionLogMode = body.nutritionLogMode === true && agentType === "coach"; const contextArea = body.contextArea === "sport" ? "sport" : "general"; const conversationId = body.conversationId; const newest = messages[messages.length - 1]; if (newest && textOf(newest).length > MAX_TEXT_CHARS) fail(413, "message_too_long", `Message trop long : réduisez-le sous ${Math.round(MAX_TEXT_CHARS / 1000)} 000 caractères.`);
     const { client, userId } = await authenticatedClient(request);
     let aiConsentGranted = false;
     try {
@@ -483,9 +483,19 @@ export async function handleAiChat(request: Request) {
     }
     if (!aiConsentGranted) fail(403, "ai_consent_required", "Activez le consentement « Traitement IA » dans Paramètres → Confidentialité.");
     if (agentType === "build") { const { data: authUser } = await client.auth.getUser(); if (authUser.user?.email?.toLowerCase() !== "mathieu.lequint@gmail.com") fail(403, "build_forbidden", "Build IA est réservé au compte administrateur autorisé."); }
-    if (!ephemeral) { const { data, error } = await client.from("ai_conversations").select("id").eq("id", conversationId).eq("user_id", userId).eq("agent_type", agentType).maybeSingle(); if (error) fail(503, "db_error", "Erreur base de données."); if (!data) fail(404, "conversation_not_found", "Cette conversation n’existe plus. Créez-en une nouvelle."); }
+    let createdFromDraft = false;
+    if (!ephemeral) {
+      const { data, error } = await client.from("ai_conversations").select("id").eq("id", conversationId).eq("user_id", userId).eq("agent_type", agentType).maybeSingle();
+      if (error) fail(503, "db_error", "Erreur base de données.");
+      if (!data) {
+        if (!draft) fail(404, "conversation_not_found", "Cette conversation n’existe plus. Créez-en une nouvelle.");
+        const { error: createError } = await client.from("ai_conversations").insert({ id: conversationId, user_id: userId, agent_type: agentType });
+        if (createError) fail(503, "conversation_create_failed", "La nouvelle conversation n’a pas pu être enregistrée.");
+        createdFromDraft = true;
+      }
+    }
     const runtime = await getAiRuntimeConfig(client, userId, agentType); const preferences = await getPreferencesServer(client, userId);
-    if (!ephemeral && newest?.role === "user") { const text = textOf(newest); const { data: exists } = await client.from("ai_messages").select("id").eq("conversation_id", conversationId).eq("user_id", userId).eq("model_message_id", newest.id).maybeSingle(); if (!exists) { const { error } = await client.from("ai_messages").insert({ conversation_id: conversationId, user_id: userId, role: "user", parts: newest.parts as unknown as Json, plain_text: text, model_message_id: newest.id }); if (error) fail(503, "db_write_error", "Votre message n’a pas pu être enregistré."); } }
+    if (!ephemeral && newest?.role === "user") { const text = textOf(newest); const { data: exists } = await client.from("ai_messages").select("id").eq("conversation_id", conversationId).eq("user_id", userId).eq("model_message_id", newest.id).maybeSingle(); if (!exists) { const { error } = await client.from("ai_messages").insert({ conversation_id: conversationId, user_id: userId, role: "user", parts: newest.parts as unknown as Json, plain_text: text, model_message_id: newest.id }); if (error) { if (createdFromDraft) await client.from("ai_conversations").delete().eq("id", conversationId).eq("user_id", userId); fail(503, "db_write_error", "Votre message n’a pas pu être enregistré."); } } }
     const localDate = normalizeChatLocalDate(body.localDate) ?? new Date().toISOString().slice(0, 10);
     const [dataContext, summary] = await Promise.all([agentType === "coach" ? contextForCoach(client, userId, preferences.permissions, localDate) : Promise.resolve({}), !ephemeral && preferences.memory_level !== "none" ? rollingSummary(client, userId, conversationId, runtime.gateway, runtime.model) : Promise.resolve("")]);
     const tools: ToolSet = agentType === "coach"
@@ -523,7 +533,7 @@ export async function handleAiChat(request: Request) {
       }
       return {};
     }, stopWhen: [stepCountIs(50), ({ steps }) => steps.some((step) => step.toolResults.some((result) => { if (result.toolName !== "add_food" || !result.output || typeof result.output !== "object") return false; const output = result.output as { idempotent?: unknown; terminal?: unknown }; return output.terminal === true; }))], onError: ({ error }) => console.error("[ai-chat] erreur de streaming", error instanceof Error ? error.message : error) });
-    return result.toUIMessageStreamResponse({ originalMessages: windowed, headers: { "X-Pace-AI-Model": runtime.model, "X-Pace-AI-Provider": PROVIDER_LABELS[runtime.provider] ?? runtime.provider }, onFinish: async ({ messages: finishedMessages, isAborted }) => { if (ephemeral) return; try { await persistAssistantMessages(client, userId, conversationId, finishedMessages, windowed); if (isAborted) console.warn("[ai-chat] réponse assistant persistée après déconnexion client"); } catch (error) { console.error("[ai-chat] persistance assistant impossible", error instanceof Error ? error.message : "unknown"); } }, consumeSseStream: consumeStream, onError: describeProviderStreamError });
+    return result.toUIMessageStreamResponse({ originalMessages: windowed, headers: { "X-Pace-AI-Model": runtime.model, "X-Pace-AI-Provider": PROVIDER_LABELS[runtime.provider] ?? runtime.provider, "X-Pace-Conversation-Persisted": createdFromDraft ? "true" : "false" }, onFinish: async ({ messages: finishedMessages, isAborted }) => { if (ephemeral) return; try { await persistAssistantMessages(client, userId, conversationId, finishedMessages, windowed); if (isAborted) console.warn("[ai-chat] réponse assistant persistée après déconnexion client"); } catch (error) { console.error("[ai-chat] persistance assistant impossible", error instanceof Error ? error.message : "unknown"); } }, consumeSseStream: consumeStream, onError: describeProviderStreamError });
   } catch (error) { return errorResponse(error, startedAt); }
 }
 
