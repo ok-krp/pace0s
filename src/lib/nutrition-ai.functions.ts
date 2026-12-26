@@ -34,7 +34,7 @@ async function withPhotoBudget<T>(
     if (timer) clearTimeout(timer);
   }
 }
-const visionItemSchema = z.object({ name: z.string().min(1).max(200), brand: z.string().nullable().default(null), grams: z.number().min(0).max(50000), kcal: z.number().min(0).max(20000), protein_g: z.number().min(0).max(1000), carbs_g: z.number().min(0).max(1000), fat_g: z.number().min(0).max(1000), fiber_g: z.number().min(0).max(500), sugar_g: z.number().min(0).max(500), sodium_mg: z.number().min(0).max(10000), missing_nutrients: z.array(z.enum(["fiber", "sugar", "sodium", "sat_fat", "salt", "iron", "calcium", "vit_c"])).default([]) });
+const visionItemSchema = z.object({ name: z.string().min(1).max(200), brand: z.string().nullable().default(null), grams: z.number().min(0).max(50000), kcal: z.number().min(0).max(20000), protein_g: z.number().min(0).max(1000), carbs_g: z.number().min(0).max(1000), fat_g: z.number().min(0).max(1000), fiber_g: z.number().min(0).max(500), sugar_g: z.number().min(0).max(500), sodium_mg: z.number().min(0).max(10000), missing_nutrients: z.array(z.enum(["kcal", "protein", "carbs", "fat", "fiber", "sugar", "sodium", "sat_fat", "salt", "iron", "calcium", "vit_c"])).default([]) });
 const visionSchema = z.object({ dish_name: z.string().min(1).max(300), items: z.array(visionItemSchema).max(50), health_score: z.enum(["green", "orange", "red"]), quality: z.enum(["bulking", "cutting", "balanced", "treat"]), confidence: z.number().min(0).max(1), confidence_note: z.string().default(""), notes: z.string().default("") });
 const PHOTO_AI_MODEL = "google/gemini-3.5-flash-lite";
 const FALLBACK_AI_MODELS = ["google/gemini-3.1-flash-lite"] as const;
@@ -219,7 +219,7 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
       durationMs: Date.now() - dishLookupStartedAt,
       matched: Boolean(dish),
     });
-    if (dish && parsed.confidence >= 0.65) {
+    if (dish && parsed.confidence >= 0.65 && parsed.items.length === 1) {
       const grams = parsed.items.reduce((sum, item) => sum + item.grams, 0) || Number(dish.portion_g);
       const values = scaleDishReference(dish, grams);
       const macroKcal = 4 * values.protein_g + 4 * values.carbs_g + 9 * values.fat_g;
