@@ -650,11 +650,21 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         try {
           if (await hasCurrentCloudSyncConsent(client, userId)) {
             const { data, error } = await client.from("food_log")
-              .select("log_date,meal,name,grams,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,meta")
+              .select("log_date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,meta")
               .eq("user_id", userId).gte("log_date", startDate).lt("log_date", endExclusive)
-              .order("log_date", { ascending: true }).limit(500);
+              .order("log_date", { ascending: true }).order("created_at", { ascending: true }).limit(500);
             if (error) console.warn("[ai-chat] hidden Nutrition food history unavailable", error.message);
-            else meals = data ?? [];
+            else meals = (data ?? []).map((row) => {
+              const meta = row.meta && typeof row.meta === "object" && !Array.isArray(row.meta)
+                ? row.meta as Record<string, unknown>
+                : {};
+              return {
+                ...row,
+                grams: typeof meta.grams === "number" ? meta.grams : null,
+                ai_components: Array.isArray(meta.ai_components) ? meta.ai_components : [],
+                missing_nutrients: Array.isArray(meta.missing_nutrients) ? meta.missing_nutrients : [],
+              };
+            });
           }
         } catch (error) {
           console.warn("[ai-chat] hidden Nutrition sync consent unavailable", error instanceof Error ? error.message : "unknown");
