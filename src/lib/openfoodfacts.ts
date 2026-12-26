@@ -45,7 +45,7 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
     ...(!has("sugars_100g") ? ["sugar"] : []),
     ...(!has("sodium_100g") && !has("salt_100g") ? ["sodium"] : []),
     ...(!has("saturated-fat_100g") ? ["sat_fat"] : []),
-    ...(!has("salt_100g") ? ["salt"] : []),
+    ...(!hasSalt && !hasSodium ? ["salt"] : []),
     ...(!has("iron_100g") ? ["iron"] : []),
     ...(!has("calcium_100g") ? ["calcium"] : []),
     ...(!has("vitamin-c_100g") ? ["vit_c"] : []),
@@ -62,7 +62,7 @@ export async function fetchProductByBarcode(barcode: string): Promise<OFFProduct
     sat_fat_g: num("saturated-fat_100g"),
     fiber_g: num("fiber_100g"),
     sugar_g: num("sugars_100g"),
-    salt_g: num("salt_100g"),
+    salt_g: has("salt_100g") ? num("salt_100g") : has("sodium_100g") ? num("sodium_100g") * 2.5 : 0,
     sodium_mg: has("sodium_100g") ? num("sodium_100g") * 1000 : has("salt_100g") ? num("salt_100g") * 400 : 0,
     iron_mg: num("iron_100g") * 1000,
     calcium_mg: num("calcium_100g") * 1000,
@@ -198,7 +198,7 @@ export async function findProductNutritionByName(query: string): Promise<OFFName
         .map((product) => {
           const name = typeof product.product_name === "string" ? product.product_name.trim() : "";
           const brand = typeof product.brands === "string" ? product.brands.trim() : "";
-          return { product, name, brand, score: scoreFoodName(clean, name) };
+          return { product, name, brand, score: Math.max(scoreFoodName(clean, name), scoreFoodName(clean, (name + " " + brand).trim())) };
         })
         .filter((entry) => entry.name && entry.score >= 0.8)
         .sort((a, b) => b.score - a.score);
@@ -222,7 +222,7 @@ export async function findProductNutritionByName(query: string): Promise<OFFName
         ...(!has("sugars_100g") ? ["sugar"] : []),
         ...(!hasSodium && !hasSalt ? ["sodium"] : []),
         ...(!has("saturated-fat_100g") ? ["sat_fat"] : []),
-        ...(!hasSalt ? ["salt"] : []),
+        ...(!hasSalt && !hasSodium ? ["salt"] : []),
         ...(!has("iron_100g") ? ["iron"] : []),
         ...(!has("calcium_100g") ? ["calcium"] : []),
         ...(!has("vitamin-c_100g") ? ["vit_c"] : []),
@@ -238,7 +238,7 @@ export async function findProductNutritionByName(query: string): Promise<OFFName
         sat_fat_g: value("saturated-fat_100g"),
         fiber_g: value("fiber_100g"),
         sugar_g: value("sugars_100g"),
-        salt_g: value("salt_100g"),
+        salt_g: hasSalt ? value("salt_100g") : hasSodium ? value("sodium_100g") * 2.5 : 0,
         sodium_mg: hasSodium ? value("sodium_100g") * 1000 : hasSalt ? value("salt_100g") * 400 : 0,
         iron_mg: value("iron_100g") * 1000,
         calcium_mg: value("calcium_100g") * 1000,
