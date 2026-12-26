@@ -16,7 +16,7 @@ assert.ok(web.includes("ownerUserId: string | null") && web.includes("(choice.ow
   "Local IndexedDB wallpaper images must be bound to the active account");
 assert.ok(web.includes("(row.ownerUserId ?? null) !== ownerUserId"),
   "IndexedDB wallpaper reads must verify the stored owner before returning image bytes");
-assert.ok(web.includes("saveLocalWallpaper(file)"),
+assert.ok(web.includes("saveLocalWallpaper(file, currentOwnerId)"),
   "The local fallback must store the original Blob");
 assert.ok(web.includes("getLocalWallpaperObjectUrl(choice.localId, choice.ownerUserId ?? null)"),
   "Locally stored wallpapers must be rendered from IndexedDB");
