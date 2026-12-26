@@ -9,7 +9,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
 import { deleteAiConversation, getAiConversation, listAiConversations, updateAiConversation } from "@/lib/ai-history.functions";
@@ -256,10 +255,16 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   return <div className="h-[calc(100dvh-7rem)] md:h-[calc(100dvh-5rem)] flex gap-3 overflow-hidden">
     <section className="flex-1 min-w-0 flex flex-col glass-card rounded-[24px] overflow-hidden">
       <header className="relative z-10 shrink-0 px-2 sm:px-5 py-3 border-b border-border/60 bg-[rgb(var(--glass-tint)/0.12)] backdrop-blur-[5px] flex items-center gap-2 sm:gap-3 overflow-x-auto scrollbar-none">
-        <div className="md:hidden"><Sheet open={historyOpen} onOpenChange={setHistoryOpen}><SheetTrigger asChild><Button variant="ghost" size="icon" aria-label="Ouvrir les conversations"><Menu className="size-4" /></Button></SheetTrigger><SheetContent side="left" className="w-[min(88vw,360px)] p-4"><ConversationHistory activeId={conversationId} agentType={agentType} onNavigate={() => setHistoryOpen(false)} /></SheetContent></Sheet></div>
+        <div className="md:hidden"><Button variant="ghost" size="icon" aria-label="Ouvrir les conversations" onClick={() => setHistoryOpen(true)}><Menu className="size-4" /></Button></div>
         <div className="min-w-0 flex-1 hidden sm:block"><div className="text-sm font-medium truncate">{ephemeral ? "Chat éphémère" : title}</div><div className="text-[11px] text-muted-foreground">{agentType === "coach" ? "Assistant personnel & actions autorisées" : "Bugs, idées & développement"}</div></div>
         <div className="ml-auto shrink-0 flex items-center gap-2"><Clock3 className="size-3.5 text-muted-foreground" /><span className="hidden lg:inline text-xs text-muted-foreground">Éphémère</span><Switch checked={ephemeral} onCheckedChange={toggleEphemeral} /></div>
       </header>
+      {historyOpen && <div className="fixed inset-0 z-[10000] md:hidden" role="presentation">
+        <button type="button" className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" onClick={() => setHistoryOpen(false)} aria-label="Fermer les conversations" />
+        <aside className="absolute inset-y-0 left-0 z-[10001] flex w-[min(88vw,360px)] max-w-[calc(100vw-1.5rem)] flex-col rounded-r-3xl glass-card p-4 shadow-2xl" role="dialog" aria-modal="true" aria-label="Historique des conversations">
+          <ConversationHistory activeId={conversationId} agentType={agentType} onNavigate={() => setHistoryOpen(false)} />
+        </aside>
+      </div>}
       <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-5 space-y-5">
         {messages.length === 0 && !pendingUserText && <EmptyState agentType={agentType} suggestions={suggestionsEnabled ? suggestions : []} onPick={(text) => void send(text)} />}
         {messages.map((message) => <MessageBubble key={message.id} message={message} onApproval={(id, approved) => addToolApprovalResponse({ id, approved })} />)}
