@@ -309,7 +309,7 @@ function NutritionLogView() {
         meta = {
           grams: portions.reduce((sum, portion) => sum + portion.grams, 0),
           ingredient_names: portions.map((portion) => portion.name),
-          ai_components: reference.items.map((item) => ({ name: item.name, grams: item.grams, kcal: item.kcal, protein_g: item.protein_g, carbs_g: item.carbs_g, fat_g: item.fat_g, fiber_g: item.fiber_g, sugar_g: item.sugar_g, sodium_mg: item.sodium_mg })),
+          ai_components: reference.items.map((item) => ({ name: item.name, grams: item.grams, kcal: item.kcal, protein_g: item.protein_g, carbs_g: item.carbs_g, fat_g: item.fat_g, fiber_g: item.fiber_g, sugar_g: item.sugar_g, sodium_mg: item.sodium_mg, salt_g: item.sodium_mg * 0.0025 })),
           missing_ingredients: missingIngredients.map((portion) => portion.name),
           component_source: "nutrition_reference",
           component_confidence: reference.confidence,
