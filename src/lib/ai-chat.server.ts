@@ -545,13 +545,13 @@ function dailyNutritionTitle(day: string) {
   return 'Nutrition du jour — ' + date + '/' + month + '/' + year;
 }
 
-async function loadHiddenNutritionHistory(client: Client, userId: string, permissions: AiPermissions, messages: readonly unknown[]): Promise<string> {
+async function loadHiddenNutritionHistory(client: Client, userId: string, permissions: AiPermissions, messages: readonly unknown[], localDate: string): Promise<string> {
   if (!permissions.nutrition || !asksAboutPastNutrition(messages)) return '';
   try {
     const { data: conversations, error: conversationError } = await client.from('ai_conversations')
       .select('id,title,updated_at').eq('user_id', userId).eq('agent_type', 'coach')
       .eq('is_ephemeral', false).like('title', 'Nutrition du jour —%')
-      .order('updated_at', { ascending: false }).limit(365);
+      .order('updated_at', { ascending: false }).limit(14);
     if (conversationError || !conversations?.length) {
       if (conversationError) console.warn('[ai-chat] hidden Nutrition history lookup failed', conversationError.message);
       return '';
@@ -561,17 +561,48 @@ async function loadHiddenNutritionHistory(client: Client, userId: string, permis
     const { data: rows, error: messageError } = await client.from('ai_messages')
       .select('conversation_id,role,plain_text,created_at').eq('user_id', userId)
       .in('conversation_id', ids).in('role', ['user', 'assistant'])
-      .order('created_at', { ascending: true }).limit(1000);
-    if (messageError || !rows?.length) {
-      if (messageError) console.warn('[ai-chat] hidden Nutrition messages lookup failed', messageError.message);
-      return '';
-    }
-    return rows.filter((row) => typeof row.plain_text === 'string' && row.plain_text.trim().length > 0)
-      .slice(-160).map((row) => {
+      .order('created_at', { ascending: false }).limit(100);
+    if (messageError) console.warn('[ai-chat] hidden Nutrition messages lookup failed', messageError.message);
+    const conversationExcerpt = (rows ?? []).reverse()
+      .filter((row) => typeof row.plain_text === 'string' && row.plain_text.trim().length > 0)
+      .slice(-70).map((row) => {
         const title = titleById.get(row.conversation_id) ?? 'Nutrition';
         const role = row.role === 'user' ? 'Utilisateur' : 'Assistant';
         return '[' + title + '] ' + role + ': ' + String(row.plain_text).trim();
-      }).join('\n').slice(-18000);
+      }).join('\n').slice(-8000);
+    let foodLogExcerpt = '';
+    try {
+      if (await hasCurrentCloudSyncConsent(client, userId)) {
+        const fromDate = new Date(Date.parse(localDate + 'T00:00:00Z') - 30 * 86400000).toISOString().slice(0, 10);
+        const { data: foodRows, error: foodError } = await client.from('food_log')
+          .select('log_date,meal,name,kcal,protein_g,carbs_g,fat_g,fiber_g,sugar_g,sodium_mg,meta')
+          .eq('user_id', userId).gte('log_date', fromDate).lt('log_date', localDate)
+          .order('log_date', { ascending: false }).order('created_at', { ascending: false }).limit(100);
+        if (foodError) console.warn('[ai-chat] historical Nutrition rows unavailable', foodError.message);
+        else if (foodRows?.length) {
+          foodLogExcerpt = foodRows.slice(0, 70).map((row) => {
+            const meta = row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta) ? row.meta as Record<string, unknown> : {};
+            const grams = typeof meta.grams === 'number' ? ', ' + meta.grams + ' g' : '';
+            const macros = [
+              Number(row.kcal ?? 0) + ' kcal',
+              'P ' + Number(row.protein_g ?? 0) + ' g',
+              'G ' + Number(row.carbs_g ?? 0) + ' g',
+              'L ' + Number(row.fat_g ?? 0) + ' g',
+              'fibres ' + (row.fiber_g == null ? '—' : Number(row.fiber_g) + ' g'),
+              'sucres ' + (row.sugar_g == null ? '—' : Number(row.sugar_g) + ' g'),
+              'sodium ' + (row.sodium_mg == null ? '—' : Number(row.sodium_mg) + ' mg'),
+            ].join(', ');
+            return '[' + row.log_date + ' · ' + row.meal + '] ' + row.name + grams + ' — ' + macros;
+          }).join('\n').slice(-8000);
+        }
+      }
+    } catch (error) {
+      console.warn('[ai-chat] historical Nutrition consent/read failed', error instanceof Error ? error.message : 'unknown');
+    }
+    return [
+      conversationExcerpt ? '[Conversations Nutrition quotidiennes]\n' + conversationExcerpt : '',
+      foodLogExcerpt ? '[Journal Nutrition canonique des 30 derniers jours]\n' + foodLogExcerpt : '',
+    ].filter(Boolean).join('\n\n').slice(-14000);
   } catch (error) {
     console.warn('[ai-chat] hidden Nutrition history unavailable', error instanceof Error ? error.message : 'unknown');
     return '';
@@ -610,7 +641,7 @@ export async function handleAiChat(request: Request) {
     const [dataContext, summary, hiddenNutritionHistory] = await Promise.all([
       agentType === "coach" ? contextForCoach(client, userId, preferences.permissions, localDate) : Promise.resolve({}),
       !ephemeral && preferences.memory_level !== "none" ? rollingSummary(client, userId, conversationId, runtime.gateway, runtime.model) : Promise.resolve(""),
-      agentType === "coach" ? loadHiddenNutritionHistory(client, userId, preferences.permissions, messages) : Promise.resolve(""),
+      agentType === "coach" ? loadHiddenNutritionHistory(client, userId, preferences.permissions, messages, localDate) : Promise.resolve(""),
     ]);
     const tools: ToolSet = agentType === "coach"
       ? {
