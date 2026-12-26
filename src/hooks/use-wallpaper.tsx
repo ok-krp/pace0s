@@ -93,8 +93,12 @@ async function saveLocalWallpaper(file: File, ownerUserId: string | null): Promi
   return id;
 }
 
+function localWallpaperCacheKey(id: string, ownerUserId: string | null) {
+  return "local:" + (ownerUserId ?? "guest") + ":" + id;
+}
+
 function getLocalWallpaperObjectUrl(id: string, ownerUserId: string | null): Promise<string> {
-  const key = "local:" + id;
+  const key = localWallpaperCacheKey(id, ownerUserId);
   const cached = wallpaperObjectUrls.get(key);
   if (cached) return cached;
   let request: Promise<string>;
@@ -117,8 +121,8 @@ function getLocalWallpaperObjectUrl(id: string, ownerUserId: string | null): Pro
   return request;
 }
 
-async function deleteLocalWallpaper(id: string): Promise<void> {
-  releaseWallpaperObjectUrl("local:" + id);
+async function deleteLocalWallpaper(id: string, ownerUserId: string | null): Promise<void> {
+  releaseWallpaperObjectUrl(localWallpaperCacheKey(id, ownerUserId));
   try {
     const db = await openLocalWallpaperDb();
     await new Promise<void>((resolve, reject) => {
@@ -414,7 +418,7 @@ export function useWallpaper() {
       const saveLocally = async () => {
         const localId = await saveLocalWallpaper(file, currentOwnerId);
         setChoice({ kind: "custom", localId, ownerUserId: currentOwnerId });
-        if (previousLocalId) void deleteLocalWallpaper(previousLocalId);
+        if (previousLocalId) void deleteLocalWallpaper(previousLocalId, currentOwnerId);
         return false;
       };
       if (!user?.id || !isLegalCategoryAllowed("sync_cloud")) return saveLocally();
@@ -429,7 +433,7 @@ export function useWallpaper() {
       }
     },
     reset: () => {
-      if ("kind" in choice && choice.kind === "custom" && "localId" in choice && (choice.ownerUserId ?? null) === (user?.id ?? null)) void deleteLocalWallpaper(choice.localId);
+      if ("kind" in choice && choice.kind === "custom" && "localId" in choice && (choice.ownerUserId ?? null) === (user?.id ?? null)) void deleteLocalWallpaper(choice.localId, user?.id ?? null);
       setChoice(DEFAULT);
     },
   };
@@ -448,7 +452,7 @@ export function applyWallpaper(choice: WallpaperChoice) {
       delete root.dataset.wallpaperPath;
       root.style.setProperty("--wallpaper", `url("${choice.dataUrl}")`);
     } else if ("localId" in choice) {
-      const localKey = "local:" + choice.localId;
+      const localKey = localWallpaperCacheKey(choice.localId, choice.ownerUserId ?? null);
       const previousPath = root.dataset.wallpaperPath;
       if (previousPath !== localKey) releaseWallpaperObjectUrl(previousPath);
       root.dataset.wallpaperPath = localKey;
