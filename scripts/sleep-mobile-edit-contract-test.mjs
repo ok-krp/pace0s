@@ -12,6 +12,8 @@ for (const field of ["start", "end", "quality"]) {
   assert.match(source, new RegExp(`userEditedRef\\.current = true;[\\s\\S]{0,100}set${field[0].toUpperCase()+field.slice(1)}\\(`),
     `Editing ${field} must set the synchronous guard before updating state`);
 }
+assert.match(source, /setInterval\(refreshDay, 60_000\)[\s\S]*visibilitychange/,
+  "The mobile form must notice a local-day rollover while it remains open");
 assert.match(source, /lastDayRef\\.current !== today[\\s\\S]*userEditedRef\\.current = false[\\s\\S]*setHasUserEdited\\(false\\)/,
   "A new local day must reset the edit guard and hydrate the new date");
 assert.match(source, /if \(!cloudLoaded \|\| !hasUserEdited\) return;/,
