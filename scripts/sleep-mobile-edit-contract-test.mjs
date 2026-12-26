@@ -7,7 +7,7 @@ assert.ok(source.includes("const userEditedRef = useRef(false)"),
   "The sleep form must track edits synchronously before React state settles");
 assert.ok(source.includes("if (userEditedRef.current) return;"),
   "Cloud or domain hydration must not overwrite an active user draft");
-for (const [field, value] of [["start", "e.target.value"], ["end", "e.target.value"], ["quality", "v"]]) {
+for (const field of ["start", "end", "quality"]) {
   const pattern = new RegExp("userEditedRef\\\\.current = true;[\\\\s\\\\S]{0,100}set" +
     field[0].toUpperCase() + field.slice(1) + "\\\\(");
   assert.match(source, pattern,
