@@ -449,3 +449,32 @@ html[data-visual-theme="glass"][data-lg-refract] [cmdk-root] {
   backdrop-filter: url(#pace-liquid-refract) blur(var(--lg-material-blur)) saturate(var(--lg-material-saturate)) !important;
   -webkit-backdrop-filter: url(#pace-liquid-refract) blur(var(--lg-material-blur)) saturate(var(--lg-material-saturate)) !important;
 }
+
+
+/* Compact Apple-like geometry and translucent persistent navigation surfaces. */
+:root { --radius: 0.6875rem; --glass-radius: 14px; --glass-radius-sm: 10px; }
+.glass-card,
+.glass-thin,
+[data-slot="card"],
+.card { border-radius: 14px !important; }
+.pace-mobile-topbar,
+.pace-desktop-sidebar,
+.pace-mobile-drawer,
+.pace-mobile-tab-shell {
+  background: rgb(var(--glass-tint, 255 255 255) / 0.16) !important;
+  border: 1px solid rgb(255 255 255 / 0.20) !important;
+  backdrop-filter: blur(28px) saturate(155%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(155%) !important;
+  border-radius: 14px !important;
+}
+.dark .pace-mobile-topbar,
+.dark .pace-desktop-sidebar,
+.dark .pace-mobile-drawer,
+.dark .pace-mobile-tab-shell {
+  background: rgb(8 10 14 / 0.34) !important;
+  border-color: rgb(255 255 255 / 0.12) !important;
+}
+.pace-mobile-tab-shell { box-shadow: 0 8px 28px rgb(0 0 0 / 0.12) !important; }
+.pace-desktop-sidebar { box-shadow: 0 10px 32px rgb(0 0 0 / 0.12) !important; }
+.pace-mobile-topbar { min-height: 3.75rem; }
+.pace-mobile-topbar button { border-radius: 10px !important; }
