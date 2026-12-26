@@ -52,6 +52,7 @@ const COMPONENT_FIELD: Record<NutCol, keyof NutritionComponent> = {
   sodium: "sodium_mg", iron: "iron_mg", calcium: "calcium_mg", vit_c: "vit_c_mg",
 };
 const MISSING_FIELD: Partial<Record<NutCol, string>> = {
+  kcal: "kcal", protein: "protein", carbs: "carbs", fat: "fat",
   sat_fat: "sat_fat", sugar: "sugar", fiber: "fiber", salt: "salt", sodium: "sodium",
   iron: "iron", calcium: "calcium", vit_c: "vit_c",
 };
@@ -516,6 +517,11 @@ function NutritionLogView() {
   const meals = ["Petit déjeuner", "Déjeuner", "Goûter", "Dîner"];
   const activeCols: NutCol[] = cols.includes("kcal") ? cols : ["kcal", ...cols];
   const sumCol = (arr: Item[], k: NutCol) => arr.reduce((sum, item) => sum + (Number(item[COL_FIELD[k]] as number | undefined) || 0), 0);
+  const sumColLabel = (arr: Item[], k: NutCol) => {
+    const missingKey = MISSING_FIELD[k];
+    if (missingKey && arr.some((item) => Array.isArray(item.meta?.missing_nutrients) && (item.meta?.missing_nutrients as string[]).includes(missingKey))) return "—";
+    return String(Math.round(sumCol(arr, k)));
+  };
   const metricLabel = detailMetric ? NUT_COLS.find((column) => column.key === detailMetric)?.label ?? "Détail nutritionnel" : "Détail nutritionnel";
   const itemValue = (item: Item, key: NutCol) => {
     const missing = Array.isArray(item.meta?.missing_nutrients) ? item.meta.missing_nutrients as string[] : [];
@@ -537,7 +543,7 @@ function NutritionLogView() {
           <div className="px-4 py-3 border-b border-border flex justify-between items-center bg-muted/30 flex-wrap gap-2">
             <div className="font-medium">{mealName}</div>
             <div className="text-xs text-muted-foreground flex flex-wrap gap-3">
-              {activeCols.map((key) => { const column = NUT_COLS.find((entry) => entry.key === key)!; return <span key={key}>{Math.round(sumCol(mealItems, key))} {column.unit}</span>; })}
+              {activeCols.map((key) => { const column = NUT_COLS.find((entry) => entry.key === key)!; return <span key={key}>{sumColLabel(mealItems, key)} {column.unit}</span>; })}
             </div>
           </div>
           <ul className="divide-y divide-border">
