@@ -123,7 +123,7 @@ function ScoreDetails({ kcalActive }: { kcalActive: number }) {
     const map: Record<string, string> = {
       sommeil: `Vise 8h de sommeil ce soir pour +${p.max - p.pts} pts`,
       eau: `Bois encore ${Math.max(0, goals.waterMl - (water[today] ?? 0))} ml d'eau`,
-      kcal: `Il reste environ ${Math.max(0, Math.round(goals.kcal * progressAt(today)) - (nutrition[today]?.kcal ?? 0))} kcal à l’objectif attendu à cette heure`,
+      kcal: `Il reste environ ${Math.max(0, Math.round((goals.kcal + (kcalActive > 250 ? Math.round(kcalActive * 0.6) : 0)) * progressAt(today)) - (nutrition[today]?.kcal ?? 0))} kcal à l’objectif attendu à cette heure`,
       routine: `Complète tes routines pour +${p.max - p.pts} pts`,
       focus: `Ajoute une session de focus (+${p.max - p.pts} pts)`,
     };
