@@ -20,6 +20,8 @@ assert.ok(aiChat.includes(".eq('user_id', userId)") && aiChat.includes(".like('t
 assert.ok(aiChat.includes("HISTORIQUE INTERNE NUTRITION"));
 assert.ok(aiChat.includes("get_nutrition_history: tool("));
 assert.ok(aiChat.includes("La période maximale par consultation est de 90 jours"));
+assert.ok(aiChat.includes("const nutritionTitleDate = (title: string)") && aiChat.includes("const frenchDate = /^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/"),
+  "Hidden daily conversations must translate their French DD/MM/YYYY titles to ISO dates for filtering");
 assert.ok(aiChat.includes("gte('log_date', fromDate)") && aiChat.includes("lt('log_date', localDate)"));
 assert.ok(aiChat.includes("hasCurrentCloudSyncConsent(client, userId)"));
 assert.ok(flutterAi.includes("!conversation.isDraft && !conversation.title.startsWith('Nutrition du jour —')"));
