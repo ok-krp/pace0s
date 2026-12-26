@@ -17,7 +17,7 @@ assert.ok(page.includes("_messages.isEmpty && _suggestionsEnabled"),
   "Suggestions must only appear on an empty chat when enabled");
 assert.ok(page.includes("ActionChip(") && page.includes("_suggestionsForGoals()"),
   "Suggestions must be actionable prompts rather than decorative text");
-assert.ok(page.includes("goals['weightGoalKg']") && page.includes("pace.weight"),
+assert.ok(page.includes("goals['weightGoalKg']") && page.includes("goals['weightKg']") && page.includes("pace.weight"),
   "Flutter suggestions must use the profile weight goal and latest available weight");
 assert.ok(page.includes("goalWeight < currentWeight ? 'perte' : 'prise'"),
   "Flutter must infer loss versus gain from current and target weight");
