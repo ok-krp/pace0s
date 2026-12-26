@@ -45,6 +45,34 @@ void main() {
     expect(snapshot.scoreFor('2026-08-15'), 100);
   });
 
+  test('active energy adjusts the native calorie target like the web dashboard', () {
+    final snapshot = DashboardSnapshot(
+      today: '2026-08-15',
+      sleep: 8,
+      waterMl: 2500,
+      kcal: 3000,
+      protein: 140,
+      carbs: 250,
+      fat: 70,
+      routineDone: 2,
+      routineTotal: 2,
+      focusMinutes: 240,
+      weight: 65,
+      income: 0,
+      spend: 0,
+      goals: const DashboardGoals(kcal: 2300, waterMl: 2500),
+      sleepByDay: const {'2026-08-15': 8},
+      waterByDay: const {'2026-08-15': 2500},
+      kcalByDay: const {'2026-08-15': 3000},
+      focusByDay: const {'2026-08-15': 240},
+      routineDoneByDay: const {'2026-08-15': 2},
+      weightByDay: const {'2026-08-15': 65},
+      kcalActiveByDay: const {'2026-08-15': 500},
+    );
+
+    expect(snapshot.scoreFor('2026-08-15', DateTime(2026, 8, 15, 23, 59)), 100);
+  });
+
   test('an untouched routine list does not force the initial score to 40', () {
     final snapshot = DashboardSnapshot(
       today: '2026-08-15',
