@@ -12,7 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
-import { createAiConversation, deleteAiConversation, getAiConversation, listAiConversations, updateAiConversation } from "@/lib/ai-history.functions";
+import { deleteAiConversation, getAiConversation, listAiConversations, updateAiConversation } from "@/lib/ai-history.functions";
 import type { AgentType, AiConversation } from "@/lib/ai-history.types";
 import { clearPendingMessage, describeChatError, logAiDebug, readPendingMessage, savePendingMessage } from "@/lib/ai-debug";
 import { generateLocalAi, getLocalAiProfile, localAiSupported, type LocalAiMessage } from "@/lib/local-ai";
@@ -333,7 +333,12 @@ function ToolPart({ part, onApproval }: { part: Record<string, unknown>; onAppro
 function ConversationHistory({ activeId, agentType, onNavigate }: { activeId: string; agentType: AgentType; onNavigate?: () => void }) {
   const navigate = useNavigate(); const list = useServerFn(listAiConversations); const update = useServerFn(updateAiConversation); const remove = useServerFn(deleteAiConversation); const [rows, setRows] = useState<AiConversation[]>([]);
   const refresh = async () => setRows((await list({ data: { agentType } })) as AiConversation[]);
-  useEffect(() => { void refresh(); }, [agentType]);
+  useEffect(() => {
+    void refresh();
+    const onSaved = () => { void refresh(); };
+    window.addEventListener("pace.ai.conversation.saved", onSaved);
+    return () => window.removeEventListener("pace.ai.conversation.saved", onSaved);
+  }, [agentType]);
   const goToConversation = async (id: string) => { await navigate({ to: "/ai/$agentType/$conversationId", params: { agentType, conversationId: id } }); onNavigate?.(); };
   const newConversation = async () => { const id = crypto.randomUUID(); await navigate({ to: "/ai/$agentType/$conversationId", params: { agentType, conversationId: id }, search: { draft: true } }); onNavigate?.(); };
   return <div className="h-full flex flex-col"><div className="flex items-center justify-between px-1 pb-3"><div className="font-medium flex items-center gap-2"><History className="size-4" />Conversations</div><Button size="icon" variant="ghost" onClick={() => void newConversation()} aria-label="Nouvelle conversation"><Plus className="size-4" /></Button></div><div className="flex-1 min-h-0 overflow-y-auto space-y-1">{rows.map((row) => <div key={row.id} className={`group flex items-center rounded-xl ${row.id === activeId ? "bg-primary/10 text-foreground" : "hover:bg-muted/50 text-muted-foreground"}`}><Button variant="ghost" className="flex-1 min-w-0 justify-start font-normal" onClick={() => void goToConversation(row.id)}>{row.is_starred && <Star className="size-3.5 fill-current text-amber-500 shrink-0" />}<span className="truncate">{row.title}</span></Button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-8 opacity-60 group-hover:opacity-100"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={async () => { await update({ data: { id: row.id, isStarred: !row.is_starred } }); await refresh(); }}><Star />{row.is_starred ? "Retirer des favoris" : "Ajouter aux favoris"}</DropdownMenuItem><DropdownMenuItem onClick={async () => { await update({ data: { id: row.id, isArchived: true } }); await refresh(); }}><Archive />Archiver</DropdownMenuItem><DropdownMenuItem className="text-destructive" onClick={async () => { await remove({ data: { id: row.id } }); const remaining = rows.filter((item) => item.id !== row.id); if (row.id === activeId) { const next = remaining[0]; if (next) await goToConversation(next.id); else { const id = crypto.randomUUID(); await navigate({ to: "/ai/$agentType/$conversationId", params: { agentType, conversationId: id }, search: { draft: true } }); onNavigate?.(); } } else await refresh(); }}><Trash2 />Supprimer</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>)}</div><Button variant="outline" className="mt-3" onClick={() => void navigate({ to: "/ai-activity" })}><Sparkles className="size-4 mr-2" />Historique des actions</Button></div>;
