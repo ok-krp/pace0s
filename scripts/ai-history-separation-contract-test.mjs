@@ -7,7 +7,8 @@ const aiChat = read("src/lib/ai-chat.server.ts");
 const nutritionChat = read("src/components/NutritionDailyAiChat.tsx");
 const webChat = read("src/routes/ai.$agentType.$conversationId.tsx");
 const flutterAi = read("pace_flutter/lib/features/ai/ai_service.dart");
-const flutterModels = read("pace_flutter/lib/features/ai/ai_models.dart");
+const flutterModels = read("pace_flutter/lib/features/ai/ai_models.dart");\nconst aiSettings = read("src/components/AiSettings.tsx");
+const goals = read("src/hooks/use-user-goals.tsx");
 
 assert.ok(aiHistory.includes('.not("title", "like", "Nutrition du jour —%")'));
 assert.ok(nutritionChat.includes("setDraft(!existing?.id)"));
@@ -31,4 +32,22 @@ assert.ok(webChat.includes("search.draft === true"));
 assert.ok(webChat.includes("search: { draft: true }"));
 assert.ok(webChat.includes("createPortal(") && webChat.includes("document.body"));
 
-console.log("ai-history-separation-contract-test: PASS");
+
+assert.ok(webChat.includes("const id = crypto.randomUUID(); await navigate(") && webChat.includes("search: { draft: true }"),
+  "The history drawer must create a local-only draft instead of persisting an empty conversation");
+assert.ok(!webChat.includes("createAiConversation") && !webChat.includes(".from(\"ai_conversations\").insert("),
+  "Starting a blank web conversation from history must not write an empty row");
+assert.ok(!webChat.includes("<Brain") && !webChat.includes("Brain className"),
+  "Assistant IA must not show the removed brain icon or Coach IA selector");
+assert.match(webChat, /function EmptyState\([\s\S]*Assistant IA/,
+  "The empty chat state must use the Assistant IA title rather than the Coach IA branding");
+assert.ok(aiSettings.includes("Suggestions de conversation") && aiSettings.includes("checked={suggestionsEnabled}"),
+  "Conversation suggestions must be explicitly toggleable in AI settings");
+assert.ok(webChat.includes('useLocalState<boolean>("pace.settings.ai.suggestions.enabled", true)'),
+  "The assistant must read the same persisted suggestions toggle as settings");
+assert.ok(goals.includes("trainingGoal") && goals.includes("weightGoalKg"),
+  "Personalized suggestions must use the user's profile training and weight goals");
+assert.ok(webChat.includes("Propose un repas rassasiant cohérent avec mon objectif de perte de poids") &&
+  webChat.includes("Propose un repas énergétique cohérent avec mon objectif de prise de poids"),
+  "Weight-loss and weight-gain suggestions must not contradict the active weight objective");
+\nconsole.log("ai-history-separation-contract-test: PASS");
