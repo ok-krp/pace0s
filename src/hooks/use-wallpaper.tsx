@@ -422,7 +422,7 @@ export function useWallpaper() {
         return saveLocally();
       }
     },
-    reset: () => setChoice(DEFAULT),
+    reset: () => {\n      if ("kind" in choice && choice.kind === "custom" && "localId" in choice) void deleteLocalWallpaper(choice.localId);\n      setChoice(DEFAULT);\n    },
   };
 }
 
@@ -438,6 +438,26 @@ export function applyWallpaper(choice: WallpaperChoice) {
       releaseWallpaperObjectUrl(root.dataset.wallpaperPath);
       delete root.dataset.wallpaperPath;
       root.style.setProperty("--wallpaper", `url("${choice.dataUrl}")`);
+    } else if ("localId" in choice) {
+      const localKey = "local:" + choice.localId;
+      const previousPath = root.dataset.wallpaperPath;
+      if (previousPath !== localKey) releaseWallpaperObjectUrl(previousPath);
+      root.dataset.wallpaperPath = localKey;
+      root.style.setProperty("--wallpaper", isDark
+        ? "linear-gradient(135deg, #111315, #242629)"
+        : "linear-gradient(135deg, #e7e7e7, #f5f5f5)");
+      const objectUrlRequest = getLocalWallpaperObjectUrl(choice.localId);
+      void objectUrlRequest.then((url) => {
+        if (root.dataset.wallpaperPath !== localKey) {
+          if (wallpaperObjectUrls.get(localKey) === objectUrlRequest) {
+            wallpaperObjectUrls.delete(localKey);
+            URL.revokeObjectURL(url);
+          }
+          return;
+        }
+        if (renderVersion !== wallpaperRenderVersion) return;
+        root.style.setProperty("--wallpaper", `url("${url}")`);
+      }).catch((error) => console.warn("[wallpaper] local image read failed", error));
     } else {
       const previousPath = root.dataset.wallpaperPath;
       if (previousPath !== choice.storagePath) {
