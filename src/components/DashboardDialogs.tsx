@@ -71,22 +71,41 @@ function ScoreDetails() {
     if (ratio < 0.9) return Math.max(0, Math.min(1, 0.5 + ((ratio - 0.5) / 0.4) * 0.5));
     return Math.max(0, Math.min(1, 1 - ((ratio - 1.1) / 0.5) * 0.5));
   };
-  const computeScore = (d: string) => {
-    const s = sleep[d]?.hours ?? 0;
-    const w = water[d] ?? 0;
-    const k = nutrition[d]?.kcal ?? 0;
+  const progressAt = (d: string, at = new Date()) => {
+    if (d !== today) return 1;
+    const midnight = new Date(at);
+    midnight.setHours(0, 0, 0, 0);
+    return Math.max(0.1, Math.min(1, (at.getTime() - midnight.getTime()) / 86_400_000));
+  };
+  const scoreAgainstExpected = (value: number | null, target: number, progress: number) => {
+    if (value == null || value <= 0 || target <= 0) return 0.5;
+    const expected = target * progress;
+    if (expected <= 0) return 0.5;
+    const ratio = value / expected;
+    if (ratio >= 0.8 && ratio <= 1.2) return 1;
+    if (ratio < 0.8) return Math.max(0, Math.min(1, ratio / 0.8));
+    return Math.max(0, Math.min(1, 1 - ((ratio - 1.2) / 0.8)));
+  };
+  const routineScoreFor = (done: number, expected: number) =>
+    done > 0 && expected > 0 ? Math.max(0, Math.min(1, done / expected)) : 0.5;
+  const computeScore = (d: string, at = new Date()) => {
+    const progress = progressAt(d, at);
+    const s = sleep[d]?.hours ?? null;
+    const w = water[d] ?? null;
+    const k = nutrition[d]?.kcal ?? null;
     const r = (routines[d] ?? []).length;
-    const wm = work[d] ?? 0;
+    const wm = work[d] ?? null;
+    const expectedRoutine = allRoutines.length * progress;
     return Math.round(
       scoreSleep(s) * 25 +
-      (w > 0 && goals.waterMl > 0 ? Math.min(w / goals.waterMl, 1) : 0.5) * 20 +
-      scoreNutrition(k) * 20 +
-      (allRoutines.length > 0 ? Math.min(r / allRoutines.length, 1) : 0.5) * 20 +
-      (wm > 0 ? Math.min(wm / 240, 1) : 0.5) * 15,
+      scoreAgainstExpected(w, goals.waterMl, progress) * 20 +
+      scoreAgainstExpected(k, goals.kcal, progress) * 20 +
+      routineScoreFor(r, expectedRoutine) * 20 +
+      scoreAgainstExpected(wm, 240, progress) * 15,
     );
   };
 
-  const todayScore = computeScore(today);
+  const todayScore = computeScore(today, new Date());
   const history = days.map((d) => ({ day: fmtDay(d).slice(0, 3), score: computeScore(d) }));
   const avg = Math.round(history.reduce((a, b) => a + b.score, 0) / history.length);
   const trend = todayScore - avg;
@@ -99,10 +118,10 @@ function ScoreDetails() {
     const wm = work[today] ?? 0;
     return [
       { key: "sommeil", label: "Sommeil", pts: Math.round(scoreSleep(s) * 25), max: 25, detail: `${formatSleepDuration(s)} / 8h` },
-      { key: "eau", label: "Hydratation", pts: Math.round((w > 0 && goals.waterMl > 0 ? Math.min(w / goals.waterMl, 1) : 0.5) * 20), max: 20, detail: `${(w / 1000).toFixed(1)}L / ${(goals.waterMl / 1000).toFixed(1)}L` },
-      { key: "kcal", label: "Nutrition", pts: Math.round(scoreNutrition(k) * 20), max: 20, detail: `${k} / ${goals.kcal} kcal` },
-      { key: "routine", label: "Routine", pts: Math.round((allRoutines.length > 0 ? Math.min(r / allRoutines.length, 1) : 0.5) * 20), max: 20, detail: `${r} / ${Math.max(allRoutines.length, 1)}` },
-      { key: "focus", label: "Focus", pts: Math.round((wm > 0 ? Math.min(wm / 240, 1) : 0.5) * 15), max: 15, detail: `${Math.floor(wm / 60)}h ${wm % 60}m / 4h` },
+      { key: "eau", label: "Hydratation", pts: Math.round(scoreAgainstExpected(w, goals.waterMl, progressAt(today)) * 20), max: 20, detail: `${(w / 1000).toFixed(1)}L / ${(goals.waterMl / 1000).toFixed(1)}L` },
+      { key: "kcal", label: "Nutrition", pts: Math.round(scoreAgainstExpected(k, goals.kcal, progressAt(today)) * 20), max: 20, detail: `${k} / ${goals.kcal} kcal` },
+      { key: "routine", label: "Routine", pts: Math.round(routineScoreFor(r, allRoutines.length * progressAt(today)) * 20), max: 20, detail: `${r} / ${Math.max(allRoutines.length, 1)}` },
+      { key: "focus", label: "Focus", pts: Math.round(scoreAgainstExpected(wm, 240, progressAt(today)) * 15), max: 15, detail: `${Math.floor(wm / 60)}h ${wm % 60}m / 4h` },
     ];
   }, [sleep, water, nutrition, routines, work, allRoutines, goals, today]);
 
@@ -110,7 +129,7 @@ function ScoreDetails() {
     const map: Record<string, string> = {
       sommeil: `Vise 8h de sommeil ce soir pour +${p.max - p.pts} pts`,
       eau: `Bois encore ${Math.max(0, goals.waterMl - (water[today] ?? 0))} ml d'eau`,
-      kcal: `Il te manque ${Math.max(0, goals.kcal - (nutrition[today]?.kcal ?? 0))} kcal`,
+      kcal: `Il reste environ ${Math.max(0, Math.round(goals.kcal * progressAt(today)) - (nutrition[today]?.kcal ?? 0))} kcal à l’objectif attendu à cette heure`,
       routine: `Complète tes routines pour +${p.max - p.pts} pts`,
       focus: `Ajoute une session de focus (+${p.max - p.pts} pts)`,
     };
