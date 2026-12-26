@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState, useRef } from "react";
+import { Fragment, useEffect, useState, useRef } from "react";
 import { z } from "zod";
 import { Apple, Plus, Trash2, ScanBarcode, Camera, Loader2, X, AlertTriangle, ShieldCheck } from "lucide-react";
 import { motion } from "framer-motion";
@@ -438,11 +438,11 @@ function NutritionLogView() {
               const components = readNutritionComponents(item);
               const missing = Array.isArray(item.meta?.missing_nutrients) ? item.meta.missing_nutrients as string[] : [];
               const grams = typeof item.meta?.grams === "number" ? item.meta.grams : null;
-              return <React.Fragment key={item.id}>
+              return <Fragment key={item.id}>
                 <tr className="border-t border-border font-semibold"><td className="px-2 py-2">{item.name}</td><td className="px-2 py-2">{grams === null ? "—" : formatNutrient(grams) + " g"}</td>{activeCols.map((key) => <td key={key} className="px-2 py-2">{itemValue(item, key)}</td>)}</tr>
                 {components.map((component, index) => <tr key={item.id + "-component-" + index} className="border-t border-border/40 text-muted-foreground"><td className="px-2 py-1.5 pl-6">{component.name}</td><td className="px-2 py-1.5">{formatNutrient(component.grams)} g</td>{activeCols.map((key) => <td key={key} className="px-2 py-1.5">{componentValue(component, key)}</td>)}</tr>)}
                 {missing.length > 0 && <tr><td colSpan={2 + activeCols.length} className="px-2 py-1 text-amber-600">Données indisponibles : {missing.join(", ")}</td></tr>}
-              </React.Fragment>;
+              </Fragment>;
             })}</tbody>
           </table>
         </div>
