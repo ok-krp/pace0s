@@ -37,7 +37,7 @@ const DEFAULT_WALLPAPER: WallpaperPreset = {
 type CustomWallpaper =
   | { kind: "custom"; dataUrl: string }
   | { kind: "custom"; storagePath: string }
-  | { kind: "custom"; localId: string };
+  | { kind: "custom"; localId: string; ownerUserId: string | null };
 type WallpaperChoice = { id: string } | CustomWallpaper;
 
 const KEY = "pace.wallpaper";
@@ -66,7 +66,7 @@ function releaseWallpaperObjectUrl(path: string | undefined) {
   void pending.then((url) => URL.revokeObjectURL(url)).catch(() => {});
 }
 
-type LocalWallpaperRow = { id: string; blob: Blob; createdAt: number };
+type LocalWallpaperRow = { id: string; blob: Blob; createdAt: number; ownerUserId: string | null };
 
 function openLocalWallpaperDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") return Promise.reject(new Error("Le stockage local de fonds d’écran n’est pas disponible sur ce navigateur."));
@@ -80,12 +80,12 @@ function openLocalWallpaperDb(): Promise<IDBDatabase> {
   });
 }
 
-async function saveLocalWallpaper(file: File): Promise<string> {
+async function saveLocalWallpaper(file: File, ownerUserId: string | null): Promise<string> {
   const id = crypto.randomUUID();
   const db = await openLocalWallpaperDb();
   await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction("wallpapers", "readwrite");
-    transaction.objectStore("wallpapers").put({ id, blob: file, createdAt: Date.now() });
+    transaction.objectStore("wallpapers").put({ id, blob: file, createdAt: Date.now(), ownerUserId } satisfies LocalWallpaperRow);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error ?? new Error("Impossible d’enregistrer le fond d’écran local."));
     transaction.onabort = () => reject(transaction.error ?? new Error("Enregistrement local du fond d’écran annulé."));
@@ -93,7 +93,7 @@ async function saveLocalWallpaper(file: File): Promise<string> {
   return id;
 }
 
-function getLocalWallpaperObjectUrl(id: string): Promise<string> {
+function getLocalWallpaperObjectUrl(id: string, ownerUserId: string | null): Promise<string> {
   const key = "local:" + id;
   const cached = wallpaperObjectUrls.get(key);
   if (cached) return cached;
@@ -103,7 +103,7 @@ function getLocalWallpaperObjectUrl(id: string): Promise<string> {
     const getRequest = transaction.objectStore("wallpapers").get(id);
     getRequest.onsuccess = () => {
       const row = getRequest.result as LocalWallpaperRow | undefined;
-      if (!row?.blob) reject(new Error("Fond d’écran local introuvable."));
+      if (!row?.blob || (row.ownerUserId ?? null) !== ownerUserId) reject(new Error("Fond d’écran local introuvable pour ce compte."));
       else resolve(row.blob);
     };
     getRequest.onerror = () => reject(getRequest.error ?? new Error("Impossible de lire le fond d’écran local."));
@@ -349,7 +349,12 @@ export function useWallpaper() {
       choice.kind !== "custom" ||
       !("storagePath" in choice) ||
       Boolean(user?.id && choice.storagePath.startsWith(`${user.id}/`));
-    applyWallpaper(isOwnedStorageChoice ? choice : DEFAULT);
+    const isOwnedLocalChoice =
+      !("kind" in choice) ||
+      choice.kind !== "custom" ||
+      !("localId" in choice) ||
+      (choice.ownerUserId ?? null) === (user?.id ?? null);
+    applyWallpaper(isOwnedStorageChoice && isOwnedLocalChoice ? choice : DEFAULT);
   }, [choice, user?.id]);
 
   useEffect(() => {
@@ -404,10 +409,11 @@ export function useWallpaper() {
       }
       if (file.size <= 0) throw new Error("Le fichier image est vide.");
       if (file.size > 50 * 1024 * 1024) throw new Error("Image trop lourde (maximum 50 Mo).");
-      const previousLocalId = "kind" in choice && choice.kind === "custom" && "localId" in choice ? choice.localId : null;
+      const currentOwnerId = user?.id ?? null;
+      const previousLocalId = "kind" in choice && choice.kind === "custom" && "localId" in choice && (choice.ownerUserId ?? null) === currentOwnerId ? choice.localId : null;
       const saveLocally = async () => {
-        const localId = await saveLocalWallpaper(file);
-        setChoice({ kind: "custom", localId });
+        const localId = await saveLocalWallpaper(file, currentOwnerId);
+        setChoice({ kind: "custom", localId, ownerUserId: currentOwnerId });
         if (previousLocalId) void deleteLocalWallpaper(previousLocalId);
         return false;
       };
@@ -423,7 +429,7 @@ export function useWallpaper() {
       }
     },
     reset: () => {
-      if ("kind" in choice && choice.kind === "custom" && "localId" in choice) void deleteLocalWallpaper(choice.localId);
+      if ("kind" in choice && choice.kind === "custom" && "localId" in choice && (choice.ownerUserId ?? null) === (user?.id ?? null)) void deleteLocalWallpaper(choice.localId);
       setChoice(DEFAULT);
     },
   };
@@ -449,7 +455,7 @@ export function applyWallpaper(choice: WallpaperChoice) {
       root.style.setProperty("--wallpaper", isDark
         ? "linear-gradient(135deg, #111315, #242629)"
         : "linear-gradient(135deg, #e7e7e7, #f5f5f5)");
-      const objectUrlRequest = getLocalWallpaperObjectUrl(choice.localId);
+      const objectUrlRequest = getLocalWallpaperObjectUrl(choice.localId, choice.ownerUserId ?? null);
       void objectUrlRequest.then((url) => {
         if (root.dataset.wallpaperPath !== localKey) {
           if (wallpaperObjectUrls.get(localKey) === objectUrlRequest) {
@@ -519,6 +525,14 @@ export function readWallpaperChoice(userId?: string): WallpaperChoice {
       choice.kind === "custom" &&
       "storagePath" in choice &&
       (!userId || !choice.storagePath.startsWith(`${userId}/`))
+    ) {
+      return DEFAULT;
+    }
+    if (
+      "kind" in choice &&
+      choice.kind === "custom" &&
+      "localId" in choice &&
+      (choice.ownerUserId ?? null) !== (userId ?? null)
     ) {
       return DEFAULT;
     }
