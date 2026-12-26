@@ -185,8 +185,8 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   const { messages, sendMessage, status, error, addToolApprovalResponse, setMessages } = useChat({ id: conversationId, messages: initialMessages, transport, experimental_throttle: 60, sendAutomaticallyWhen, onResponse: () => { logAiDebug({ phase: "réception", message: "HTTP response reçue" }); }, onFinish: ({ message }) => {
     setPendingUserText(null);
     if (!ephemeral) void persistClientAssistantMessage(conversationId, message)
-      .then(() => finishDraft())
-      .catch((saveError) => console.error("[ai-chat] persistance client impossible", saveError));
+      .catch((saveError) => console.error("[ai-chat] persistance client impossible", saveError))
+      .finally(() => finishDraft());
     clearPendingMessage(conversationId);
     setFailure(null);
     inputRef.current?.focus();
