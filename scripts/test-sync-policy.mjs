@@ -15,9 +15,9 @@ assert.doesNotMatch(engine, /setInterval\s*\(.*5000/s, "sync engine must not run
 assert.match(engine, /document\.visibilityState === "visible"/, "foreground visibility must still trigger event-driven reconciliation");
 assert.equal(engine.includes("location.reload"), false, "sync engine must not reload the app");
 assert.match(engine, /onLocalWrite\(/, "local writes must be observed through an explicit mutation event");
-assert.match(engine, /createPrivateRealtimeChannel\\(topic\\)/, "remote changes must use the private Broadcast channel");
-assert.match(engine, /\\.on\\("broadcast", \\{ event: "user_state_changed" \\}/, "remote changes must use low-payload Broadcast events");
-assert.match(engine, /payload\\?\\.key/, "Broadcast events must carry the changed key");
+assert.ok(engine.includes("createPrivateRealtimeChannel(topic)"), "remote changes must use the private Broadcast channel");
+assert.ok(engine.includes('.on("broadcast", { event: "user_state_changed" }'), "remote changes must use low-payload Broadcast events");
+assert.ok(engine.includes("payload?.key"), "Broadcast events must carry the changed key");
 assert.doesNotMatch(engine, /postgres_changes/, "full user_state rows must not be streamed over Realtime");
 assert.match(engine, /keyWrites\.current\[item\.key\]/, "remote events must not overwrite an in-flight local mutation");
 assert.match(engine, /latest\.updatedAt !== item\.updatedAt/, "rapid local mutations must be protected from late remote results");
@@ -42,4 +42,5 @@ assert.match(migrations, /IF NEW\.updated_at IS NOT DISTINCT FROM OLD\.updated_a
 assert.match(migrations, /upsert_user_state_if_newer/, "sync RPC repair migration must exist");
 
 console.log("Cloud sync regression checks passed.");
+
 
