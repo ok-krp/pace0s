@@ -116,6 +116,42 @@ INSERT INTO public.user_state(user_id, key, value, updated_at, updated_by) VALUE
   ),
   (
     '00000000-0000-4000-8000-000000000101',
+    'pace.domain.nutrition.items',
+    '{
+      "version":1,
+      "updatedAt":"2026-12-18T10:00:00Z",
+      "mutationId":"domain-device-a",
+      "value":{
+        "2026-12-19":[
+          {"id":"00000000-0000-4000-8000-000000002001","name":"Tartine Écolier"},
+          {"id":"00000000-0000-4000-8000-000000002002","name":"Deuxième tartine"},
+          {"id":"legacy-native-2026-12-19","name":"Ancienne entrée native"}
+        ],
+        "2026-12-18":[
+          {"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}
+        ]
+      }
+    }'::jsonb,
+    '2026-12-18T10:00:00Z',
+    'device-a'
+  ),
+  (
+    '00000000-0000-4000-8000-000000000101',
+    'pace.domain.nutrition.totals',
+    '{
+      "version":1,
+      "updatedAt":"2026-12-18T10:00:00Z",
+      "mutationId":"domain-totals-device-a",
+      "value":{
+        "2026-12-19":{"kcal":900,"p":30,"c":100,"f":20},
+        "2026-12-18":{"kcal":500,"p":20,"c":60,"f":15}
+      }
+    }'::jsonb,
+    '2026-12-18T10:00:00Z',
+    'device-a'
+  ),
+  (
+    '00000000-0000-4000-8000-000000000101',
     'pace.nutrition.deleted_ids',
     '{
       "2026-12-19":["previously-deleted-id"],
@@ -142,6 +178,8 @@ DECLARE
   v_result jsonb;
   v_items jsonb;
   v_totals jsonb;
+  v_domain_items jsonb;
+  v_domain_totals jsonb;
   v_tombstones jsonb;
   v_updated_at timestamptz;
 BEGIN
@@ -188,6 +226,22 @@ BEGIN
     RAISE EXCEPTION 'The totals projection did not preserve exactly the other date: %', v_totals;
   END IF;
 
+  SELECT value INTO v_domain_items
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.domain.nutrition.items';
+  IF v_domain_items -> 'value' IS DISTINCT FROM
+    '{"2026-12-18":[{"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}]}'::jsonb THEN
+    RAISE EXCEPTION 'The domain items envelope was not cleared while preserving the other date: %', v_domain_items;
+  END IF;
+
+  SELECT value INTO v_domain_totals
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.domain.nutrition.totals';
+  IF v_domain_totals -> 'value' IS DISTINCT FROM
+    '{"2026-12-18":{"kcal":500,"p":20,"c":60,"f":15}}'::jsonb THEN
+    RAISE EXCEPTION 'The domain totals envelope was not cleared while preserving the other date: %', v_domain_totals;
+  END IF;
+
   SELECT value INTO v_tombstones
   FROM public.user_state
   WHERE user_id = v_user_a AND key = 'pace.nutrition.deleted_ids';
@@ -205,6 +259,62 @@ BEGIN
       AND updated_at > v_updated_at
   ) THEN
     RAISE EXCEPTION 'Clearing the items projection must advance its server version';
+  END IF;
+
+  -- A delayed client must not resurrect a deleted canonical row, while a
+  -- genuinely new UUID on the same day remains a valid new Nutrition entry.
+  BEGIN
+    INSERT INTO public.food_log(id, user_id, log_date, name)
+    VALUES ('00000000-0000-4000-8000-000000002001', v_user_a, v_today, 'Stale replay');
+    RAISE EXCEPTION 'A tombstoned food_log ID was unexpectedly reinserted';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  INSERT INTO public.food_log(id, user_id, log_date, name)
+  VALUES ('00000000-0000-4000-8000-000000002004', v_user_a, v_today, 'Nouvelle entrée après suppression');
+
+  -- A stale raw or domain snapshot is filtered at the database boundary:
+  -- deleted IDs are removed, while a new item for the same day is preserved.
+  UPDATE public.user_state
+  SET value = '{
+    "2026-12-19":[
+      {"id":"00000000-0000-4000-8000-000000002001","name":"Stale replay"},
+      {"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}
+    ],
+    "2026-12-18":[{"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}]
+  }'::jsonb
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.items';
+
+  SELECT value INTO v_items
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.items';
+  IF v_items -> '2026-12-19' IS DISTINCT FROM
+    '[{"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}]'::jsonb THEN
+    RAISE EXCEPTION 'The raw snapshot trigger did not remove the deleted ID or preserve the new ID: %', v_items;
+  END IF;
+
+  UPDATE public.user_state
+  SET value = jsonb_build_object(
+    'version', 1,
+    'updatedAt', '2026-12-19T14:00:00Z',
+    'mutationId', 'stale-domain-device',
+    'value', '{
+      "2026-12-19":[
+        {"id":"00000000-0000-4000-8000-000000002001","name":"Stale replay"},
+        {"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}
+      ],
+      "2026-12-18":[{"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}]
+    }'::jsonb
+  )
+  WHERE user_id = v_user_a AND key = 'pace.domain.nutrition.items';
+
+  SELECT value INTO v_domain_items
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.domain.nutrition.items';
+  IF v_domain_items -> 'value' -> '2026-12-19' IS DISTINCT FROM
+    '[{"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}]'::jsonb THEN
+    RAISE EXCEPTION 'The domain snapshot trigger did not remove the deleted ID or preserve the new ID: %', v_domain_items;
   END IF;
 
   -- Repeating a clear is idempotent and remains scoped to the same date.
