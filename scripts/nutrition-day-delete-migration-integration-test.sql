@@ -458,6 +458,7 @@ $verify$;
 
 RESET ROLE;
 
+SET LOCAL ROLE authenticated;
 DO $replay$
 DECLARE
   v_user uuid := '00000000-0000-4000-8000-000000000101';
@@ -524,6 +525,8 @@ BEGIN
   END IF;
 END;
 $replay$;
+
+RESET ROLE;
 
 SELECT 'Nutrition day-delete migration integration test: PASS' AS result;
 
