@@ -93,7 +93,7 @@ BEGIN
   WHERE user_id = NEW.user_id
     AND key = 'pace.nutrition.deleted_ids';
 
-  IF pg_catalog.jsonb_typeof(v_deleted_ids) <> 'object' THEN
+  IF v_deleted_ids IS NULL OR pg_catalog.jsonb_typeof(v_deleted_ids) <> 'object' THEN
     RETURN NEW;
   END IF;
 
