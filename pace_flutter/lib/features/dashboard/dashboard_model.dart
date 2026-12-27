@@ -72,9 +72,8 @@ class DashboardSnapshot {
     final expected = target * progress;
     if (expected <= 0) return 0.5;
     final ratio = value / expected;
-    if (ratio >= 0.8 && ratio <= 1.2) return 1;
-    if (ratio < 0.8) return _clamp01(ratio / 0.8);
-    return _clamp01(1 - ((ratio - 1.2) / 0.8));
+    // Completing more than the expected amount early must never reduce the score.
+    return _clamp01(ratio / 0.8);
   }
 
   double _scoreSleep(double? hours) {
