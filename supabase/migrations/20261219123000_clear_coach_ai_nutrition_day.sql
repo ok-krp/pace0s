@@ -160,7 +160,7 @@ REVOKE ALL ON FUNCTION public.filter_deleted_nutrition_snapshot_v1()
 
 DROP TRIGGER IF EXISTS filter_deleted_nutrition_snapshot_v1 ON public.user_state;
 CREATE TRIGGER filter_deleted_nutrition_snapshot_v1
-  BEFORE INSERT OR UPDATE ON public.user_state
+  BEFORE INSERT ON public.user_state
   FOR EACH ROW
   EXECUTE FUNCTION public.filter_deleted_nutrition_snapshot_v1();
 
