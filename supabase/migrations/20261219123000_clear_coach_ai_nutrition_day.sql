@@ -1,5 +1,172 @@
 -- Atomically clear one user's local-calendar Nutrition day.
--- Keep other dates untouched and clear both canonical rows and synchronized projections.
+-- Serialize snapshot writes and reject stale replays of IDs already tombstoned.
+CREATE OR REPLACE FUNCTION public.guard_deleted_nutrition_food_log_v1()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_deleted_ids jsonb;
+  v_all_ids jsonb;
+BEGIN
+  -- This is the same transaction lock used by clear_coach_ai_nutrition_day_v1.
+  -- If an insert wins first, the clear waits and deletes it; if the clear wins,
+  -- this insert waits and then observes the committed tombstone.
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(NEW.user_id::text || ':pace.nutrition.deleted_ids', 0)
+  );
+
+  SELECT value INTO v_deleted_ids
+  FROM public.user_state
+  WHERE user_id = NEW.user_id
+    AND key = 'pace.nutrition.deleted_ids';
+
+  SELECT COALESCE(pg_catalog.jsonb_agg(entry.id), '[]'::jsonb)
+  INTO v_all_ids
+  FROM pg_catalog.jsonb_each(
+    CASE
+      WHEN pg_catalog.jsonb_typeof(v_deleted_ids) = 'object' THEN v_deleted_ids
+      ELSE '{}'::jsonb
+    END
+  ) AS day_entry(day_key, ids)
+  CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+    CASE
+      WHEN pg_catalog.jsonb_typeof(day_entry.ids) = 'array' THEN day_entry.ids
+      ELSE '[]'::jsonb
+    END
+  ) AS entry(id);
+
+  IF v_all_ids ? NEW.id::text THEN
+    RAISE EXCEPTION 'nutrition item % was already deleted', NEW.id
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.guard_deleted_nutrition_food_log_v1()
+  FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS guard_deleted_nutrition_food_log_v1 ON public.food_log;
+CREATE TRIGGER guard_deleted_nutrition_food_log_v1
+  BEFORE INSERT OR UPDATE ON public.food_log
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_deleted_nutrition_food_log_v1();
+
+COMMENT ON FUNCTION public.guard_deleted_nutrition_food_log_v1() IS
+  'Rejects food_log inserts and updates that would resurrect an ID already present in the account Nutrition tombstones.';
+
+CREATE OR REPLACE FUNCTION public.filter_deleted_nutrition_snapshot_v1()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_deleted_ids jsonb;
+  v_all_ids jsonb;
+  v_snapshot jsonb;
+  v_filtered jsonb := '{}'::jsonb;
+  v_filtered_day jsonb;
+  v_day record;
+  v_wrapped boolean := false;
+BEGIN
+  IF NEW.key NOT IN (
+    'pace.nutrition.items',
+    'pace.domain.nutrition.items',
+    'lt.nutrition.items',
+    'lt.domain.nutrition.items'
+  ) THEN
+    RETURN NEW;
+  END IF;
+
+  -- Coordinate with day deletion and the food_log guard. A stale snapshot
+  -- written after a clear is filtered against the committed tombstones.
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(NEW.user_id::text || ':pace.nutrition.deleted_ids', 0)
+  );
+
+  SELECT value INTO v_deleted_ids
+  FROM public.user_state
+  WHERE user_id = NEW.user_id
+    AND key = 'pace.nutrition.deleted_ids';
+
+  IF pg_catalog.jsonb_typeof(v_deleted_ids) <> 'object' THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT COALESCE(pg_catalog.jsonb_agg(entry.id), '[]'::jsonb)
+  INTO v_all_ids
+  FROM pg_catalog.jsonb_each(v_deleted_ids) AS day_entry(day_key, ids)
+  CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+    CASE
+      WHEN pg_catalog.jsonb_typeof(day_entry.ids) = 'array' THEN day_entry.ids
+      ELSE '[]'::jsonb
+    END
+  ) AS entry(id);
+
+  v_wrapped :=
+    pg_catalog.jsonb_typeof(NEW.value) = 'object'
+    AND NEW.value ? 'value'
+    AND pg_catalog.jsonb_typeof(NEW.value -> 'value') = 'object';
+  v_snapshot := CASE WHEN v_wrapped THEN NEW.value -> 'value' ELSE NEW.value END;
+  IF pg_catalog.jsonb_typeof(v_snapshot) <> 'object' THEN
+    RETURN NEW;
+  END IF;
+
+  FOR v_day IN SELECT key, value FROM pg_catalog.jsonb_each(v_snapshot)
+  LOOP
+    IF pg_catalog.jsonb_typeof(v_day.value) = 'array' THEN
+      SELECT COALESCE(pg_catalog.jsonb_agg(entry.value), '[]'::jsonb)
+      INTO v_filtered_day
+      FROM pg_catalog.jsonb_array_elements(v_day.value) AS entry(value)
+      WHERE entry.value ->> 'id' IS NULL
+         OR NOT (v_all_ids ? (entry.value ->> 'id'));
+      v_filtered := pg_catalog.jsonb_set(v_filtered, ARRAY[v_day.key], v_filtered_day, true);
+    ELSE
+      v_filtered := pg_catalog.jsonb_set(v_filtered, ARRAY[v_day.key], v_day.value, true);
+    END IF;
+  END LOOP;
+
+  IF v_wrapped THEN
+    NEW.value := pg_catalog.jsonb_set(
+      pg_catalog.jsonb_set(
+        pg_catalog.jsonb_set(
+          NEW.value,
+          '{value}',
+          v_filtered,
+          true
+        ),
+        '{updatedAt}',
+        pg_catalog.to_jsonb(pg_catalog.clock_timestamp()::text),
+        true
+      ),
+      '{mutationId}',
+      pg_catalog.to_jsonb(pg_catalog.gen_random_uuid()::text),
+      true
+    );
+  ELSE
+    NEW.value := v_filtered;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.filter_deleted_nutrition_snapshot_v1()
+  FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS filter_deleted_nutrition_snapshot_v1 ON public.user_state;
+CREATE TRIGGER filter_deleted_nutrition_snapshot_v1
+  BEFORE INSERT OR UPDATE ON public.user_state
+  FOR EACH ROW
+  EXECUTE FUNCTION public.filter_deleted_nutrition_snapshot_v1();
+
+COMMENT ON FUNCTION public.filter_deleted_nutrition_snapshot_v1() IS
+  'Filters tombstoned food IDs from canonical and legacy Nutrition snapshots before they can be stored again.';
+
 CREATE OR REPLACE FUNCTION public.clear_coach_ai_nutrition_day_v1(
   p_user_id uuid,
   p_log_date date
@@ -39,19 +206,26 @@ BEGIN
 
   day_key := pg_catalog.to_char(p_log_date, 'YYYY-MM-DD');
 
-  -- Serialize this operation with the per-key nutrition snapshot writers.
+  -- The snapshot and tombstone triggers use the same deleted_ids lock.
+  -- This serializes stale user_state and food_log writes with this clear.
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(p_user_id::text || ':pace.nutrition.items', 0)
+  );
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_user_id::text || ':pace.domain.nutrition.items', 0)
   );
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(p_user_id::text || ':pace.nutrition.totals', 0)
   );
   PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_user_id::text || ':pace.domain.nutrition.totals', 0)
+  );
+  PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(p_user_id::text || ':pace.nutrition.deleted_ids', 0)
   );
 
-  -- Persist IDs as remote tombstones so a device reconnecting with an old
-  -- snapshot cannot re-create any item that belonged to this cleared day.
+  -- Include canonical food_log rows and IDs that exist only in current/legacy
+  -- raw or domain-envelope snapshots. UNION keeps the tombstone set unique.
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(ids.id)), '[]'::jsonb)
   INTO removed_ids
   FROM (
@@ -64,13 +238,24 @@ BEGIN
     FROM public.user_state AS snapshot
     CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
       CASE
-        WHEN pg_catalog.jsonb_typeof(snapshot.value -> day_key) = 'array'
+        WHEN snapshot.key IN ('pace.domain.nutrition.items', 'lt.domain.nutrition.items')
+          AND pg_catalog.jsonb_typeof(snapshot.value -> 'value') = 'object'
+          AND pg_catalog.jsonb_typeof(snapshot.value -> 'value' -> day_key) = 'array'
+          THEN snapshot.value -> 'value' -> day_key
+        WHEN snapshot.key IN ('pace.nutrition.items', 'lt.nutrition.items')
+          AND pg_catalog.jsonb_typeof(snapshot.value) = 'object'
+          AND pg_catalog.jsonb_typeof(snapshot.value -> day_key) = 'array'
           THEN snapshot.value -> day_key
         ELSE '[]'::jsonb
       END
     ) AS entry(value)
     WHERE snapshot.user_id = p_user_id
-      AND snapshot.key = 'pace.nutrition.items'
+      AND snapshot.key IN (
+        'pace.nutrition.items',
+        'pace.domain.nutrition.items',
+        'lt.nutrition.items',
+        'lt.domain.nutrition.items'
+      )
   ) AS ids
   WHERE ids.id IS NOT NULL
     AND pg_catalog.btrim(ids.id) <> '';
@@ -80,6 +265,7 @@ BEGIN
     AND log_date = p_log_date;
   GET DIAGNOSTICS deleted_count = ROW_COUNT;
 
+  -- Clear the raw compatibility projections.
   INSERT INTO public.user_state AS current_state (user_id, key, value, updated_at, updated_by)
   VALUES (p_user_id, 'pace.nutrition.items', '{}'::jsonb, committed_at, 'coach_ai')
   ON CONFLICT (user_id, key) DO UPDATE
@@ -91,6 +277,108 @@ BEGIN
     updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
     updated_by = 'coach_ai';
 
+  INSERT INTO public.user_state AS current_state (user_id, key, value, updated_at, updated_by)
+  VALUES (p_user_id, 'pace.nutrition.totals', '{}'::jsonb, committed_at, 'coach_ai')
+  ON CONFLICT (user_id, key) DO UPDATE
+    SET value = CASE
+      WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
+        THEN current_state.value - day_key
+      ELSE '{}'::jsonb
+    END,
+    updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
+    updated_by = 'coach_ai';
+
+  -- Clear the current domain envelopes too. These are the records read by
+  -- useDomainState; clearing only the raw compatibility keys is insufficient.
+  INSERT INTO public.user_state AS current_state (user_id, key, value, updated_at, updated_by)
+  VALUES (
+    p_user_id,
+    'pace.domain.nutrition.items',
+    pg_catalog.jsonb_build_object(
+      'version', 1,
+      'updatedAt', committed_at::text,
+      'mutationId', pg_catalog.gen_random_uuid()::text,
+      'value', '{}'::jsonb
+    ),
+    committed_at,
+    'coach_ai'
+  )
+  ON CONFLICT (user_id, key) DO UPDATE
+    SET value = pg_catalog.jsonb_build_object(
+      'version', 1,
+      'updatedAt', GREATEST(committed_at, current_state.updated_at + interval '1 microsecond')::text,
+      'mutationId', pg_catalog.gen_random_uuid()::text,
+      'value', CASE
+        WHEN pg_catalog.jsonb_typeof(current_state.value -> 'value') = 'object'
+          THEN current_state.value -> 'value' - day_key
+        WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
+          THEN current_state.value - day_key
+        ELSE '{}'::jsonb
+      END
+    ),
+    updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
+    updated_by = 'coach_ai';
+
+  INSERT INTO public.user_state AS current_state (user_id, key, value, updated_at, updated_by)
+  VALUES (
+    p_user_id,
+    'pace.domain.nutrition.totals',
+    pg_catalog.jsonb_build_object(
+      'version', 1,
+      'updatedAt', committed_at::text,
+      'mutationId', pg_catalog.gen_random_uuid()::text,
+      'value', '{}'::jsonb
+    ),
+    committed_at,
+    'coach_ai'
+  )
+  ON CONFLICT (user_id, key) DO UPDATE
+    SET value = pg_catalog.jsonb_build_object(
+      'version', 1,
+      'updatedAt', GREATEST(committed_at, current_state.updated_at + interval '1 microsecond')::text,
+      'mutationId', pg_catalog.gen_random_uuid()::text,
+      'value', CASE
+        WHEN pg_catalog.jsonb_typeof(current_state.value -> 'value') = 'object'
+          THEN current_state.value -> 'value' - day_key
+        WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
+          THEN current_state.value - day_key
+        ELSE '{}'::jsonb
+      END
+    ),
+    updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
+    updated_by = 'coach_ai';
+
+  -- Remove the same date from any legacy aliases that still exist.
+  UPDATE public.user_state AS current_state
+  SET value = CASE
+        WHEN current_state.key IN ('lt.domain.nutrition.items', 'lt.domain.nutrition.totals') THEN
+          pg_catalog.jsonb_build_object(
+            'version', 1,
+            'updatedAt', GREATEST(committed_at, current_state.updated_at + interval '1 microsecond')::text,
+            'mutationId', pg_catalog.gen_random_uuid()::text,
+            'value', CASE
+              WHEN pg_catalog.jsonb_typeof(current_state.value -> 'value') = 'object'
+                THEN current_state.value -> 'value' - day_key
+              WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
+                THEN current_state.value - day_key
+              ELSE '{}'::jsonb
+            END
+          )
+        WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
+          THEN current_state.value - day_key
+        ELSE '{}'::jsonb
+      END,
+      updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
+      updated_by = 'coach_ai'
+  WHERE current_state.user_id = p_user_id
+    AND current_state.key IN (
+      'lt.nutrition.items',
+      'lt.domain.nutrition.items',
+      'lt.nutrition.totals',
+      'lt.domain.nutrition.totals'
+    );
+
+  -- Publish tombstones last, while still holding the shared transaction lock.
   INSERT INTO public.user_state AS current_state (user_id, key, value, updated_at, updated_by)
   VALUES (
     p_user_id,
@@ -119,17 +407,6 @@ BEGIN
     updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
     updated_by = 'coach_ai';
 
-  INSERT INTO public.user_state AS current_state (user_id, key, value, updated_at, updated_by)
-  VALUES (p_user_id, 'pace.nutrition.totals', '{}'::jsonb, committed_at, 'coach_ai')
-  ON CONFLICT (user_id, key) DO UPDATE
-    SET value = CASE
-      WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
-        THEN current_state.value - day_key
-      ELSE '{}'::jsonb
-    END,
-    updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
-    updated_by = 'coach_ai';
-
   RETURN pg_catalog.jsonb_build_object(
     'log_date', day_key,
     'deleted_count', deleted_count,
@@ -145,4 +422,6 @@ GRANT EXECUTE ON FUNCTION public.clear_coach_ai_nutrition_day_v1(uuid, date)
   TO authenticated;
 
 COMMENT ON FUNCTION public.clear_coach_ai_nutrition_day_v1(uuid, date) IS
-  'Atomically removes one account-owned Nutrition day from food_log and both synchronized user_state projections. Other dates are preserved.';
+  'Atomically removes one account-owned Nutrition day from food_log and all canonical, domain and legacy synchronized projections.';
+
+NOTIFY pgrst, 'reload schema';
