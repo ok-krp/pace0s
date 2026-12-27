@@ -364,8 +364,29 @@ BEGIN
     RAISE EXCEPTION 'The domain snapshot trigger did not remove the deleted ID or preserve the new ID: %', v_domain_items;
   END IF;
 
-  -- A new entry created after the first clear remains legitimate, but a
-  -- second clear of that date must remove it; the following replay is a no-op.
+  -- The same atomic RPC must delete a currently existing single item and
+  -- leave a tombstone that rejects any delayed replay of its UUID.
+  v_result := public.delete_coach_ai_nutrition_items_v1(
+    v_user_a,
+    ARRAY['00000000-0000-4000-8000-000000002004'::uuid],
+    v_today
+  );
+  IF (v_result ->> 'deleted_count')::integer <> 1
+     OR (v_result ->> 'tombstoned_count')::integer <> 1 THEN
+    RAISE EXCEPTION 'Single-item deletion RPC did not delete and tombstone the existing row: %', v_result;
+  END IF;
+  BEGIN
+    INSERT INTO public.food_log(id, user_id, log_date, name)
+    VALUES ('00000000-0000-4000-8000-000000002004', v_user_a, v_today, 'Stale single-item replay');
+    RAISE EXCEPTION 'A deleted single-item ID was unexpectedly reinserted';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
+  -- A genuinely new UUID after the single-item deletion remains valid. A
+  -- subsequent whole-day clear must remove it, and its replay must be a no-op.
+  INSERT INTO public.food_log(id, user_id, log_date, name)
+  VALUES ('00000000-0000-4000-8000-000000002006', v_user_a, v_today, 'Nouvelle entrée après suppression individuelle');
   v_result := public.clear_coach_ai_nutrition_day_v1(v_user_a, v_today);
   IF (v_result ->> 'deleted_count')::integer <> 1 THEN
     RAISE EXCEPTION 'A later legitimate entry must be removable by a new day clear: %', v_result;
