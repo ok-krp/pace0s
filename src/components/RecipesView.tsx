@@ -158,7 +158,7 @@ export function RecipesView() {
             };
           }));
           const missingNutrients = [...new Set(components.flatMap((component) => component.missing_nutrients ?? []))];
-          const allCoreKnown = missing.length === 0 && components.every((component) =>
+          const allCoreKnown = missing.length === 0 && unquantifiedIngredients.length === 0 && components.every((component) =>
             !["kcal", "protein", "carbs", "fat"].some((key) => component.missing_nutrients?.includes(key)),
           );
           const sum = (field: keyof typeof components[number]) => components.reduce((total, component) => total + Number(component[field] ?? 0), 0);
