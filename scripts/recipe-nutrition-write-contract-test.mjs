@@ -40,7 +40,7 @@ assert.throws(() => recipeToNutritionItem({ ...recipe, kcal: Number.NaN }, "Déj
 assert.throws(() => recipeToNutritionItem({ ...recipe, p: -1 }, "Déjeuner"), /invalides/);
 
 assert.match(recipeView, /const addToLog = async \(r: Recipe, meal: string\): Promise<void>/);
-assert.match(recipeView, /await addNutritionItem\(item, undefined, "recipe"\)/, "recipe insertion must await the canonical journal writer and retain its source");
+assert.match(recipeView, /await addNutritionItem\(enrichedItem, undefined, "recipe"\)/, "recipe insertion must await the canonical journal writer and retain its source");
 assert.match(recipeView, /addingRecipeIdsRef\.current\.has\(r\.id\)/, "rapid repeated recipe selections must be synchronously locked");
 assert.match(recipeView, /disabled=\{addingRecipeIds\.includes\(r\.id\)\}/, "the selected recipe control must stay disabled while the write is pending");
 assert.match(recipeView, /<Select value="" disabled=\{addingRecipeIds\.includes\(r\.id\)\}/, "the meal picker must reset after selection so the same recipe can be added to the same meal again");
