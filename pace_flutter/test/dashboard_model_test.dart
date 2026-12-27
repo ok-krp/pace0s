@@ -42,7 +42,7 @@ void main() {
       weightByDay: const {'2026-08-15': 65},
     );
 
-    expect(snapshot.scoreFor('2026-08-15'), 100);
+    expect(snapshot.scoreFor('2026-08-15', DateTime(2026, 8, 15, 9)), 100);
   });
 
   test('active energy adjusts the native calorie target like the web dashboard', () {
