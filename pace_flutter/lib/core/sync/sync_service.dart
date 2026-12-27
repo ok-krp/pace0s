@@ -139,8 +139,8 @@ class SyncService {
       !key.startsWith('pace.__nutrition_cache:') &&
       !isDeviceLocalKey(key);
 
-  /// Identifies a custom wallpaper that exists only on this device. Preserve
-  /// it locally if cloud Storage is unavailable; never upload its bytes/path.
+  /// Every custom wallpaper is device-local. Only built-in preset IDs may
+  /// be synchronized; image bytes and Storage paths never leave this device.
   static bool isLocalOnlyWallpaperValue(String key, dynamic value) {
     final canonicalKey = key.startsWith('lt.')
         ? 'pace.${key.substring(3)}'
@@ -156,12 +156,7 @@ class SyncService {
         candidate.containsKey('value')) {
       candidate = candidate['value'];
     }
-    if (candidate is! Map || candidate['kind'] != 'custom') return false;
-    if (candidate['dataUrl'] is String || candidate['localPath'] is String) {
-      return true;
-    }
-    final storagePath = candidate['storagePath'];
-    return storagePath is! String || storagePath.trim().isEmpty;
+    return candidate is Map && candidate['kind'] == 'custom';
   }
 
   /// Only private Storage object paths owned by this account are portable.
