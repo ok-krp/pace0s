@@ -81,28 +81,13 @@ class AppearanceSharingService extends ChangeNotifier {
     return normalizeDarkPreference(_appearance?['dark']);
   }
 
-  /// Returns a safe, allow-listed preset or exact owner-scoped Storage path.
-  /// The server getter and Storage RLS remain the authorization boundaries.
+  /// Custom wallpaper images are device-local and are never shared.
   Map<String, dynamic>? get sharedWallpaper {
     if (!isFollowing) return null;
     final raw = _unwrap(_appearance?['wallpaper']);
     if (raw is! Map) return const {'id': 'default'};
-
     final record = Map<String, dynamic>.from(raw);
-    final ownerId = sharedOwnerUserId;
-    if (ownerId == null) return const {'id': 'default'};
-
-    if (record['kind'] == 'custom' && record['storagePath'] is String) {
-      final path = record['storagePath'] as String;
-      final prefix = '$ownerId/';
-      final filename = path.startsWith(prefix) ? path.substring(prefix.length) : '';
-      if (RegExp(r'^[A-Za-z0-9._-]+\.(jpg|png|webp)$', caseSensitive: false)
-          .hasMatch(filename)) {
-        return {'kind': 'custom', 'storagePath': path};
-      }
-      return const {'id': 'default'};
-    }
-
+    if (record['kind'] == 'custom') return const {'id': 'default'};
     const presets = {'default'};
     final id = record['id'];
     if (id is String && presets.contains(id)) return {'id': id};
