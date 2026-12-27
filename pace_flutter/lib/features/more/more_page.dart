@@ -533,59 +533,24 @@ class _SettingsPageBridgeState extends State<SettingsPageBridge> {
       final file = File(picked.path);
       if (!await file.exists()) throw StateError("Fichier image introuvable.");
       if (!_isCurrentWallpaperAccount(userId)) return;
-      if (await file.length() > 50 * 1024 * 1024) {
-        throw StateError("Image trop lourde (maximum 50 Mo).");
+      if (await file.length() > 20 * 1024 * 1024) {
+        throw StateError("Image trop lourde (maximum 20 Mo).");
       }
       final extension = p.extension(picked.path).toLowerCase();
       if (!const {'.jpg', '.jpeg', '.png', '.webp'}.contains(extension)) {
         throw StateError("Formats acceptés : JPG, PNG ou WebP.");
       }
-      final client = widget.auth.client;
+      final localPath = await _persistWallpaperLocally(file, extension);
       if (!_isCurrentWallpaperAccount(userId)) return;
-      if (_syncCloudConsent && client != null && userId != null) {
-        final safeExtension = extension == '.jpeg' ? '.jpg' : extension;
-        final objectPath = '$userId/${DateTime.now().microsecondsSinceEpoch}_${Random.secure().nextInt(1 << 32)}$safeExtension';
-        try {
-          await client.storage.from('pace-wallpapers').upload(objectPath, file);
-          if (!_isCurrentWallpaperAccount(userId) || !_syncCloudConsent) return;
-          await widget.localStore.write('pace.wallpaper', {
-            'kind': 'custom',
-            'storagePath': objectPath,
-          });
-          if (mounted) setState(() {});
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text("Fond d'écran synchronisable enregistré.")),
-            );
-          }
-        } catch (_) {
-          if (!_isCurrentWallpaperAccount(userId)) return;
-          final localPath = await _persistWallpaperLocally(file, extension);
-          if (!_isCurrentWallpaperAccount(userId)) return;
-          await widget.localStore.write('pace.wallpaper', {
-            'kind': 'custom',
-            'localPath': localPath,
-          });
-          if (mounted) setState(() {});
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text("Stockage synchronisé indisponible : fond enregistré localement. Réessaie après activation du bucket.")),
-            );
-          }
-        }
-      } else {
-        final localPath = await _persistWallpaperLocally(file, extension);
-        if (!_isCurrentWallpaperAccount(userId)) return;
-        await widget.localStore.write('pace.wallpaper', {
-          'kind': 'custom',
-          'localPath': localPath,
-        });
-        if (mounted) setState(() {});
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Fond d'écran enregistré sur cet appareil. Active la synchronisation cloud pour le partager.")),
-          );
-        }
+      await widget.localStore.write('pace.wallpaper', {
+        'kind': 'custom',
+        'localPath': localPath,
+      });
+      if (mounted) setState(() {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Fond d'écran enregistré localement sur cet appareil.")),
+        );
       }
     } catch (error) {
       if (mounted) {
