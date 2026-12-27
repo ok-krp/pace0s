@@ -1073,15 +1073,8 @@ export function useCloudSyncEngineInternal() {
 
     // postgres_changes remains disabled because its filters cannot exclude
     // device-local prefixes before payload delivery. The private Broadcast
-    // above sends only key/timestamp metadata; this filtered pull is the
-    // bounded recovery path when Broadcast is unavailable or missed.
-    const reconcileTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        // Poll the server option even when local consent is false: the user may
-        // have opted back in on another device.
-        void reconcileConsentFromServer();
-      }
-    }, 60_000);
+    // above sends only key/timestamp metadata; visibility and online events
+    // provide the bounded recovery path without periodic polling.
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         void reconcileConsentFromServer();
@@ -1117,7 +1110,6 @@ export function useCloudSyncEngineInternal() {
       stopRealtime();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
-      window.clearInterval(reconcileTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("pace.legal.changed", onLegalChanged);
