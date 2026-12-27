@@ -29,8 +29,8 @@ assert.ok(autosaveStart >= 0 && autosaveEnd > autosaveStart,
   "Sleep entries must continue to autosave after the debounce");
 const autosaveBlock = source.slice(autosaveStart, autosaveEnd);
 assert.ok(autosaveBlock.includes("setEntries((previous) => {") &&
-  autosaveBlock.includes("userEditedRef.current = false;") &&
+  !autosaveBlock.includes("userEditedRef.current = false;") &&
   autosaveBlock.includes("setHasUserEdited(false);"),
-  "After a successful local commit, the edit guard must be released for later remote hydration");
+  "After local autosave, keep the synchronous edit guard for the rest of the day so stale Realtime values cannot overwrite the user's saved times");
 
 console.log("sleep-mobile-edit-contract-test: PASS");
