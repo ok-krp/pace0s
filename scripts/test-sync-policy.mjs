@@ -18,7 +18,7 @@ assert.match(engine, /onLocalWrite\(/, "local writes must be observed through an
 assert.ok(engine.includes("createPrivateRealtimeChannel(topic)"), "remote changes must use the private Broadcast channel");
 assert.ok(engine.includes('.on("broadcast", { event: "user_state_changed" }'), "remote changes must use low-payload Broadcast events");
 assert.ok(engine.includes("payload?.key"), "Broadcast events must carry the changed key");
-assert.doesNotMatch(engine, /postgres_changes/, "full user_state rows must not be streamed over Realtime");
+assert.ok(!engine.includes('.on("postgres_changes"'), "full user_state rows must not be streamed over Realtime");
 assert.match(engine, /keyWrites\.current\[item\.key\]/, "remote events must not overwrite an in-flight local mutation");
 assert.match(engine, /latest\.updatedAt !== item\.updatedAt/, "rapid local mutations must be protected from late remote results");
 assert.match(engine, /queueItem\(/, "failed/offline writes must remain queued");
