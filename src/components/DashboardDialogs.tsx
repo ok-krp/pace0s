@@ -75,9 +75,8 @@ function ScoreDetails({ kcalActive }: { kcalActive: number }) {
     const expected = target * progress;
     if (expected <= 0) return 0.5;
     const ratio = value / expected;
-    if (ratio >= 0.8 && ratio <= 1.2) return 1;
-    if (ratio < 0.8) return Math.max(0, Math.min(1, ratio / 0.8));
-    return Math.max(0, Math.min(1, 1 - ((ratio - 1.2) / 0.8)));
+    // Completing more than the expected amount early must never reduce the score.
+    return Math.max(0, Math.min(1, ratio / 0.8));
   };
   const routineScoreFor = (done: number, expected: number) =>
     done > 0 && expected > 0 ? Math.max(0, Math.min(1, done / expected)) : 0.5;
