@@ -783,7 +783,11 @@ assert.ok(
   "Explicit Nutrition actions must not be blocked by a redundant tool approval",
 );
 assert.ok(
-  nutritionAi.includes('prepareStep: ({ stepNumber }) => stepNumber === 0 && (mustLogNutrition || mustDeleteNutritionDay)'),
+  nutritionAi.includes('prepareStep: ({ stepNumber, steps }) =>')
+    && nutritionAi.includes('stepNumber === 0 && (mustLogNutrition || mustDeleteNutritionDay)')
+    && nutritionAi.includes('step.toolCalls.some((toolCall) => toolCall.toolName === "add_food")')
+    && nutritionAi.includes('step.toolResults.some((result) => result.toolName === "add_food")')
+    && nutritionAi.includes('activeTools: Object.keys(tools).filter((name) => name !== "add_food")'),
   "Nutrition mutations must force add_food on the first step, without forcing the tool on subsequent steps",
 );
 assert.ok(nutritionAi.includes("hasCurrentAiProcessingConsent(client, userId)"), "Coach and Nutrition AI must share the same server-side consent decision");
