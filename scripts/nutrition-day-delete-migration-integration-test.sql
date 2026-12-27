@@ -358,6 +358,29 @@ BEGIN
     RAISE EXCEPTION 'The raw snapshot trigger did not remove the deleted ID or preserve the new ID: %', v_items;
   END IF;
 
+  -- Direct UPDATE statements must receive the same protection as upserts.
+  UPDATE public.user_state
+  SET value = jsonb_build_object(
+        '2026-12-19', jsonb_build_array(
+          jsonb_build_object('id', '00000000-0000-4000-8000-000000002001', 'name', 'Stale direct update'),
+          jsonb_build_object('id', '00000000-0000-4000-8000-000000002004', 'name', 'Nouvelle entrée après suppression')
+        ),
+        '2026-12-18', jsonb_build_array(
+          jsonb_build_object('id', '00000000-0000-4000-8000-000000002003', 'name', 'Repas veille')
+        )
+      ),
+      updated_at = pg_catalog.clock_timestamp(),
+      updated_by = 'stale-direct-update'
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.items';
+
+  SELECT value INTO v_items
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.items';
+  IF v_items -> '2026-12-19' IS DISTINCT FROM
+    '[{"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}]'::jsonb THEN
+    RAISE EXCEPTION 'A direct raw snapshot UPDATE bypassed tombstone filtering: %', v_items;
+  END IF;
+
   INSERT INTO public.user_state(user_id, key, value, updated_at, updated_by)
   VALUES (
     v_user_a,
