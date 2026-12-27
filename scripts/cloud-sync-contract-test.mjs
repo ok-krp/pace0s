@@ -1028,7 +1028,7 @@ assert.doesNotMatch(nutritionLog, /nutritionBridgeRunning/, "The bridge must not
 assert.match(nutritionRoute, /await addNutritionItem\([\s\S]*"manual"\)/, "Manual form must use the canonical persisted add path");
 assert.match(nutritionRoute, /await addNutritionItem\([\s\S]*"barcode"\)/, "Barcode additions must use the canonical persisted add path");
 assert.match(nutritionRoute, /await addNutritionItem\([\s\S]*"photo_ai"\)/, "Photo AI additions must use the canonical persisted add path");
-assert.match(read("src/components/RecipesView.tsx"), /const addToLog = async[\s\S]*await addNutritionItem\(item, undefined, "recipe"\)[\s\S]*catch \(error\)[\s\S]*finally/, "Recipe quick-add must await the canonical recipe write and always release its pending state");
+assert.match(read("src/components/RecipesView.tsx"), /const addToLog = async[\s\S]*await addNutritionItem\(enrichedItem, undefined, "recipe"\)[\s\S]*catch \(error\)[\s\S]*finally/, "Recipe quick-add must await the canonical recipe write and always release its pending state");
 assert.match(read("src/components/RecipesView.tsx"), /ajouté à .* sur cet appareil/, "Recipe quick-add must identify local-only saves when cloud sync consent is disabled");
 
 assert.match(engine, /setInterval\s*\(.*60(?:000|_000)/s, "sync engine must reconcile periodically");
