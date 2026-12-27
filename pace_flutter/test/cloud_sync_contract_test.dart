@@ -277,7 +277,7 @@ void main() {
       );
     });
 
-    test('preserves local-only custom wallpaper choices until Storage migration succeeds', () {
+    test('preserves every custom wallpaper choice as device-local', () {
       expect(
         SyncService.isLocalOnlyWallpaperValue('pace.wallpaper', {
           'kind': 'custom',
@@ -297,7 +297,7 @@ void main() {
           'kind': 'custom',
           'storagePath': 'user-id/wallpaper.jpg',
         }),
-        isFalse,
+        isTrue,
       );
       expect(
         SyncService.isLocalOnlyWallpaperValue('pace.wallpaper', {'id': 'default'}),
@@ -317,7 +317,7 @@ void main() {
       );
     });
 
-    test('only synchronizes portable wallpaper object paths, never local files or inline bytes', () {
+    test('synchronizes built-in wallpaper presets only, never custom image references', () {
       expect(
         SyncService.isSyncableValue('pace.wallpaper', {
           'kind': 'custom',
@@ -337,10 +337,10 @@ void main() {
           'kind': 'custom',
           'storagePath': 'user-id/wallpaper.jpg',
         }, userId: 'user-id'),
-        isTrue,
+        isFalse,
       );
       expect(
-        SyncService.isSyncableValue('pace.wallpaper', {'id': 'graphite'}, userId: 'user-id'),
+        SyncService.isSyncableValue('pace.wallpaper', {'id': 'default'}, userId: 'user-id'),
         isTrue,
       );
       expect(
@@ -359,7 +359,7 @@ void main() {
       );
     });
 
-    test('unwraps legacy domain envelopes before excluding inline wallpaper bytes', () {
+    test('unwraps legacy domain envelopes before excluding all custom wallpaper references', () {
       const wrappedInline = {
         'version': 1,
         'updatedAt': '2026-11-27T12:00:00.000Z',
@@ -385,7 +385,7 @@ void main() {
       );
       expect(
         SyncService.isSyncableValue('pace.domain.wallpaper', wrappedStoragePath, userId: 'user-id'),
-        isTrue,
+        isFalse,
       );
     });
 
