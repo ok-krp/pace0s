@@ -36,10 +36,20 @@ CREATE TABLE IF NOT EXISTS public.user_state (
 );
 
 CREATE TABLE IF NOT EXISTS public.food_log (
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL,
-  log_date date NOT NULL,
-  name text NOT NULL
+  log_date date NOT NULL DEFAULT CURRENT_DATE,
+  name text NOT NULL,
+  meal text NOT NULL DEFAULT 'Déjeuner',
+  kcal numeric NOT NULL DEFAULT 0,
+  protein_g numeric NOT NULL DEFAULT 0,
+  carbs_g numeric NOT NULL DEFAULT 0,
+  fat_g numeric NOT NULL DEFAULT 0,
+  fiber_g numeric NOT NULL DEFAULT 0,
+  sugar_g numeric NOT NULL DEFAULT 0,
+  sodium_mg numeric NOT NULL DEFAULT 0,
+  source text NOT NULL DEFAULT 'coach_ai',
+  meta jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 
 CREATE TABLE IF NOT EXISTS public.legal_consent (
