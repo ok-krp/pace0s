@@ -67,6 +67,7 @@ AS $function$
 DECLARE
   v_deleted_ids jsonb;
   v_existing_ids jsonb;
+  v_current_updated_at timestamptz;
   v_all_ids jsonb;
   v_snapshot jsonb;
   v_filtered jsonb := '{}'::jsonb;
@@ -84,10 +85,15 @@ BEGIN
       pg_catalog.hashtextextended(NEW.user_id::text || ':pace.nutrition.deleted_ids', 0)
     );
 
-    SELECT value INTO v_existing_ids
+    SELECT value, updated_at
+      INTO v_existing_ids, v_current_updated_at
     FROM public.user_state
     WHERE user_id = NEW.user_id
       AND key = 'pace.nutrition.deleted_ids';
+
+    IF v_current_updated_at IS NOT NULL THEN
+      NEW.updated_at := GREATEST(NEW.updated_at, v_current_updated_at + interval '1 microsecond');
+    END IF;
 
     v_filtered := CASE
       WHEN pg_catalog.jsonb_typeof(v_existing_ids) = 'object' THEN v_existing_ids
@@ -141,6 +147,15 @@ BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(NEW.user_id::text || ':pace.nutrition.deleted_ids', 0)
   );
+
+  SELECT updated_at INTO v_current_updated_at
+  FROM public.user_state
+  WHERE user_id = NEW.user_id
+    AND key = NEW.key;
+
+  IF v_current_updated_at IS NOT NULL THEN
+    NEW.updated_at := GREATEST(NEW.updated_at, v_current_updated_at + interval '1 microsecond');
+  END IF;
 
   SELECT value INTO v_deleted_ids
   FROM public.user_state
