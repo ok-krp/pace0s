@@ -24,8 +24,8 @@ assert.match(model, /kcalActiveByDay\[day\]/,
   "Native daily scoring must include active energy only for the current day");
 assert.match(model, /burned > 250 \? \(burned \* 0\.6\)\.roundToDouble\(\) : 0/,
   "Native score must use the same 60% activity-energy adjustment threshold as web");
-assert.match(localStore, /key\.startsWith\('pace\.__'\)/,
-  "The pace.__ namespace must remain device-local");
+assert.match(localStore, /if \(enqueueSync\) \{/,
+  "LocalStore must allow device-local writes to bypass the cloud sync outbox");
 
 const kcalFromUnit = (value, unit) => unit.toLowerCase().includes("kj") ? value / 4.184 : value;
 assert.equal(Math.round(kcalFromUnit(418.4, "kJ")), 100);
