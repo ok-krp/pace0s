@@ -43,7 +43,7 @@ assert.match(foodTool, /for \(const \[index, item\] of aggregateNutritionItems\(
 assert.match(chat, /async function stableNutritionItemKey[\s\S]*globalThis\.crypto\.subtle\.digest\("SHA-256"/,
   "Nutrition item idempotency must use a stable SHA-256 identity fingerprint");
 const keyHelper = chat.slice(chat.indexOf("async function stableNutritionItemKey"), chat.indexOf("function aggregateNutritionComponents"));
-const executableKeyHelper = keyHelper.replace(/\/\/[^\\n]*/g, "");
+const executableKeyHelper = keyHelper.replace(/^\\s*\\/\\/.*$/gm, "");
 assert.match(executableKeyHelper, /name: normalizeFoodName\(item\.name\)[\\s\\S]*meal: normalizeFoodName\(item\.meal\)/,
   "the idempotency identity must include the normalized dish and meal");
 assert.doesNotMatch(executableKeyHelper, /grams|components|macros|item\\.kcal|item\\.protein_g|item\\.carbs_g|item\\.fat_g/,
