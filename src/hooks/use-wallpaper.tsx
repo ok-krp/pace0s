@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
-import { isLegalCategoryAllowed } from "@/lib/legal";
 import { useLocalState } from "@/lib/storage";
 
 /**
@@ -44,7 +43,6 @@ const KEY = "pace.wallpaper";
 const DEFAULT: WallpaperChoice = { id: "default" };
 
 const wallpaperObjectUrls = new Map<string, Promise<string>>();
-const legacyWallpaperMigrations = new Map<string, Promise<string>>();
 let wallpaperRenderVersion = 0;
 let wallpaperCachePurgeRevision = 0;
 
@@ -143,18 +141,6 @@ async function deleteLocalWallpaper(id: string, ownerUserId: string | null): Pro
   } catch (error) {
     console.warn("[wallpaper] local object cleanup failed", error);
   }
-}
-
-async function uploadWallpaper(blob: Blob, userId: string): Promise<string> {
-  const extension = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
-  const path = `${userId}/${crypto.randomUUID()}.${extension}`;
-  const { error } = await supabase.storage.from("pace-wallpapers").upload(path, blob, {
-    contentType: blob.type,
-    cacheControl: "31536000",
-    upsert: false,
-  });
-  if (error) throw error;
-  return path;
 }
 
 /**
@@ -369,47 +355,7 @@ export function useWallpaper() {
     applyWallpaper(isOwnedStorageChoice && isOwnedLocalChoice ? choice : DEFAULT);
   }, [choice, user?.id]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const migrateLegacyWallpaper = () => {
-      // Migrate an existing local-only custom image to private Storage only
-      // after the account explicitly enables cross-device sync.
-      if (
-        !user?.id ||
-        !("kind" in choice) ||
-        choice.kind !== "custom" ||
-        !("dataUrl" in choice) ||
-        !isLegalCategoryAllowed("sync_cloud")
-      ) return;
 
-      const migrationKey = `${user.id}:${choice.dataUrl}`;
-      let migration = legacyWallpaperMigrations.get(migrationKey);
-      if (!migration) {
-        migration = fetch(choice.dataUrl)
-          .then((response) => response.blob())
-          .then((blob) => uploadWallpaper(blob, user.id));
-        legacyWallpaperMigrations.set(migrationKey, migration);
-      }
-      void migration.then((storagePath) => {
-        if (!cancelled) setChoice({ kind: "custom", storagePath });
-      }).catch((error) => {
-        console.warn("[wallpaper] legacy image migration failed", error);
-      }).finally(() => {
-        // Do not retain potentially multi-megabyte data URLs as Map keys after
-        // their one-time migration has completed.
-        if (legacyWallpaperMigrations.get(migrationKey) === migration) {
-          legacyWallpaperMigrations.delete(migrationKey);
-        }
-      });
-    };
-
-    migrateLegacyWallpaper();
-    window.addEventListener("pace.legal.changed", migrateLegacyWallpaper);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("pace.legal.changed", migrateLegacyWallpaper);
-    };
-  }, [choice, user?.id, setChoice]);
 
   return {
     choice,
@@ -420,25 +366,13 @@ export function useWallpaper() {
         throw new Error("Formats acceptés : JPG, PNG ou WebP.");
       }
       if (file.size <= 0) throw new Error("Le fichier image est vide.");
-      if (file.size > 50 * 1024 * 1024) throw new Error("Image trop lourde (maximum 50 Mo).");
+      if (file.size > 20 * 1024 * 1024) throw new Error("Image trop lourde (maximum 20 Mo).");
       const currentOwnerId = user?.id ?? null;
       const previousLocalId = "kind" in choice && choice.kind === "custom" && "localId" in choice && (choice.ownerUserId ?? null) === currentOwnerId ? choice.localId : null;
-      const saveLocally = async () => {
-        const localId = await saveLocalWallpaper(file, currentOwnerId);
-        setChoice({ kind: "custom", localId, ownerUserId: currentOwnerId });
-        if (previousLocalId) void deleteLocalWallpaper(previousLocalId, currentOwnerId);
-        return false;
-      };
-      if (!user?.id || !isLegalCategoryAllowed("sync_cloud")) return saveLocally();
-      try {
-        const storagePath = await uploadWallpaper(file, user.id);
-        setChoice({ kind: "custom", storagePath });
-        if (previousLocalId) void deleteLocalWallpaper(previousLocalId, currentOwnerId);
-        return true;
-      } catch (error) {
-        console.warn("[wallpaper] cloud upload failed; keeping image local", error);
-        return saveLocally();
-      }
+      const localId = await saveLocalWallpaper(file, currentOwnerId);
+      setChoice({ kind: "custom", localId, ownerUserId: currentOwnerId });
+      if (previousLocalId) void deleteLocalWallpaper(previousLocalId, currentOwnerId);
+      return false;
     },
     reset: () => {
       if ("kind" in choice && choice.kind === "custom" && "localId" in choice && (choice.ownerUserId ?? null) === (user?.id ?? null)) void deleteLocalWallpaper(choice.localId, user?.id ?? null);
