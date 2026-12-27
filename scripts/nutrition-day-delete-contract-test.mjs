@@ -46,4 +46,5 @@ assert.match(integration, /ROLLBACK;/, "the migration integration test must roll
 assert.match(integration, /Cross-account day deletion unexpectedly succeeded/, "the integration test must verify cross-account isolation");
 assert.match(integration, /consent was revoked/, "the integration test must verify the latest consent denial");
 assert.match(integration, /A tombstoned food_log ID was unexpectedly reinserted[\s\S]*Nouvelle entrée après suppression[\s\S]*domain snapshot trigger/, "the integration test must cover stale replay rejection while allowing a genuinely new item");
+assert.match(integration, /A single-item tombstone overwrote existing whole-day tombstones[\s\S]*A single-item tombstoned ID was unexpectedly reinserted/, "the integration test must cover atomic single-item tombstone merging and replay rejection");
 console.log("nutrition-day-delete-contract-test: PASS");
