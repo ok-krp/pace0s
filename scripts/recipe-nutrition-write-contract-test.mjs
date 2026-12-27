@@ -22,6 +22,7 @@ assert.deepEqual(recipeToNutritionItem(recipe, "Déjeuner"), {
   c: 60,
   f: 14,
   qty: 1,
+  meta: { ingredient_names: [], component_source: "recipe" },
 });
 assert.deepEqual(recipeToNutritionItem({ ...recipe, emoji: "" }, " Goûter "), {
   name: "Poulet riz brocolis",
@@ -31,6 +32,7 @@ assert.deepEqual(recipeToNutritionItem({ ...recipe, emoji: "" }, " Goûter "), {
   c: 60,
   f: 14,
   qty: 1,
+  meta: { ingredient_names: [], component_source: "recipe" },
 });
 assert.throws(() => recipeToNutritionItem({ ...recipe, name: "  " }, "Déjeuner"), /nom/);
 assert.throws(() => recipeToNutritionItem(recipe, "  "), /destination/);
