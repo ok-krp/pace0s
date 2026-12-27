@@ -1,48 +1,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { TablesInsert } from "@/integrations/supabase/types";
+import { hasCurrentHealthSyncConsent } from "./ai-consent.server";
 
 const SampleType = z.enum(["steps", "kcal_active", "kcal_total", "heart_rate", "resting_heart_rate", "distance_m", "sleep_min", "exercise_duration_min", "weight_kg", "oxygen_saturation", "temperature_c", "cadence_rpm", "power_w"]);
-const insertSchema = z.object({ samples: z.array(z.object({ ts: z.string(), type: SampleType, value: z.number().finite(), source: z.string().max(128).default("manual"), source_id: z.string().max(128).optional(), external_id: z.string().max(256).optional(), metadata: z.record(z.unknown()).optional() })).min(1).max(5000) });
-
-function isMissingProvenanceColumn(error: { message?: string } | null | undefined) {
-  return /column .*?(source_id|external_id|metadata).* does not exist/i.test(error?.message ?? "");
-}
+const insertSchema = z.object({ samples: z.array(z.object({ ts: z.string(), type: SampleType, value: z.number().finite(), source: z.string().max(128).default("manual"), source_id: z.string().max(128).optional(), external_id: z.string().max(256).optional(), metadata: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional() })).min(1).max(5000) });
 
 export const insertHealthSamples = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => insertSchema.parse(d))
-  .handler(async ({ data, context }) => {
-    const healthTable = context.supabase.from("health_samples") as any;
-    const rows = data.samples.map((s) => ({ ...s, user_id: context.userId, metadata: s.metadata ?? {} }));
-    const externalIds = rows.map((r) => r.external_id).filter((v): v is string => !!v);
-    let provenanceSupported = true;
-    let known = new Set<string>();
-
-    if (externalIds.length) {
-      const existing = await healthTable.select("external_id").eq("user_id", context.userId).in("external_id", externalIds);
-      if (existing.error) {
-        if (!isMissingProvenanceColumn(existing.error)) {
-          console.error("health provenance lookup failed", existing.error);
-          throw new Error("Impossible de vérifier les données de santé existantes.");
-        }
-        provenanceSupported = false;
-      } else known = new Set((existing.data ?? []).map((r: { external_id: string }) => r.external_id));
-    }
-
-    const fresh = provenanceSupported ? rows.filter((r) => !r.external_id || !known.has(r.external_id)) : rows;
-    if (!fresh.length) return { inserted: 0, deduped: rows.length };
-
-    let result = await healthTable.insert(fresh, { count: "exact" });
-    if (result.error && isMissingProvenanceColumn(result.error)) {
-      const legacyRows = fresh.map(({ source_id: _sourceId, external_id: _externalId, metadata: _metadata, ...row }) => row);
-      result = await healthTable.insert(legacyRows, { count: "exact" });
-    }
-    if (result.error) {
-      console.error("health sample insert failed", result.error);
-      throw new Error("Impossible d'enregistrer les données de santé.");
-    }
-    return { inserted: result.count ?? fresh.length, deduped: rows.length - fresh.length };
+  .handler(async (): Promise<{ inserted: number }> => {
+    throw new Error("Plaintext health ingestion is disabled. Use client-side E2EE.");
   });
 
 function localDayRange(timeZone: string | undefined) {
@@ -60,26 +29,325 @@ function localDayRange(timeZone: string | undefined) {
   return { start, end: new Date(`${nextMidnight}${nextOffset}`) };
 }
 
-export const listHealthToday = createServerFn({ method: "GET" })
+const encryptedInsertSchema = z.object({
+  records: z.array(z.object({
+    ciphertext: z.string().min(1).max(2_000_000),
+    nonce: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).min(16).max(64),
+    algorithm: z.literal("AES-256-GCM"),
+    key_version: z.number().int().positive().max(100),
+    dedupe_hash: z.string().regex(/^[0-9a-f]{64}$/),
+  })).min(1).max(5000),
+});
+const devicePublicKeySchema = z.object({ kty: z.literal("EC"), crv: z.literal("P-256"), x: z.string().min(1), y: z.string().min(1) });
+const registerDeviceSchema = z.object({ device_name: z.string().trim().min(1).max(128), public_key: devicePublicKeySchema });
+const envelopeSchema = z.discriminatedUnion("algorithm", [
+  z.object({
+    device_id: z.string().uuid(), sender_device_id: z.string().uuid(),
+    envelope: z.string().min(1).max(2_000_000),
+    nonce: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).min(16).max(64),
+    algorithm: z.literal("ECDH-P256/AES-256-GCM"),
+    key_version: z.number().int().positive().max(100),
+  }),
+  z.object({
+    device_id: z.string().uuid(), sender_device_id: z.string().uuid(),
+    envelope: z.string().min(1).max(2_000_000),
+    nonce: z.null().default(null),
+    algorithm: z.literal("ECDH-P256/AES-256-KW"),
+    key_version: z.number().int().positive().max(100),
+  }),
+  z.object({
+    device_id: z.string().uuid(), sender_device_id: z.string().uuid(),
+    envelope: z.string().min(1).max(2_000_000),
+    nonce: z.null().default(null),
+    algorithm: z.literal("ECDH-P256/AES-256-KW/KEY-BUNDLE-V1"),
+    key_version: z.number().int().positive().max(100),
+  }),
+]);
+
+export const insertEncryptedHealthSamples = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => z.object({ timeZone: z.string().optional() }).parse(d ?? {}))
+  .validator((d: unknown) => encryptedInsertSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const range = localDayRange(data.timeZone);
-    const healthTable = context.supabase.from("health_samples") as any;
-    const result = await healthTable.select("type, value, ts, source").gte("ts", range.start.toISOString()).lt("ts", range.end.toISOString()).order("ts", { ascending: false }).limit(10000);
-    if (result.error) {
-      console.error("health sample read failed", result.error);
-      throw new Error("Impossible de charger les données de santé.");
+    let healthConsentGranted = false;
+    try {
+      healthConsentGranted = await hasCurrentHealthSyncConsent(context.supabase, context.userId);
+    } catch {
+      throw new Error("Impossible de vérifier le consentement santé actuel.");
     }
-    const values = result.data ?? [];
-    const sum = (t: string) => values.filter((r: any) => r.type === t).reduce((s: number, r: any) => s + Number(r.value), 0);
-    const latest = (t: string) => values.find((r: any) => r.type === t)?.value ?? null;
-    const latestSource = (t: string) => values.find((r: any) => r.type === t)?.source ?? null;
-    return {
-      steps: Math.round(sum("steps")), kcalActive: Math.round(sum("kcal_active")), kcalTotal: Math.round(sum("kcal_total")), distanceM: Math.round(sum("distance_m")),
-      sleepMin: Math.round(sum("sleep_min")), exerciseMin: Math.round(sum("exercise_duration_min")), heartRate: latest("heart_rate"), restingHeartRate: latest("resting_heart_rate"),
-      weightKg: latest("weight_kg"), oxygenSaturation: latest("oxygen_saturation"), temperatureC: latest("temperature_c"), cadenceRpm: latest("cadence_rpm"), powerW: latest("power_w"),
-      sources: Object.fromEntries(["steps", "kcal_active", "kcal_total", "distance_m", "sleep_min", "exercise_duration_min", "heart_rate", "resting_heart_rate", "weight_kg"].map((t) => [t, latestSource(t)])),
-      lastSource: values[0]?.source ?? null, lastTs: values[0]?.ts ?? null, count: values.length,
-    };
+    if (!healthConsentGranted) {
+      throw new Error("Les consentements santé et synchronisation cloud actuels sont requis.");
+    }
+    const rows = data.records.map((record) => ({
+      ...record,
+      user_id: context.userId,
+    }));
+    const { error } = await context.supabase
+      .from("health_samples_e2ee")
+      .upsert(rows, { onConflict: "user_id,dedupe_hash" });
+    if (error) {
+      throw new Error("Impossible d'enregistrer les données de santé chiffrées.");
+    }
+    return { inserted: rows.length };
+  });
+
+export const listEncryptedHealthSamples = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({
+    limit: z.number().int().min(1).max(10000).default(10000),
+    since: z.string().datetime().optional(),
+    until: z.string().datetime().optional(),
+  }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    let healthConsentGranted = false;
+    try {
+      healthConsentGranted = await hasCurrentHealthSyncConsent(context.supabase, context.userId);
+    } catch {
+      throw new Error("Impossible de vérifier le consentement santé actuel.");
+    }
+    if (!healthConsentGranted) {
+      throw new Error("Les consentements santé et synchronisation cloud actuels sont requis.");
+    }
+    let query = (context.supabase as any).from("health_samples_e2ee")
+      .select("id,ciphertext,nonce,algorithm,key_version,created_at")
+      .eq("user_id", context.userId)
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+    if (data.since) query = query.gte("created_at", data.since);
+    if (data.until) query = query.lt("created_at", data.until);
+    const result = await query;
+    if (result.error) throw new Error("Impossible de charger les données de santé chiffrées.");
+    return { records: result.data ?? [] };
+  });
+
+export const registerHealthE2eeDevice = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => registerDeviceSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const result = await (context.supabase as any).from("health_e2ee_devices").insert({
+      user_id: context.userId, device_name: data.device_name, public_key: data.public_key, algorithm: "ECDH-P256",
+    }).select("id,user_id,device_name,public_key,algorithm,created_at,revoked_at").single();
+    if (result.error) throw new Error("Impossible d'enregistrer l'appareil E2EE.");
+    return result.data;
+  });
+
+export const listHealthE2eeDevices = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const result = await (context.supabase as any).from("health_e2ee_devices")
+      .select("id,user_id,device_name,public_key,algorithm,created_at,revoked_at")
+      .eq("user_id", context.userId).is("revoked_at", null).order("created_at", { ascending: false });
+    if (result.error) throw new Error("Impossible de charger les appareils E2EE.");
+    return { devices: result.data ?? [] };
+  });
+
+export const createHealthE2eeEnvelope = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => envelopeSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const db = context.supabase as any;
+    const { data: devices, error: devicesError } = await db.from("health_e2ee_devices")
+      .select("id").eq("user_id", context.userId)
+      .in("id", [data.device_id, data.sender_device_id]).is("revoked_at", null);
+    if (devicesError || devices?.length !== 2) {
+      throw new Error("Les deux appareils E2EE doivent appartenir au même compte et être actifs.");
+    }
+    const result = await db.from("health_e2ee_key_envelopes").insert({
+      user_id: context.userId, device_id: data.device_id, sender_device_id: data.sender_device_id,
+      envelope: data.envelope, nonce: data.nonce ?? null, algorithm: data.algorithm, key_version: data.key_version,
+    }).select("id,user_id,device_id,sender_device_id,envelope,nonce,algorithm,key_version,created_at").single();
+    if (result.error) throw new Error("Impossible d'enregistrer l'enveloppe E2EE.");
+    return result.data;
+  });
+
+export const listHealthE2eeEnvelopes = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({ device_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const result = await (context.supabase as any).from("health_e2ee_key_envelopes")
+      .select("id,user_id,device_id,sender_device_id,envelope,nonce,algorithm,key_version,created_at")
+      .eq("user_id", context.userId).eq("device_id", data.device_id)
+      .order("created_at", { ascending: false });
+    if (result.error) throw new Error("Impossible de charger les enveloppes E2EE.");
+    return { envelopes: result.data ?? [] };
+  });
+
+
+const recoveryEnvelopeSchema = z.object({
+  envelope: z.string().min(32).max(2_000_000),
+  nonce: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).min(16).max(64),
+  algorithm: z.literal("PBKDF2-SHA-256/AES-256-GCM"),
+  key_version: z.number().int().positive().max(100),
+});
+
+export const upsertHealthE2eeRecoveryEnvelope = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => recoveryEnvelopeSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const result = await (context.supabase as any).from("health_e2ee_recovery_envelopes")
+      .upsert({
+        user_id: context.userId,
+        envelope: data.envelope,
+        nonce: data.nonce,
+        algorithm: data.algorithm,
+        key_version: data.key_version,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "user_id" });
+    if (result.error) throw new Error("Impossible d'enregistrer l'enveloppe de récupération E2EE.");
+    return { saved: true };
+  });
+
+export const getHealthE2eeRecoveryEnvelope = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const result = await (context.supabase as any).from("health_e2ee_recovery_envelopes")
+      .select("envelope,nonce,algorithm,key_version,created_at,updated_at")
+      .eq("user_id", context.userId).maybeSingle();
+    if (result.error) throw new Error("Impossible de charger l'enveloppe de récupération E2EE.");
+    return { envelope: result.data ?? null };
+  });
+
+export const rotateHealthE2eeKey = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => z.object({
+    new_key_version: z.number().int().positive().max(100),
+    revoked_device_id: z.string().uuid().nullable().optional(),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("rotate_health_e2ee_key", {
+      p_new_key_version: data.new_key_version,
+      p_revoked_device_id: data.revoked_device_id ?? undefined,
+    });
+    if (error) throw new Error("La rotation E2EE atomique a échoué.");
+    return { rotated_to: data.new_key_version };
+  });
+
+const pairingSessionSchema = z.object({
+  initiator_device_id: z.string().uuid(),
+  secret_hash: z.string().regex(/^[0-9a-f]{64}$/),
+  challenge: z.string().min(1).max(256),
+  ephemeral_public_key: devicePublicKeySchema,
+  expires_in_seconds: z.number().int().min(60).max(600).default(300),
+});
+
+const pairingJoinSchema = z.object({
+  session_id: z.string().uuid(),
+  secret_plaintext: z.string().min(1).max(512),
+  recipient_device_id: z.string().uuid(),
+  ephemeral_public_key: devicePublicKeySchema,
+});
+
+const pairingConfirmSchema = z.object({
+  session_id: z.string().uuid(),
+  initiator_device_id: z.string().uuid(),
+});
+
+const pairingCompleteSchema = z.object({
+  session_id: z.string().uuid(),
+  recipient_device_id: z.string().uuid(),
+});
+
+const pairingEnvelopeSchema = z.object({
+  session_id: z.string().uuid(),
+  sender_device_id: z.string().uuid(),
+  recipient_device_id: z.string().uuid(),
+  envelope: z.string().min(1).max(100_000),
+  key_version: z.number().int().positive().max(100),
+  algorithm: z.literal("ECDH-P256/HKDF-SHA256/AES-256-KW"),
+});
+
+const pairingSessionReadSchema = z.object({
+  session_id: z.string().uuid(),
+});
+
+export const createHealthPairingSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => pairingSessionSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: sessionId, error } = await context.supabase.rpc(
+      "create_pairing_session",
+      {
+        p_initiator_device_id: data.initiator_device_id,
+        p_secret_hash: data.secret_hash,
+        p_challenge: data.challenge,
+        p_ephemeral_pub: data.ephemeral_public_key,
+        p_expires_in_seconds: data.expires_in_seconds,
+      },
+    );
+    if (error) throw new Error("Impossible de créer la session de couplage.");
+    return { session_id: sessionId };
+  });
+
+export const joinHealthPairingSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => pairingJoinSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: joined, error } = await context.supabase.rpc("join_pairing_session", {
+      p_session_id: data.session_id,
+      p_secret_plaintext: data.secret_plaintext,
+      p_recipient_device_id: data.recipient_device_id,
+      p_ephemeral_pub: data.ephemeral_public_key,
+    });
+    if (error) throw new Error("Impossible de rejoindre la session de couplage.");
+    if (joined !== true) {
+      throw new Error("Le secret de couplage est invalide, expiré ou la session est verrouillée.");
+    }
+    return { joined: true };
+  });
+
+export const getHealthPairingSession = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => pairingSessionReadSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: sessions, error } = await context.supabase.rpc(
+      "get_pairing_session",
+      { p_session_id: data.session_id },
+    );
+    if (error) throw new Error("Impossible de charger la session de couplage.");
+    return { session: sessions?.[0] ?? null };
+  });
+
+export const confirmHealthPairingSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => pairingConfirmSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("confirm_pairing_session", {
+      p_session_id: data.session_id,
+      p_initiator_device_id: data.initiator_device_id,
+    });
+    if (error) throw new Error("Impossible de confirmer le couplage.");
+    return { confirmed: true };
+  });
+
+export const createHealthPairingEnvelope = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => pairingEnvelopeSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: envelopeId, error } = await context.supabase.rpc(
+      "create_pairing_envelope",
+      {
+        p_session_id: data.session_id,
+        p_sender_device_id: data.sender_device_id,
+        p_recipient_device_id: data.recipient_device_id,
+        p_envelope: data.envelope,
+        p_key_version: data.key_version,
+        p_algorithm: data.algorithm,
+      },
+    );
+    if (error) throw new Error("Impossible d'enregistrer l'enveloppe de couplage.");
+    if (typeof envelopeId !== "string" || envelopeId.length === 0) {
+      throw new Error("La session de couplage a expiré avant l’enregistrement de la clé Santé.");
+    }
+    return { envelope_id: envelopeId };
+  });
+
+export const completeHealthPairingSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => pairingCompleteSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("complete_pairing_session", {
+      p_session_id: data.session_id,
+      p_recipient_device_id: data.recipient_device_id,
+    });
+    if (error) throw new Error("Impossible de finaliser le couplage.");
+    return { completed: true };
   });

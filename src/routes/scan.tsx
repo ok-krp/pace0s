@@ -1,14 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useRef, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Camera, ScanLine, Sparkles, Loader2, Check, Plus, AlertTriangle } from "lucide-react";
+import { Camera, ScanLine, Sparkles, Loader2, Check, Plus, AlertTriangle, Search } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { PageHeader } from "@/components/Stat";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
-import { fetchProductByBarcode, computeHealthScore, computeScore100, type OFFProduct } from "@/lib/openfoodfacts";
+import { fetchProductByBarcode, searchProductsByName, computeHealthScore, computeScore100, type OFFProduct } from "@/lib/openfoodfacts";
 import { checkRecallByBarcode, type RecallInfo } from "@/lib/rappel-conso";
 import { analyzeFoodPhoto } from "@/lib/nutrition-ai.functions";
 import { sumItems, type FoodAnalysis, type FoodItem } from "@/lib/nutrition-ai.shared";
@@ -18,6 +18,8 @@ import { useNutritionCols, NUT_COLS, type NutCol } from "@/hooks/use-nutrition-c
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { isLegalCategoryAllowed } from "@/lib/legal";
+import { MAX_NUTRITION_PHOTO_BYTES, preparePhotoForAi } from "@/lib/nutrition-photo";
+import { generateLocalFoodVision, isLocalAiEnabled } from "@/lib/local-ai";
 
 const SHORT: Record<NutCol, string> = {
   kcal: "kcal", protein: "P", carbs: "G", fat: "L", sat_fat: "Sat", sugar: "Suc",
@@ -80,6 +82,7 @@ const scoreColors = {
 
 function ScanPage() {
   const { user } = useAuth();
+  const analyzePhoto = useServerFn(analyzeFoodPhoto);
   const navigate = useNavigate();
   const search = Route.useSearch();
   const [scanning, setScanning] = useState(false);
@@ -93,8 +96,20 @@ function ScanPage() {
   const [aiResult, setAiResult] = useState<AnalysisResult | null>(null);
   const [aiItems, setAiItems] = useState<FoodItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [productQuery, setProductQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<OFFProduct[]>([]);
+  const [searchCount, setSearchCount] = useState(0);
+  const [searchCountExact, setSearchCountExact] = useState(true);
+  const [searchPage, setSearchPage] = useState(1);
+  const [searchPageCount, setSearchPageCount] = useState(0);
+  const [searchBusy, setSearchBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [nutCols] = useNutritionCols();
+
+  useEffect(() => {
+    if (!photo || !photo.startsWith("blob:")) return;
+    return () => URL.revokeObjectURL(photo);
+  }, [photo]);
 
   useEffect(() => {
     if (!user) return;
@@ -116,6 +131,37 @@ function ScanPage() {
       </div>
     );
   }
+
+  const handleProductSearch = async (page = 1) => {
+    const term = productQuery.trim();
+    if (term.length < 2 || searchBusy) return;
+    setSearchBusy(true);
+    try {
+      const result = await searchProductsByName(term, 24, page);
+      setSearchResults(result.products);
+      setSearchCount(result.count);
+      setSearchCountExact(result.countExact);
+      setSearchPage(page);
+      setSearchPageCount(result.pageCount);
+      if (!result.products.length && page === 1) toast.info("Aucun produit trouvé. Essaie une autre formulation ou scanne le code-barres.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Recherche de produits impossible.");
+    } finally {
+      setSearchBusy(false);
+    }
+  };
+
+  const selectSearchResult = (selected: OFFProduct) => {
+    setProduct(selected);
+    setScoreInfo(computeHealthScore(selected));
+    setScore100(computeScore100(selected));
+    setProductGrams(100);
+    setAiResult(null);
+    setAiItems([]);
+    setPhoto(null);
+    setSearchResults([]);
+    checkRecallByBarcode(selected.barcode).then(setRecalls).catch(() => setRecalls([]));
+  };
 
   const handleBarcode = async (code: string) => {
     setScanning(false);
@@ -154,36 +200,70 @@ function ScanPage() {
 
   const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (!isLegalCategoryAllowed("ai")) { toast.error("Consentement Analyse IA requis."); return; }
-    if (file.size > 6 * 1024 * 1024) { toast.error("Image trop lourde (max 6 Mo)"); return; }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const b64 = reader.result as string;
-      setPhoto(b64);
-      setProduct(null);
-      setBusy(true);
-      try {
-        const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-        const storagePath = `${user.id}/${crypto.randomUUID()}.${extension}`;
-        const { error: uploadError } = await supabase.storage
-          .from("nutrition-ai")
-          .upload(storagePath, file, { contentType: file.type || "image/jpeg", upsert: false });
-        if (uploadError) throw new Error(`Upload image impossible : ${uploadError.message}`);
+    if (!isLegalCategoryAllowed("ai_processing")) { toast.error("Consentement Analyse IA requis."); return; }
+    if (file.size > MAX_NUTRITION_PHOTO_BYTES) { toast.error("Image trop lourde (max 25 Mo)"); return; }
 
-        const res = await analyzeFoodPhoto({ data: { storagePath } });
-        if (res.error || !res.result) { toast.error(res.error ?? "Analyse échouée"); return; }
-        const r = res.result as AnalysisResult;
-        setAiResult(r);
-        setAiItems(r.items);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Erreur IA");
-      } finally {
-        setBusy(false);
-        if (fileRef.current) fileRef.current.value = "";
+    setBusy(true);
+    let previewUrl: string | null = null;
+    let storagePath: string | null = null;
+    let keepPreview = false;
+    setAiResult(null);
+    setAiItems([]);
+    setPhoto(null);
+    setProduct(null);
+    setScoreInfo(null);
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) throw new Error("Session utilisateur indisponible.");
+
+      const analysisFile = await preparePhotoForAi(file);
+      previewUrl = URL.createObjectURL(analysisFile);
+
+      let res: Awaited<ReturnType<typeof analyzePhoto>>;
+      if (isLocalAiEnabled()) {
+        // The image never leaves this device: Qwen vision runs through the
+        // local Ollama server, then only its structured nutrition result is
+        // sent to the authenticated Pace function for reference calibration.
+        const vision = await generateLocalFoodVision(analysisFile);
+        res = await analyzePhoto({ data: { vision } });
+      } else {
+        const contentType = analysisFile.type;
+        const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+        storagePath = authData.user.id + "/" + crypto.randomUUID() + "." + extension;
+        const { error: uploadError } = await supabase.storage.from("nutrition-ai").upload(storagePath, analysisFile, {
+          contentType,
+          upsert: false,
+        });
+        if (uploadError) throw new Error("Envoi de la photo impossible : " + uploadError.message);
+        res = await analyzePhoto({ data: { storagePath } });
       }
-    };
-    reader.readAsDataURL(file);
+      // Keep the path until the browser has received the result so it can also
+      // remove the user-owned temporary upload without delaying the analysis response.
+      if (res.error || !res.result) throw new Error(res.error ?? "Analyse échouée");
+
+      const result = res.result as AnalysisResult;
+      setAiResult(result);
+      setAiItems(result.items);
+      setPhoto(previewUrl);
+      keepPreview = true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur IA");
+    } finally {
+      if (storagePath) {
+        const cleanupPath = storagePath;
+        storagePath = null;
+        void supabase.storage.from("nutrition-ai").remove([cleanupPath]).then(({ error }) => {
+          if (error) console.warn("[nutrition-ai] browser photo cleanup failed", error.message);
+        }).catch((cleanupError) => {
+          console.warn("[nutrition-ai] browser photo cleanup failed", cleanupError instanceof Error ? cleanupError.message : "unknown");
+        });
+      }
+      if (previewUrl && !keepPreview) URL.revokeObjectURL(previewUrl);
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
   };
 
   const addProductToLog = async () => {
@@ -204,7 +284,7 @@ function ScanPage() {
       meta: { grams: productGrams },
     });
     if (error) toast.error(error.message);
-    else { toast.success("Ajouté au journal"); setProduct(null); setScoreInfo(null); }
+    else { setProduct(null); setScoreInfo(null); }
   };
 
   const addAiToLog = async () => {
@@ -225,7 +305,7 @@ function ScanPage() {
       meta: { quality: aiResult.quality, confidence: aiResult.confidence, items: aiItems, grams: Math.round(t.grams) },
     });
     if (error) toast.error(error.message);
-    else { toast.success("Repas ajouté au journal"); setAiResult(null); setAiItems([]); setPhoto(null); }
+    else { setAiResult(null); setAiItems([]); setPhoto(null); }
   };
 
   return (
@@ -235,14 +315,59 @@ function ScanPage() {
         <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} onClick={() => setScanning(true)} className="rounded-2xl glass-card p-5 text-left hover:shadow-[var(--shadow-card)] transition group">
           <div className="size-11 rounded-xl stat-grad grid place-items-center text-primary-foreground mb-3 shadow-[var(--shadow-glow)]"><ScanLine className="size-5" /></div>
           <h2 className="font-display text-lg font-semibold">Scanner code-barres</h2>
-          <div className="text-xs text-muted-foreground mt-1">Base OpenFoodFacts · 3M+ produits</div>
+          <div className="text-xs text-muted-foreground mt-1">Catalogue mondial Open Food Facts · recherche instantanée</div>
         </motion.button>
         <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} onClick={() => fileRef.current?.click()} className="rounded-2xl glass-card p-5 text-left hover:shadow-[var(--shadow-card)] transition">
           <div className="size-11 rounded-xl bg-gradient-to-br from-fuchsia-500 to-purple-600 grid place-items-center text-white mb-3 shadow-[var(--shadow-glow)]"><Camera className="size-5" /></div>
           <h2 className="font-display text-lg font-semibold">Photo IA</h2>
           <div className="text-xs text-muted-foreground mt-1">Analyse vision · macros estimées</div>
-          <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} className="hidden" />
+          
         </motion.button>
+        <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} className="hidden" />
+      </div>
+      <div className="rounded-2xl glass-card p-4 mb-5 space-y-3">
+        <div className="flex items-center gap-2">
+          <Search className="size-4 text-primary" />
+          <div className="font-medium text-sm">Rechercher dans le catalogue alimentaire</div>
+          <span className="ml-auto text-[10px] text-muted-foreground">Open Food Facts</span>
+        </div>
+        <div className="flex gap-2">
+          <Input
+            value={productQuery}
+            onChange={(event) => setProductQuery(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void handleProductSearch(); } }}
+            placeholder="Ex. skyr nature, céréales, pâtes..."
+            aria-label="Rechercher un produit alimentaire"
+          />
+          <Button type="button" onClick={() => void handleProductSearch()} disabled={searchBusy || productQuery.trim().length < 2}>
+            {searchBusy ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+            <span className="ml-1 hidden sm:inline">Rechercher</span>
+          </Button>
+        </div>
+        {searchResults.length > 0 && <div className="space-y-2">
+          <div className="text-[11px] text-muted-foreground">{searchResults.length} résultats affichés · {searchCountExact ? "" : "au moins "}{searchCount.toLocaleString("fr-FR")} produits correspondent à cette recherche</div>
+          <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
+            {searchResults.map((item) => <button
+              type="button"
+              key={item.barcode}
+              onClick={() => selectSearchResult(item)}
+              className="w-full flex items-center gap-3 rounded-xl border border-border/70 p-2.5 text-left hover:bg-muted/40 transition"
+            >
+              {item.image_url ? <img src={item.image_url} alt="" className="size-12 rounded-lg object-cover bg-muted shrink-0" loading="lazy" /> : <div className="size-12 rounded-lg bg-muted shrink-0 grid place-items-center"><ScanLine className="size-4 opacity-40" /></div>}
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium truncate">{item.name}</span>
+                <span className="block text-[11px] text-muted-foreground truncate">{item.brand || "Marque non renseignée"} · {item.barcode}</span>
+                <span className="block text-[10px] text-muted-foreground">{Math.round(item.kcal)} kcal · P {item.protein_g.toFixed(1)} g · G {item.carbs_g.toFixed(1)} g · L {item.fat_g.toFixed(1)} g / 100 g</span>
+              </span>
+              <Plus className="size-4 text-primary shrink-0" />
+            </button>)}
+          </div>
+          {searchPageCount > 1 && <div className="flex items-center justify-between gap-2 pt-2">
+            <Button type="button" size="sm" variant="outline" disabled={searchBusy || searchPage <= 1} onClick={() => void handleProductSearch(searchPage - 1)}>Précédent</Button>
+            <span className="text-[11px] text-muted-foreground">Page {searchPage} / {searchPageCount}</span>
+            <Button type="button" size="sm" variant="outline" disabled={searchBusy || searchPage >= searchPageCount} onClick={() => void handleProductSearch(searchPage + 1)}>Suivant</Button>
+          </div>}
+        </div>}
       </div>
       <div className="flex items-center gap-3 mb-4">
         <span className="text-sm text-muted-foreground">Ajouter au repas :</span>

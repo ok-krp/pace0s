@@ -7,10 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { getAiPreferences, getAiProviderSettings as loadAiProviderSettings, saveAiPreferences, saveAiProviderSettingsFn, deleteAiProviderKeyFn, testAiProviderFn, listAiProviderModelsFn, BUILD_ADMIN_EMAIL } from "@/lib/ai-history.functions";
-import { getAiLocalSources, saveAiLocalSource } from "@/lib/ai-local-preferences.functions";
 import { DEFAULT_AI_PERMISSIONS, type AiPreferences, type AiProvider, type AiProviderSettings, type AgentType, type MemoryLevel } from "@/lib/ai-history.types";
 import { useAuth } from "@/hooks/use-auth";
-import { getLocalAiProfile, localAiSupported, setLocalAiEnabled } from "@/lib/local-ai";
+import { getLocalAiProfile, isLocalAiEnabled, localAiSupported, setLocalAiEnabled, testLocalAiConnection } from "@/lib/local-ai";
 
 const PERMISSION_LABELS = { profile: "Profil & objectifs", nutrition: "Nutrition", sport: "Sport", sleep: "Sommeil", water: "Hydratation", habits: "Habitudes", calendar: "Calendrier", work: "Travail", finance: "Finance" } as const;
 const PROVIDERS: Array<{ id: AiProvider; label: string }> = [{ id: "openai", label: "OpenAI" }, { id: "anthropic", label: "Anthropic" }, { id: "gemini", label: "Google Gemini" }, { id: "openrouter", label: "OpenRouter" }, { id: "custom", label: "API personnalisée" }];
@@ -31,8 +30,6 @@ export function AiSettings() {
   const deleteKey = useServerFn(deleteAiProviderKeyFn);
   const testProvider = useServerFn(testAiProviderFn);
   const listModels = useServerFn(listAiProviderModelsFn);
-  const loadLocal = useServerFn(getAiLocalSources);
-  const saveLocal = useServerFn(saveAiLocalSource);
   const [value, setValue] = useState<AiPreferences>({ memory_level: "limited", permissions: DEFAULT_AI_PERMISSIONS, confirm_actions: true });
   const [providers, setProviders] = useState<AiProviderSettings>(emptyProviderSettings());
   const [keys, setKeys] = useState<Record<AgentType, string>>({ coach: "", build: "" });
@@ -43,17 +40,18 @@ export function AiSettings() {
   const [modelOptions, setModelOptions] = useState<Record<AgentType, Array<{ id: string; name: string }>>>({ coach: [], build: [] });
 
   const refresh = async () => {
-    const [prefs, config, local] = await Promise.all([loadPreferences(), loadProviders(), loadLocal()]);
+    const [prefs, config] = await Promise.all([loadPreferences(), loadProviders()]);
     setValue(prefs);
+    // Ollama is bound to this device's loopback interface. Its enablement
+    // must not be stored in the account-wide ai_preferences row.
     setProviders({
       ...config,
-      coach: { ...config.coach, source: local.coach ? "local" : config.coach.source },
-      build: { ...config.build, source: local.build ? "local" : config.build.source },
+      coach: { ...config.coach, source: isLocalAiEnabled("coach") ? "local" : config.coach.source },
+      build: { ...config.build, source: isLocalAiEnabled("build") ? "local" : config.build.source },
     });
-    setLocalAiEnabled(local.coach);
   };
 
-  useEffect(() => { void refresh().catch(() => toast.error("Impossible de charger les préférences IA")); }, [loadPreferences, loadProviders, loadLocal]);
+  useEffect(() => { void refresh().catch(() => toast.error("Impossible de charger les préférences IA")); }, [loadPreferences, loadProviders]);
 
   const updateAgent = (agentType: AgentType, patch: Partial<AiProviderSettings["coach"]>) => {
     if (patch.source === "local") {
@@ -77,23 +75,32 @@ export function AiSettings() {
     setSaving(agentType);
     try {
       if (config.source === "local") {
-        if (!localAiSupported()) throw new Error("Ce navigateur ne peut pas exécuter l’IA locale. WebGPU est requis.");
-        await saveLocal({ data: { agentType, enabled: true } });
-        if (agentType === "coach") setLocalAiEnabled(true);
+        if (!localAiSupported()) throw new Error("Ce navigateur ne peut pas contacter le modèle local.");
+        const localTest = await testLocalAiConnection();
+        if (!localTest.ok) throw new Error(localTest.message);
+        setLocalAiEnabled(true, agentType);
       } else {
         await saveProvider({ data: { agentType, source: config.source, provider: config.provider, model: config.model, baseUrl: config.source === "byok" && config.provider === "custom" ? config.baseUrl || null : null, apiKey: config.source === "byok" ? keys[agentType] || null : null } });
-        if (agentType === "coach") setLocalAiEnabled(false);
+        setLocalAiEnabled(false, agentType);
       }
       setKeys((current) => ({ ...current, [agentType]: "" }));
       await refresh();
-      toast.success(`${agentType === "coach" ? "Coach IA" : "BUILD IA"} configuré`);
+
     } catch (error) { toast.error(error instanceof Error ? error.message : "Impossible d’enregistrer la configuration IA"); }
     finally { setSaving(null); }
   };
 
   const test = async (agentType: AgentType) => {
     const config = providers[agentType];
-    if (config.source === "local") { toast.success(localAiSupported() ? `✓ IA locale disponible (${getLocalAiProfile()})` : "IA locale indisponible sur ce navigateur"); return; }
+    if (config.source === "local") {
+      setTesting(agentType);
+      try {
+        const result = await testLocalAiConnection();
+        if (result.ok) toast.success(result.message);
+        else toast.error(result.message);
+      } finally { setTesting(null); }
+      return;
+    }
     setTesting(agentType);
     try {
       const result = await testProvider({ data: { provider: config.provider, model: config.model, baseUrl: config.provider === "custom" ? config.baseUrl || null : null, apiKey: keys[agentType] || null } });
@@ -139,10 +146,10 @@ function ProviderCard({ agentType, label, config, apiKey, showKey, modelOptions,
   return <div className="rounded-2xl glass-thin p-4 space-y-4">
     <div><div className="font-medium">{label}</div><div className="text-xs text-muted-foreground">Choisissez Cloud Pace, une clé API personnelle ou le modèle local.</div></div>
     <div className="grid sm:grid-cols-2 gap-3">
-      <label className="space-y-1.5"><span className="text-xs text-muted-foreground">Source IA</span><Select value={config.source} onValueChange={(source) => onChange({ source: source as "pace" | "byok" | "local" })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pace">Cloud — Pace IA</SelectItem><SelectItem value="byok">Cloud — ma clé API</SelectItem><SelectItem value="local">Local — navigateur / WebGPU</SelectItem></SelectContent></Select></label>
+      <label className="space-y-1.5"><span className="text-xs text-muted-foreground">Source IA</span><Select value={config.source} onValueChange={(source) => onChange({ source: source as "pace" | "byok" | "local" })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pace">Cloud — Pace IA</SelectItem><SelectItem value="byok">Cloud — ma clé API</SelectItem><SelectItem value="local">Local — Ollama sur cet appareil</SelectItem></SelectContent></Select></label>
       {config.source === "byok" && <label className="space-y-1.5"><span className="text-xs text-muted-foreground">Fournisseur</span><Select value={config.provider} onValueChange={(provider) => onChange({ provider: provider as AiProvider, model: "" })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{PROVIDERS.map((provider) => <SelectItem key={provider.id} value={provider.id}>{provider.label}</SelectItem>)}</SelectContent></Select></label>}
     </div>
-    {local && <div className="rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground"><Cpu className="inline size-3 mr-1" />Qwen s’exécute dans votre navigateur via WebGPU. Les conversations compatibles restent sur l’appareil. Les actions et images nécessitent le Cloud.</div>}
+    {local && <div className="rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground"><Cpu className="inline size-3 mr-1" />Ollama exécute Qwen localement sur votre ordinateur. Les conversations compatibles et la vision locale restent sur cet appareil ; aucun crédit Vercel AI Gateway n’est consommé.</div>}
     {config.source === "pace" && <div className="rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Pace IA utilise Google Gemini avec la clé serveur du projet.</div>}
     {config.source === "byok" && <>
       <label className="space-y-1.5 block"><span className="text-xs text-muted-foreground">Clé API</span><div className="relative"><Input type={showKey ? "text" : "password"} value={apiKey} onChange={(event) => onKeyChange(event.target.value)} placeholder={config.keyConfigured ? `•••••••••••••••••••••••• ····${config.keyLast4}` : "Collez votre clé API"} autoComplete="off" className="pr-10"/><button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" onClick={onToggleKey} aria-label={showKey ? "Masquer la clé" : "Afficher la clé"}>{showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div></label>

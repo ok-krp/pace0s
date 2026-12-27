@@ -1,0 +1,250 @@
+\set ON_ERROR_STOP on
+
+-- Disposable PostgreSQL contract test. This file must never target Supabase.
+CREATE SCHEMA IF NOT EXISTS auth;
+
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'anon') THEN
+    CREATE ROLE anon NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'authenticated') THEN
+    CREATE ROLE authenticated NOLOGIN;
+  END IF;
+END;
+$roles$;
+
+CREATE OR REPLACE FUNCTION auth.uid()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $function$
+  SELECT NULLIF(pg_catalog.current_setting('request.jwt.claim.sub', true), '')::uuid;
+$function$;
+
+CREATE TABLE IF NOT EXISTS public.user_state (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  key text NOT NULL,
+  value jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by text,
+  UNIQUE (user_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS public.food_log (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL,
+  log_date date NOT NULL,
+  name text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.legal_consent (
+  user_id uuid NOT NULL,
+  eula_version text NOT NULL,
+  privacy_version text NOT NULL,
+  opts jsonb NOT NULL,
+  consented_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.user_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.food_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.legal_consent ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS test_nutrition_consent_owner ON public.legal_consent;
+CREATE POLICY test_nutrition_consent_owner ON public.legal_consent
+  FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
+DROP POLICY IF EXISTS test_nutrition_state_owner ON public.user_state;
+DROP POLICY IF EXISTS test_nutrition_food_owner ON public.food_log;
+CREATE POLICY test_nutrition_state_owner ON public.user_state
+  FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
+CREATE POLICY test_nutrition_food_owner ON public.food_log
+  FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
+
+GRANT USAGE ON SCHEMA auth TO authenticated;
+GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.user_state TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.food_log TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.legal_consent TO authenticated;
+
+\ir ../supabase/migrations/20261219123000_clear_coach_ai_nutrition_day.sql
+
+INSERT INTO public.legal_consent(user_id, eula_version, privacy_version, opts, consented_at) VALUES
+  ('00000000-0000-4000-8000-000000000101', '2026-07-10', '2026-07-10', '{"sync_cloud":true}'::jsonb, '2026-12-19T12:00:00Z'),
+  ('00000000-0000-4000-8000-000000000102', '2026-07-10', '2026-07-10', '{"sync_cloud":true}'::jsonb, '2026-12-19T12:00:00Z');
+
+INSERT INTO public.food_log(id, user_id, log_date, name) VALUES
+  ('00000000-0000-4000-8000-000000002001', '00000000-0000-4000-8000-000000000101', '2026-12-19', 'Tartine Écolier'),
+  ('00000000-0000-4000-8000-000000002002', '00000000-0000-4000-8000-000000000101', '2026-12-19', 'Deuxième tartine'),
+  ('00000000-0000-4000-8000-000000002003', '00000000-0000-4000-8000-000000000101', '2026-12-18', 'Repas veille'),
+  ('00000000-0000-4000-8000-000000002010', '00000000-0000-4000-8000-000000000102', '2026-12-19', 'Repas autre compte');
+
+INSERT INTO public.user_state(user_id, key, value, updated_at, updated_by) VALUES
+  (
+    '00000000-0000-4000-8000-000000000101',
+    'pace.nutrition.items',
+    '{
+      "2026-12-19": [
+        {"id":"00000000-0000-4000-8000-000000002001","name":"Tartine Écolier"},
+        {"id":"00000000-0000-4000-8000-000000002002","name":"Deuxième tartine"},
+        {"id":"legacy-native-2026-12-19","name":"Ancienne entrée native"}
+      ],
+      "2026-12-18": [
+        {"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}
+      ]
+    }'::jsonb,
+    '2026-12-18T10:00:00Z',
+    'device-a'
+  ),
+  (
+    '00000000-0000-4000-8000-000000000101',
+    'pace.nutrition.totals',
+    '{
+      "2026-12-19":{"kcal":900,"p":30,"c":100,"f":20},
+      "2026-12-18":{"kcal":500,"p":20,"c":60,"f":15}
+    }'::jsonb,
+    '2026-12-18T10:00:00Z',
+    'device-a'
+  ),
+  (
+    '00000000-0000-4000-8000-000000000101',
+    'pace.nutrition.deleted_ids',
+    '{
+      "2026-12-19":["previously-deleted-id"],
+      "2026-12-18":["yesterday-deleted-id"]
+    }'::jsonb,
+    '2026-12-18T10:00:00Z',
+    'device-a'
+  ),
+  (
+    '00000000-0000-4000-8000-000000000102',
+    'pace.nutrition.items',
+    '{"2026-12-19":[{"id":"00000000-0000-4000-8000-000000002010","name":"Autre compte"}]}'::jsonb,
+    '2026-12-18T10:00:00Z',
+    'device-b'
+  );
+
+SET ROLE authenticated;
+
+DO $verify$
+DECLARE
+  v_user_a constant uuid := '00000000-0000-4000-8000-000000000101';
+  v_user_b constant uuid := '00000000-0000-4000-8000-000000000102';
+  v_today constant date := '2026-12-19';
+  v_result jsonb;
+  v_items jsonb;
+  v_totals jsonb;
+  v_tombstones jsonb;
+  v_updated_at timestamptz;
+BEGIN
+  PERFORM pg_catalog.set_config('request.jwt.claim.sub', v_user_a::text, true);
+
+  SELECT updated_at INTO v_updated_at
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.items';
+
+  v_result := public.clear_coach_ai_nutrition_day_v1(v_user_a, v_today);
+  IF v_result ->> 'log_date' <> '2026-12-19'
+     OR (v_result ->> 'deleted_count')::integer <> 2
+     OR (v_result ->> 'tombstoned_count')::integer <> 3
+     OR v_result ->> 'state_cleared' <> 'true' THEN
+    RAISE EXCEPTION 'Unexpected clear-day response: %', v_result;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.food_log
+    WHERE user_id = v_user_a AND log_date = v_today
+  ) THEN
+    RAISE EXCEPTION 'The requested day still has canonical food_log rows';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.food_log
+    WHERE user_id = v_user_a AND log_date = DATE '2026-12-18'
+  ) THEN
+    RAISE EXCEPTION 'A meal on another date was deleted';
+  END IF;
+
+  SELECT value INTO v_items
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.items';
+  IF v_items IS DISTINCT FROM
+    '{"2026-12-18":[{"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}]}'::jsonb THEN
+    RAISE EXCEPTION 'The items projection did not preserve exactly the other date: %', v_items;
+  END IF;
+
+  SELECT value INTO v_totals
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.totals';
+  IF v_totals IS DISTINCT FROM
+    '{"2026-12-18":{"kcal":500,"p":20,"c":60,"f":15}}'::jsonb THEN
+    RAISE EXCEPTION 'The totals projection did not preserve exactly the other date: %', v_totals;
+  END IF;
+
+  SELECT value INTO v_tombstones
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.deleted_ids';
+  IF NOT (v_tombstones -> '2026-12-19' ? '00000000-0000-4000-8000-000000002001')
+     OR NOT (v_tombstones -> '2026-12-19' ? '00000000-0000-4000-8000-000000002002')
+     OR NOT (v_tombstones -> '2026-12-19' ? 'legacy-native-2026-12-19')
+     OR NOT (v_tombstones -> '2026-12-19' ? 'previously-deleted-id')
+     OR NOT (v_tombstones -> '2026-12-18' ? 'yesterday-deleted-id') THEN
+    RAISE EXCEPTION 'Remote tombstones did not include deleted IDs while preserving prior dates: %', v_tombstones;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.user_state
+    WHERE user_id = v_user_a AND key = 'pace.nutrition.items'
+      AND updated_at > v_updated_at
+  ) THEN
+    RAISE EXCEPTION 'Clearing the items projection must advance its server version';
+  END IF;
+
+  -- Repeating a clear is idempotent and remains scoped to the same date.
+  v_result := public.clear_coach_ai_nutrition_day_v1(v_user_a, v_today);
+  IF (v_result ->> 'deleted_count')::integer <> 0 THEN
+    RAISE EXCEPTION 'A repeated clear should not delete additional canonical rows: %', v_result;
+  END IF;
+
+  -- The latest consent snapshot is authoritative for cloud deletion.
+  INSERT INTO public.legal_consent(user_id, eula_version, privacy_version, opts, consented_at)
+  VALUES (v_user_a, '2026-07-10', '2026-07-10', '{"sync_cloud":false}'::jsonb, '2026-12-19T13:00:00Z');
+  BEGIN
+    PERFORM public.clear_coach_ai_nutrition_day_v1(v_user_a, DATE '2026-12-18');
+    RAISE EXCEPTION 'Day deletion unexpectedly succeeded after cloud-sync consent was revoked';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.food_log
+    WHERE user_id = v_user_a AND log_date = DATE '2026-12-18'
+  ) THEN
+    RAISE EXCEPTION 'A refused deletion modified data after consent was revoked';
+  END IF;
+
+  -- A second account cannot invoke the RPC against the first account.
+  PERFORM pg_catalog.set_config('request.jwt.claim.sub', v_user_b::text, true);
+  BEGIN
+    PERFORM public.clear_coach_ai_nutrition_day_v1(v_user_a, v_today);
+    RAISE EXCEPTION 'Cross-account day deletion unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.food_log
+    WHERE user_id = v_user_b AND log_date = v_today
+  ) THEN
+    RAISE EXCEPTION 'Another account Nutrition data was modified';
+  END IF;
+END;
+$verify$;
+
+RESET ROLE;
+
+SELECT 'Nutrition day-delete migration integration test: PASS' AS result;

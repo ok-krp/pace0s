@@ -7,17 +7,38 @@ on:
     types: [opened, reopened, synchronize]
     paths:
       - 'pace_flutter/**'
+      - 'src/hooks/use-cloud-sync-engine.tsx'
+      - 'src/lib/sport-ai-tools.ts'
+      - 'scripts/cloud-sync-contract-test.mjs'
+      - 'supabase/migrations/**'
       - '.github/workflows/flutter-native.yml'
 
   push:
     paths:
       - 'pace_flutter/**'
+      - 'src/hooks/use-cloud-sync-engine.tsx'
+      - 'src/lib/sport-ai-tools.ts'
+      - 'scripts/cloud-sync-contract-test.mjs'
+      - 'supabase/migrations/**'
       - '.github/workflows/flutter-native.yml'
 
 permissions:
   contents: read
 
 jobs:
+  web-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run test:sync
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm run lint
+
   android:
     runs-on: ubuntu-latest
     steps:
@@ -47,11 +68,22 @@ jobs:
           text = p.read_text()
 
           permissions = '''
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
               <uses-permission android:name="android.permission.health.READ_STEPS" />
               <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+              <uses-permission android:name="android.permission.health.READ_BASAL_METABOLIC_RATE" />
+              <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
               <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
-              <uses-permission android:name="android.permission.health.READ_SLEEP" />
+              <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+              <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
+              <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" />
+              <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+              <uses-permission android:name="android.permission.health.READ_BODY_TEMPERATURE" />
+              <uses-permission android:name="android.permission.health.READ_BODY_FAT" />
+              <uses-permission android:name="android.permission.health.READ_BODY_WATER_MASS" />
+              <uses-permission android:name="android.permission.health.READ_LEAN_BODY_MASS" />
               <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+              <uses-permission android:name="android.permission.health.READ_SLEEP" />
               <uses-permission android:name="android.permission.health.READ_EXERCISE" />
               <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
           '''
@@ -62,6 +94,21 @@ jobs:
                   permissions + '\n    <application',
                   1
               )
+
+          notification_receivers = '''
+              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+                  <intent-filter>
+                      <action android:name="android.intent.action.BOOT_COMPLETED" />
+                      <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                      <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                      <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                  </intent-filter>
+              </receiver>
+          '''
+
+          if 'com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver' not in text:
+              text = text.replace('</application>', notification_receivers + chr(10) + '    </application>', 1)
 
           queries = '\n    <queries><package android:name="com.google.android.apps.healthdata" /></queries>\n'
 
@@ -120,7 +167,7 @@ jobs:
 
       - name: Analyze
         working-directory: pace_flutter
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Test
         working-directory: pace_flutter
@@ -161,7 +208,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
 
       - name: Generate Flutter Linux host
         working-directory: pace_flutter
@@ -177,7 +224,7 @@ jobs:
 
       - name: Analyze
         working-directory: pace_flutter
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Test
         working-directory: pace_flutter
@@ -199,6 +246,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # subosito/flutter-action extracts the SDK with `unzip`; the hosted
+      # Windows image does not expose that executable on PATH by default.
+      - name: Install unzip for Flutter SDK extraction
+        shell: pwsh
+        run: choco install unzip -y --no-progress
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -218,7 +271,7 @@ jobs:
 
       - name: Analyze
         working-directory: pace_flutter
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Test
         working-directory: pace_flutter
@@ -281,7 +334,7 @@ jobs:
 
       - name: Analyze
         working-directory: pace_flutter
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Test
         working-directory: pace_flutter

@@ -11,16 +11,19 @@
     "start": "node .output/server/index.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:sync": "node scripts/cloud-sync-contract-test.mjs",
+    "test:sync": "node scripts/sport-exercise-picker-scroll-contract-test.mjs && node --experimental-strip-types scripts/nutrition-sanitize-test.mjs && node scripts/cloud-sync-contract-test.mjs && node scripts/health-e2ee-realtime-contract-test.mjs && node scripts/health-e2ee-pairing-protocol-test.mjs && node --experimental-strip-types scripts/account-scope-test.mjs && node scripts/local-ai-contract-test.mjs && node scripts/test-ai-byok-policy.mjs && node scripts/image-optimization-contract-test.mjs && node scripts/coach-food-write-contract-test.mjs && node --experimental-strip-types scripts/local-ai-network-test.mjs",
     "test:byok": "node scripts/test-ai-byok-policy.mjs",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:health-e2ee": "node --experimental-strip-types scripts/health-e2ee-protocol-test.mjs",
+    "test:health-e2ee-realtime": "node scripts/health-e2ee-realtime-contract-test.mjs",
+    "test:local-ai": "node scripts/local-ai-contract-test.mjs"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.10",
-    "@ai-sdk/google": "^4.0.49",
-    "@ai-sdk/openai": "^4.0.27",
-    "@ai-sdk/openai-compatible": "^3.0.6",
-    "@ai-sdk/react": "^4.0.51",
+    "@ai-sdk/anthropic": "4.0.56",
+    "@ai-sdk/google": "4.0.74",
+    "@ai-sdk/openai": "4.0.69",
+    "@ai-sdk/openai-compatible": "3.0.51",
+    "@ai-sdk/react": "4.0.108",
     "@huggingface/transformers": "4.2.0",
     "@hookform/resolvers": "^5.2.2",
     "@radix-ui/react-accordion": "^1.2.12",
@@ -52,10 +55,10 @@
     "@supabase/supabase-js": "^2.110.1",
     "@tailwindcss/vite": "^4.2.1",
     "@tanstack/react-query": "^5.101.1",
-    "@tanstack/react-router": "^1.170.16",
-    "@tanstack/react-start": "^1.168.26",
-    "@tanstack/router-plugin": "^1.168.18",
-    "ai": "7.0.18",
+    "@tanstack/react-router": "1.170.41",
+    "@tanstack/react-start": "1.168.60",
+    "@tanstack/router-plugin": "1.168.40",
+    "ai": "7.0.105",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -79,7 +82,11 @@
     "tw-animate-css": "^1.3.4",
     "vaul": "^1.1.2",
     "vite-tsconfig-paths": "^6.0.2",
-    "zod": "^3.24.2"
+    "zod": "^3.24.2",
+    "bip39": "^3.1.0",
+    "@capacitor/android": "^8.5.2",
+    "@capacitor/core": "^8.5.2",
+    "@capgo/capacitor-health": "^8.11.2"
   },
   "optionalDependencies": {
     "@rolldown/binding-linux-x64-gnu": "1.0.3"
@@ -100,6 +107,7 @@
     "prettier": "^3.7.3",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
-    "vite": "^8.0.16"
+    "vite": "^8.0.16",
+    "@capacitor/cli": "^8.5.2"
   }
 }

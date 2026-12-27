@@ -67,6 +67,17 @@ type StoredProgram = { id: string; items: StoredProgramItem[]; [key: string]: un
 type DomainRecord = { version: 1; updatedAt: string; mutationId: string; value: unknown };
 type LocalWriteDetail = { key: string; value: unknown; updatedAt: string; mutationId: string };
 
+export function notifyLocalWrite(key: string, value: unknown) {
+  if (typeof window === "undefined" || !key.startsWith(NEW_PREFIX) || key.startsWith("pace.__")) return;
+  const updatedAt = new Date().toISOString();
+  const mutationId = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${updatedAt}-${Math.random()}`;
+  window.dispatchEvent(new CustomEvent<LocalWriteDetail>(LOCAL_WRITE_EVENT, {
+    detail: { key, value, updatedAt, mutationId },
+  }));
+}
+
 function syncLatestOverloadRowsToTraining(value: unknown) {
   if (typeof window === "undefined" || !value || typeof value !== "object" || Array.isArray(value)) return;
   try {
@@ -80,12 +91,10 @@ function syncLatestOverloadRowsToTraining(value: unknown) {
     let programsChanged = false;
     for (const [exerciseId, rows] of Object.entries(overload)) {
       if (!Array.isArray(rows)) continue;
-      const latest = rows
-        .filter((row) => row?.source === "manual" && Number.isFinite(Date.parse(row.date ?? "")))
-        .reduce<StoredOverloadRow | null>((current, row) => {
-          if (!current) return row;
-          return Date.parse(row.date ?? "") > Date.parse(current.date ?? "") ? row : current;
-        }, null);
+      const latest = rows.filter((row) => row?.source === "manual" && Number.isFinite(Date.parse(row.date ?? ""))).reduce<StoredOverloadRow | null>((current, row) => {
+        if (!current) return row;
+        return Date.parse(row.date ?? "") > Date.parse(current.date ?? "") ? row : current;
+      }, null);
       if (!latest) continue;
       const weight = Number(latest.weight ?? 0), reps = Number(latest.reps ?? 0), sets = Number(latest.sets ?? 0);
       if (![weight, reps, sets].every(Number.isFinite)) continue;
@@ -132,21 +141,49 @@ function applyRemoteDomainRecord(domain: string, value: unknown, updatedAt: stri
   } catch {}
 }
 
+function mergeRecipeCustomRemote(value: unknown, localValue?: unknown): unknown[] | null {
+  if (!Array.isArray(value)) return null;
+  try {
+    const rawLocal = localValue !== undefined ? localValue : localStorage.getItem("pace.recipes.custom");
+    const local = typeof rawLocal === "string" ? JSON.parse(rawLocal) : rawLocal ?? [];
+    if (!Array.isArray(local)) return value;
+    const byId = new Map<string, unknown>();
+    for (const item of local) {
+      if (item && typeof item === "object" && typeof (item as Record<string, unknown>).id === "string") byId.set((item as Record<string, unknown>).id as string, item);
+    }
+    const merged = [...value];
+    const remoteIds = new Set<string>();
+    for (const item of value) {
+      if (item && typeof item === "object" && typeof (item as Record<string, unknown>).id === "string") remoteIds.add((item as Record<string, unknown>).id as string);
+    }
+    for (const [id, item] of byId) if (!remoteIds.has(id)) merged.push(item);
+    return merged;
+  } catch { return value; }
+}
+
+function hasCompatibleTopLevelShape<T>(parsed: unknown, initial: T): parsed is T {
+  if (Array.isArray(initial)) return Array.isArray(parsed);
+  if (initial !== null && typeof initial === "object") return !!parsed && typeof parsed === "object" && !Array.isArray(parsed);
+  return typeof parsed === typeof initial;
+}
+
 export function useLocalState<T>(key: string, initial: T): [T, (v: T | ((p: T) => T)) => void] {
   const [value, setValue] = useState<T>(initial);
   const [loaded, setLoaded] = useState(false);
   const valueRef = useRef<T>(initial);
   const hydratedRef = useRef(false);
   const suppressPersistRef = useRef(false);
-
-  useEffect(() => {
-    hydratedRef.current = false;
-    suppressPersistRef.current = false;
-  }, [key]);
+  useEffect(() => { hydratedRef.current = false; suppressPersistRef.current = false; }, [key]);
   useEffect(() => {
     try {
       const raw = localStorage.getItem(key);
-      if (raw !== null) { const parsed = JSON.parse(raw) as T; valueRef.current = parsed; setValue(parsed); }
+      if (raw !== null) {
+        const parsed: unknown = JSON.parse(raw);
+        if (hasCompatibleTopLevelShape(parsed, initial)) {
+          valueRef.current = parsed as T;
+          setValue(parsed as T);
+        }
+      }
     } catch {}
     setLoaded(true);
   }, [key]);
@@ -156,73 +193,79 @@ export function useLocalState<T>(key: string, initial: T): [T, (v: T | ((p: T) =
     if (suppressPersistRef.current) { suppressPersistRef.current = false; return; }
     if (!hydratedRef.current) { hydratedRef.current = true; return; }
     try {
-      const serialized = JSON.stringify(value);
-      const previous = localStorage.getItem(key);
-      if (previous === serialized) return;
+      const serialized = JSON.stringify(value); const previous = localStorage.getItem(key); if (previous === serialized) return;
       localStorage.setItem(key, serialized);
       if (key === "pace.sport.overload") syncLatestOverloadRowsToTraining(value);
-      const updatedAt = new Date().toISOString();
-      const mutationId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${updatedAt}-${Math.random()}`;
+      const updatedAt = new Date().toISOString(); const mutationId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${updatedAt}-${Math.random()}`;
       window.dispatchEvent(new CustomEvent<LocalWriteDetail>(LOCAL_WRITE_EVENT, { detail: { key, value, updatedAt, mutationId } }));
     } catch {}
   }, [key, value, loaded]);
-
   useEffect(() => {
     const onRemote = (e: Event) => {
       const detail = (e as CustomEvent<{ key: string; value: unknown }>).detail;
       if (!detail || detail.key !== key) return;
       suppressPersistRef.current = true;
-      valueRef.current = detail.value as T;
-      setValue(detail.value as T);
+      const next = key === "pace.recipes.custom" ? mergeRecipeCustomRemote(detail.value, valueRef.current) : detail.value;
+      if (!hasCompatibleTopLevelShape(next, initial)) return;
+      valueRef.current = next as T;
+      setValue(next as T);
     };
     window.addEventListener(REMOTE_WRITE_EVENT, onRemote);
     return () => window.removeEventListener(REMOTE_WRITE_EVENT, onRemote);
   }, [key]);
-
   const set = useCallback((next: T | ((p: T) => T)) => {
     const resolved = typeof next === "function" ? (next as (p: T) => T)(valueRef.current) : next;
     valueRef.current = resolved;
+    if (key === "pace.recipes.custom" && typeof window !== "undefined") {
+      try {
+        localStorage.setItem(key, JSON.stringify(resolved));
+        const updatedAt = new Date().toISOString();
+        const mutationId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${updatedAt}-${Math.random()}`;
+        window.dispatchEvent(new CustomEvent<LocalWriteDetail>(LOCAL_WRITE_EVENT, { detail: { key, value: resolved, updatedAt, mutationId } }));
+      } catch {}
+    }
     setValue(resolved);
-  }, []);
+  }, [key]);
   return [value, set];
 }
 
+function canonicalDomainFromRemoteKey(key: string): string | null {
+  if (!key.startsWith("pace.domain.")) return null;
+  let domain = key.slice("pace.domain.".length);
+  while (domain.startsWith("domain.")) domain = domain.slice("domain.".length);
+  return domain || null;
+}
+
 export function applyRemoteWrite(key: string, value: unknown, updatedAt?: string) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+  const safeValue = key === "pace.recipes.custom" ? mergeRecipeCustomRemote(value) ?? value : value;
+  const canonicalDomain = canonicalDomainFromRemoteKey(key);
+  const storageKey = canonicalDomain ? `pace.domain.${canonicalDomain}` : key;
+  try { localStorage.setItem(storageKey, JSON.stringify(safeValue)); } catch {}
+  // Workout overload history is the canonical synced source; re-derive the
+  // local exercise/program defaults on every device when a remote snapshot
+  // arrives, without emitting a new local mutation.
+  if (key === "pace.sport.overload") syncLatestOverloadRowsToTraining(safeValue);
   if (updatedAt) {
-    if (key.startsWith("pace.domain.")) applyRemoteDomainRecord(key.slice("pace.domain.".length), value, updatedAt);
-    else if (key.startsWith(NEW_PREFIX)) applyRemoteDomainRecord(key.slice(NEW_PREFIX.length), value, updatedAt);
+    if (canonicalDomain) applyRemoteDomainRecord(canonicalDomain, safeValue, updatedAt);
+    else if (key.startsWith(NEW_PREFIX)) {
+      const domain = key.slice(NEW_PREFIX.length);
+      if (domain && !domain.startsWith("domain.")) applyRemoteDomainRecord(domain, safeValue, updatedAt);
+    } else if (key.startsWith("pace.") && !key.startsWith("pace.__")) {
+      // Keep the domain-backed representation in lockstep with the raw key.
+      // This is required for useDomainState to observe realtime user_state writes.
+      const domain = key.slice("pace.".length);
+      if (domain && !domain.startsWith("domain.")) applyRemoteDomainRecord(domain, safeValue, updatedAt);
+    }
   }
-  window.dispatchEvent(new CustomEvent(REMOTE_WRITE_EVENT, { detail: { key, value } }));
+  window.dispatchEvent(new CustomEvent(REMOTE_WRITE_EVENT, { detail: { key: canonicalDomain ? storageKey : key, value: safeValue, updatedAt } }));
 }
 
 export function onLocalWrite(handler: (key: string, value: unknown, updatedAt?: string, mutationId?: string) => void): () => void {
-  const listener = (e: Event) => {
-    const detail = (e as CustomEvent<LocalWriteDetail>).detail;
-    if (detail) handler(detail.key, detail.value, detail.updatedAt, detail.mutationId);
-  };
-  window.addEventListener(LOCAL_WRITE_EVENT, listener);
-  return () => window.removeEventListener(LOCAL_WRITE_EVENT, listener);
+  const listener = (e: Event) => { const detail = (e as CustomEvent<LocalWriteDetail>).detail; if (detail) handler(detail.key, detail.value, detail.updatedAt, detail.mutationId); };
+  window.addEventListener(LOCAL_WRITE_EVENT, listener); return () => window.removeEventListener(LOCAL_WRITE_EVENT, listener);
 }
 
-export const todayKey = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-export function lastNDays(n: number): string[] {
-  const out: string[] = []; const d = new Date();
-  for (let i = n - 1; i >= 0; i--) { const x = new Date(d); x.setDate(d.getDate() - i); out.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`); }
-  return out;
-}
-
-function parseLocalDate(iso: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!match) return new Date(iso);
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-}
-
-export function fmtDay(iso: string) {
-  const d = parseLocalDate(iso);
-  return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" });
-}
+export const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export function lastNDays(n: number): string[] { const out: string[] = []; const d = new Date(); for (let i = n - 1; i >= 0; i--) { const x = new Date(d); x.setDate(d.getDate() - i); out.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`); } return out; }
+function parseLocalDate(iso: string) { const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso); if (!match) return new Date(iso); return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])); }
+export function fmtDay(iso: string) { const d = parseLocalDate(iso); return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" }); }

@@ -3,9 +3,13 @@ import { createClient } from "@supabase/supabase-js";
 import type { PaceDatabase } from "./pace-database";
 
 function createSupabaseClient() {
-  const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+  // Browser-safe Supabase configuration: publishable keys are intended for public clients.
+  // Use only explicitly configured browser-safe Supabase endpoint and publishable-key variables.
+  const SUPABASE_URL =
+    import.meta.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const SUPABASE_PUBLISHABLE_KEY =
-    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY;
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     const missing = [
@@ -34,3 +38,16 @@ export const supabase = new Proxy({} as ReturnType<typeof createSupabaseClient>,
     return Reflect.get(_supabase, prop, receiver);
   },
 });
+
+// Pace's Supabase project rejects public Realtime channels. Keep this
+// invariant in one place so subscriptions cannot silently omit it.
+type RealtimeChannelOptions = NonNullable<Parameters<typeof supabase.channel>[1]>;
+export function createPrivateRealtimeChannel(
+  topic: string,
+  options: Partial<RealtimeChannelOptions> = {},
+) {
+  return supabase.channel(topic, {
+    ...options,
+    config: { ...options.config, private: true },
+  });
+}

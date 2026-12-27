@@ -12,6 +12,25 @@ class ShoppingPage extends StatefulWidget {
 }
 
 class _ShoppingPageState extends State<ShoppingPage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.localStore.addChangeListener(_onLocalStoreChange);
+  }
+
+  @override
+  void dispose() {
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
+    super.dispose();
+  }
+
+  void _onLocalStoreChange(String key) {
+    if (!mounted) return;
+    if (key == '*' || key == 'pace.shopping') {
+      setState(() {});
+    }
+  }
+
   List<Map<String, dynamic>> _items() {
     final raw = widget.localStore.read('pace.shopping');
     if (raw is! List) return [];

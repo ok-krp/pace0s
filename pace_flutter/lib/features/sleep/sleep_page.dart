@@ -12,6 +12,25 @@ class SleepPage extends StatefulWidget {
 }
 
 class _SleepPageState extends State<SleepPage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.localStore.addChangeListener(_onLocalStoreChange);
+  }
+
+  @override
+  void dispose() {
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
+    super.dispose();
+  }
+
+  void _onLocalStoreChange(String key) {
+    if (!mounted) return;
+    if (key == '*' || key == 'pace.sleep') {
+      setState(() {});
+    }
+  }
+
   String _day(DateTime date) => '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
   Map<String, dynamic> _data() {

@@ -1,0 +1,792 @@
+/* Pace Signal — light, rounded visual system. */
+[data-visual-theme="signal"] {
+  color-scheme: light;
+  --background:#f6f7f9; --foreground:#15171a; --surface:#fff; --surface-elevated:#fff;
+  --card:rgb(255 255 255/.88); --card-foreground:#15171a; --popover:#fff; --popover-foreground:#15171a;
+  --primary:oklch(.43 0 0); --primary-foreground:#fff; --secondary:#eef0f3; --secondary-foreground:#202328;
+  --muted:#eef0f3; --muted-foreground:#69707a; --accent:#e9edf1; --accent-foreground:#17191c;
+  --destructive:oklch(.58 .19 25); --destructive-foreground:#fff; --success:oklch(.55 .15 155); --warning:oklch(.65 .15 82);
+  --border:rgb(15 23 42/.10); --input:rgb(15 23 42/.08); --ring:oklch(.55 0 0);
+  --chart-1:oklch(.43 0 0); --chart-2:oklch(.56 0 0); --chart-3:oklch(.68 0 0); --chart-4:oklch(.78 0 0); --chart-5:oklch(.88 0 0);
+  --sidebar:#fff; --sidebar-foreground:#202328; --sidebar-primary:var(--primary); --sidebar-primary-foreground:var(--primary-foreground);
+  --sidebar-accent:#f1f3f5; --sidebar-accent-foreground:#202328; --sidebar-border:rgb(15 23 42/.08); --sidebar-ring:var(--ring);
+  --glass-tint:255 255 255; --glass-tint-base:.72; --glass-tint-strength:.72; --glass-blur:18px; --glass-blur-thin:14px;
+  --glass-saturate:115%; --glass-radius:20px; --glass-radius-sm:14px; --glass-edge:.10; --glass-sheen:0;
+  --glass-elev-1:0 6px 22px -16px rgb(15 23 42/.25); --glass-elev-2:0 12px 32px -20px rgb(15 23 42/.28); --glass-elev-3:0 18px 45px -24px rgb(15 23 42/.30);
+  --wallpaper:#f6f7f9; --radius:20px; --radius-sm:10px; --radius-md:14px; --radius-lg:16px; --radius-xl:20px; --radius-2xl:24px; --radius-3xl:28px;
+}
+[data-visual-theme="signal"] body,[data-visual-theme="signal"] h1,[data-visual-theme="signal"] h2,[data-visual-theme="signal"] h3,[data-visual-theme="signal"] h4,[data-visual-theme="signal"] h5,[data-visual-theme="signal"] .font-display { font-family:Inter,ui-sans-serif,system-ui,sans-serif; }
+[data-visual-theme="signal"] body{letter-spacing:.002em;color:#111315!important}
+[data-visual-theme="signal"] .text-foreground,[data-visual-theme="signal"] .text-muted-foreground,[data-visual-theme="signal"] .text-card-foreground,[data-visual-theme="signal"] [class*="text-muted"]{color:#111315!important}
+[data-visual-theme="signal"] .text-white{color:#111315!important}
+[data-visual-theme="signal"] [data-nav-slot]{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:none}
+[data-visual-theme="signal"] [data-nav-slot] *{pointer-events:none}
+[data-visual-theme="signal"] body{letter-spacing:.002em}
+[data-visual-theme="signal"] h1,[data-visual-theme="signal"] h2,[data-visual-theme="signal"] h3,[data-visual-theme="signal"] h4,[data-visual-theme="signal"] h5,[data-visual-theme="signal"] .font-display{letter-spacing:-.028em}
+[data-visual-theme="signal"] .pace-bg{background:transparent!important;filter:none!important}
+[data-visual-theme="signal"] .pace-bg::before{background:var(--wallpaper)!important;background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important;filter:none!important}
+[data-visual-theme="signal"] .pace-bg::before{opacity:1!important}
+[data-visual-theme="signal"] .glass-card,[data-visual-theme="signal"] [class*="glass-card"],[data-visual-theme="signal"] .glass-thin,[data-visual-theme="signal"] .glass-icon,[data-visual-theme="signal"] [data-slot="card"],[data-visual-theme="signal"] [class*="bg-card"],[data-visual-theme="signal"] [class*="bg-popover"]{
+ background:rgb(255 255 255/.88)!important;border:1px solid rgb(15 23 42/.10)!important;backdrop-filter:blur(18px) saturate(115%)!important;-webkit-backdrop-filter:blur(18px) saturate(115%)!important;border-radius:var(--radius)!important;box-shadow:var(--glass-elev-2)!important;
+}
+[data-visual-theme="signal"] [class*="bg-white"]{background-color:#fff!important}
+[data-visual-theme="signal"] aside,[data-visual-theme="signal"] header{background:rgb(255 255 255/.90)!important;border:1px solid rgb(15 23 42/.10)!important;box-shadow:var(--glass-elev-2)!important;border-radius:var(--radius-2xl)!important}
+[data-visual-theme="signal"] nav a{border-left:0!important;background:transparent;color:var(--muted-foreground);border-radius:var(--radius-md)!important;transition:color 120ms ease,background-color 120ms ease}
+[data-visual-theme="signal"] nav a:hover{background:#eef0f3!important;color:#17191c!important}
+[data-visual-theme="signal"] nav a[aria-current="page"],[data-visual-theme="signal"] nav a[data-active="true"]{background:#e8ebef!important;color:#111315!important;border-left:0!important;border-radius:var(--radius-md)!important}
+[data-visual-theme="signal"] .text-7xl,[data-visual-theme="signal"] .text-6xl,[data-visual-theme="signal"] .text-5xl,[data-visual-theme="signal"] .text-4xl,[data-visual-theme="signal"] .text-3xl{font-weight:300!important;letter-spacing:-.055em}
+[data-visual-theme="signal"] .text-xs{letter-spacing:.01em}
+[data-visual-theme="signal"] [class*="h-1"]{border-radius:999px!important}
+[data-visual-theme="signal"] input,[data-visual-theme="signal"] textarea,[data-visual-theme="signal"] select{background:#fff!important;border:1px solid rgb(15 23 42/.10)!important;border-radius:var(--radius-md)!important;box-shadow:none!important}
+[data-visual-theme="signal"] input::placeholder,[data-visual-theme="signal"] textarea::placeholder{color:#8a919b}
+[data-visual-theme="signal"] button,[data-visual-theme="signal"] [role="button"]{border-radius:var(--radius-md)!important;box-shadow:none!important;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}
+[data-visual-theme="signal"] button:hover:not(:disabled),[data-visual-theme="signal"] [role="button"]:hover:not([aria-disabled="true"]){background:#eef0f3!important}
+[data-visual-theme="signal"] [role="dialog"],[data-visual-theme="signal"] [data-radix-popper-content-wrapper] > *,[data-visual-theme="signal"] [data-side]{border-radius:var(--radius-2xl)!important}
+[data-visual-theme="signal"] [role="dialog"]{background:#fff!important;border:1px solid rgb(15 23 42/.10)!important;box-shadow:var(--glass-elev-3)!important}
+[data-visual-theme="signal"] [class*="badge"],[data-visual-theme="signal"] [class*="Badge"]{border:1px solid rgb(15 23 42/.10)!important;background:#f0f2f4!important;border-radius:999px!important}
+[data-visual-theme="signal"] table{border-collapse:separate;border-spacing:0;overflow:hidden;border-radius:var(--radius)!important;border:1px solid rgb(15 23 42/.08)}
+[data-visual-theme="signal"] th{background:#f1f3f5;color:#69707a;font-size:.68rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+[data-visual-theme="signal"] th,[data-visual-theme="signal"] td{border-bottom:1px solid rgb(15 23 42/.08)!important}
+[data-visual-theme="signal"] tr:hover>td{background:#f8f9fa!important}
+[data-visual-theme="signal"] ::-webkit-scrollbar{width:7px;height:7px}
+[data-visual-theme="signal"] ::-webkit-scrollbar-track{background:transparent}
+[data-visual-theme="signal"] ::-webkit-scrollbar-thumb{background:rgb(15 23 42/.18);border:2px solid transparent;background-clip:padding-box;border-radius:999px}
+
+/* ================================================================
+   Pace Glass — legacy implementation kept as annotation.
+   Nothing is deleted: the previous Glass implementation remains below
+   as commented source for rollback/reference.
+   ================================================================ */
+/*
+/ * ================================================================
+   Pace Glass — third visual theme
+   Premium dark glass / frosted surfaces. Scoped exclusively to
+   data-visual-theme="glass"; default Pace and Signal remain intact.
+   ================================================================ * /
+[data-visual-theme="glass"] {
+  color-scheme: dark;
+  --background: oklch(0.095 0.018 255);
+  --foreground: oklch(0.96 0.008 255);
+  --card: oklch(0.18 0.025 255 / 0.34);
+  --card-foreground: oklch(0.96 0.008 255);
+  --popover: oklch(0.16 0.025 255 / 0.68);
+  --popover-foreground: oklch(0.96 0.008 255);
+  --primary: oklch(0.78 0.10 225);
+  --primary-foreground: oklch(0.12 0.02 255);
+  --secondary: oklch(0.22 0.025 255 / 0.38);
+  --secondary-foreground: oklch(0.94 0.008 255);
+  --muted: oklch(0.20 0.02 255 / 0.32);
+  --muted-foreground: oklch(0.68 0.012 255);
+  --accent: oklch(0.25 0.03 255 / 0.42);
+  --accent-foreground: oklch(0.96 0.008 255);
+  --border: oklch(1 0 0 / 0.11);
+  --input: oklch(0.16 0.02 255 / 0.48);
+  --ring: oklch(0.78 0.10 225);
+  --sidebar: oklch(0.11 0.02 255 / 0.55);
+  --sidebar-foreground: oklch(0.94 0.008 255);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(1 0 0 / 0.07);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: oklch(1 0 0 / 0.10);
+  --sidebar-ring: var(--ring);
+  --glass-tint: 255 255 255;
+  --glass-tint-base: 0.055;
+  --glass-tint-strength: var(--glass-tint-base);
+  --glass-blur: 24px;
+  --glass-blur-thin: 14px;
+  --glass-saturate: 145%;
+  --glass-radius: 24px;
+  --glass-radius-sm: 16px;
+  --glass-edge: 0.12;
+  --glass-sheen: 1;
+  --glass-elev-1: 0 1px 0 oklch(1 0 0 / 0.10), 0 8px 30px -20px oklch(0 0 0 / 0.80);
+  --glass-elev-2: 0 1px 0 oklch(1 0 0 / 0.10), 0 18px 50px -28px oklch(0 0 0 / 0.88);
+  --glass-elev-3: 0 1px 0 oklch(1 0 0 / 0.13), 0 28px 70px -32px oklch(0 0 0 / 0.92);
+  --wallpaper: radial-gradient(900px 600px at 10% -5%, oklch(0.55 0.10 225 / 0.18), transparent 62%), radial-gradient(900px 700px at 95% 5%, oklch(0.48 0.08 285 / 0.14), transparent 64%), radial-gradient(800px 600px at 50% 110%, oklch(0.45 0.08 195 / 0.10), transparent 65%), linear-gradient(180deg, oklch(0.085 0.018 255), oklch(0.12 0.022 255));
+}
+
+[data-visual-theme="glass"] body,
+[data-visual-theme="glass"] h1,
+[data-visual-theme="glass"] h2,
+[data-visual-theme="glass"] h3,
+[data-visual-theme="glass"] h4,
+[data-visual-theme="glass"] h5,
+[data-visual-theme="glass"] .font-display {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+[data-visual-theme="glass"] .pace-bg,
+[data-visual-theme="glass"] .pace-bg::before {
+  background: var(--wallpaper) !important;
+  background-size: cover !important;
+}
+[data-visual-theme="glass"] .pace-bg::before { opacity: 1; }
+
+/ * Shared existing cards become the GlassCard material. * /
+[data-visual-theme="glass"] .glass-card,
+[data-visual-theme="glass"] [class*="glass-card"],
+[data-visual-theme="glass"] .glass-thin,
+[data-visual-theme="glass"] .glass-icon,
+[data-visual-theme="glass"] [data-slot="card"] {
+  background: oklch(1 0 0 / 0.055) !important;
+  border: 1px solid oklch(1 0 0 / 0.12) !important;
+  backdrop-filter: blur(24px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(145%) !important;
+  box-shadow: var(--glass-elev-2) !important;
+  border-radius: 24px !important;
+}
+[data-visual-theme="glass"] .glass-card::before,
+[data-visual-theme="glass"] [class*="glass-card"]::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  inset: 0 0 auto !important;
+  height: 1px !important;
+  background: linear-gradient(90deg, transparent, oklch(1 0 0 / 0.28), transparent) !important;
+  pointer-events: none !important;
+}
+[data-visual-theme="glass"] .glass-card:hover,
+[data-visual-theme="glass"] .glass-thin:hover {
+  border-color: oklch(1 0 0 / 0.18) !important;
+  background: oklch(1 0 0 / 0.075) !important;
+}
+[data-visual-theme="glass"] .glass-thin,
+[data-visual-theme="glass"] .glass-icon {
+  background: oklch(1 0 0 / 0.045) !important;
+  backdrop-filter: blur(16px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--glass-elev-1) !important;
+}
+
+/ * Existing Button component = GlassButton system. * /
+[data-visual-theme="glass"] button,
+[data-visual-theme="glass"] [role="button"] {
+  border-radius: 14px;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, filter 180ms ease;
+}
+[data-visual-theme="glass"] button:hover:not(:disabled),
+[data-visual-theme="glass"] [role="button"]:hover:not([aria-disabled="true"]) {
+  filter: brightness(1.08);
+}
+[data-visual-theme="glass"] button:active,
+[data-visual-theme="glass"] [role="button"]:active { transform: none !important; }
+[data-visual-theme="glass"] button.bg-primary,
+[data-visual-theme="glass"] [class*="bg-primary"] {
+  background: oklch(0.78 0.10 225 / 0.82) !important;
+  color: var(--primary-foreground) !important;
+  border: 1px solid oklch(1 0 0 / 0.20) !important;
+  backdrop-filter: blur(14px) saturate(145%) !important;
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.28), 0 10px 30px -18px oklch(0.78 0.10 225 / 0.65) !important;
+}
+[data-visual-theme="glass"] button.glass-thin,
+[data-visual-theme="glass"] button[data-variant="outline"],
+[data-visual-theme="glass"] button[data-variant="secondary"] {
+  background: oklch(1 0 0 / 0.065) !important;
+  color: var(--foreground) !important;
+  border: 1px solid oklch(1 0 0 / 0.12) !important;
+  backdrop-filter: blur(14px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(140%) !important;
+  box-shadow: var(--glass-elev-1) !important;
+}
+[data-visual-theme="glass"] input,
+[data-visual-theme="glass"] textarea,
+[data-visual-theme="glass"] select {
+  background: oklch(0 0 0 / 0.16) !important;
+  border: 1px solid oklch(1 0 0 / 0.12) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  border-radius: 14px !important;
+}
+[data-visual-theme="glass"] input:focus,
+[data-visual-theme="glass"] textarea:focus,
+[data-visual-theme="glass"] select:focus {
+  border-color: oklch(0.78 0.10 225 / 0.48) !important;
+  box-shadow: 0 0 0 3px oklch(0.78 0.10 225 / 0.10) !important;
+}
+
+/ * Desktop sidebar and mobile drawer use the same floating material. * /
+[data-visual-theme="glass"] aside,
+[data-visual-theme="glass"] header,
+[data-visual-theme="glass"] [role="dialog"][data-state="open"] {
+  background: oklch(0.10 0.02 255 / 0.58) !important;
+  backdrop-filter: blur(28px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(150%) !important;
+  border-color: oklch(1 0 0 / 0.12) !important;
+  box-shadow: var(--glass-elev-3) !important;
+}
+[data-visual-theme="glass"] nav a:hover {
+  background: oklch(1 0 0 / 0.065) !important;
+}
+[data-visual-theme="glass"] nav a[aria-current="page"],
+[data-visual-theme="glass"] nav a[data-active="true"] {
+  background: oklch(1 0 0 / 0.10) !important;
+  border-left-color: var(--primary) !important;
+}
+[data-visual-theme="glass"] [data-radix-dialog-overlay] {
+  background: oklch(0.02 0.01 255 / 0.48) !important;
+  backdrop-filter: blur(6px) !important;
+}
+
+/ * Settings intentionally suppresses glass on its own surfaces; Glass theme restores it. * /
+[data-visual-theme="glass"] .settings-panel .glass-card,
+[data-visual-theme="glass"] .settings-panel .glass-thin {
+  background: oklch(1 0 0 / 0.055) !important;
+  border-color: oklch(1 0 0 / 0.12) !important;
+  backdrop-filter: blur(24px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(145%) !important;
+  box-shadow: var(--glass-elev-2) !important;
+}
+
+[data-visual-theme="glass"] ::selection { background: oklch(0.78 0.10 225 / 0.28); }
+[data-visual-theme="glass"] ::-webkit-scrollbar { width: 8px; height: 8px; }
+[data-visual-theme="glass"] ::-webkit-scrollbar-track { background: transparent; }
+[data-visual-theme="glass"] ::-webkit-scrollbar-thumb { background: oklch(1 0 0 / 0.16); border: 2px solid transparent; background-clip: padding-box; border-radius: 999px; }
+
+
+/ * Vibrant Glass refinement: Apple Vision Pro direction. Keep background color, reduce milkiness. * /
+[data-visual-theme="glass"] .glass-card,
+[data-visual-theme="glass"] [class*="glass-card"] {
+  background: rgb(255 255 255 / 0.05) !important;
+  border: 1px solid rgb(255 255 255 / 0.20) !important;
+  backdrop-filter: blur(48px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(48px) saturate(165%) !important;
+  box-shadow: 0 12px 40px 0 rgb(0 0 0 / 0.15) !important;
+}
+[data-visual-theme="glass"] .glass-thin {
+  background: rgb(255 255 255 / 0.10) !important;
+  border: 1px solid rgb(255 255 255 / 0.20) !important;
+  backdrop-filter: blur(32px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(160%) !important;
+}
+/ * Nested surfaces: visibly separate glass layers without turning opaque. * /
+[data-visual-theme="glass"] .settings-panel .glass-thin,
+[data-visual-theme="glass"] .settings-panel [data-slot="card"],
+[data-visual-theme="glass"] .settings-panel .settings-row:hover,
+[data-visual-theme="glass"] .settings-panel [class*="bg-white"] {
+  background: rgb(255 255 255 / 0.15) !important;
+  border-color: rgb(255 255 255 / 0.30) !important;
+  backdrop-filter: blur(32px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(165%) !important;
+}
+[data-visual-theme="glass"] .settings-panel .settings-row {
+  color: white;
+}
+[data-visual-theme="glass"] .settings-panel .settings-row > div:nth-child(2) > div:first-child,
+[data-visual-theme="glass"] .settings-panel h2,
+[data-visual-theme="glass"] .settings-panel h3,
+[data-visual-theme="glass"] .settings-panel [data-slot="accordion-trigger"] {
+  color: white !important;
+  font-weight: 500;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.16));
+}
+[data-visual-theme="glass"] aside,
+[data-visual-theme="glass"] header {
+  background: rgb(255 255 255 / 0.05) !important;
+  border: 1px solid rgb(255 255 255 / 0.20) !important;
+  backdrop-filter: blur(48px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(48px) saturate(165%) !important;
+  box-shadow: 0 12px 40px 0 rgb(0 0 0 / 0.15) !important;
+}
+[data-visual-theme="glass"] .pace-bg,
+[data-visual-theme="glass"] .pace-bg::before {
+  background: var(--wallpaper) !important;
+}
+[data-visual-theme="glass"] .pace-bg::before { filter: saturate(115%); }
+[data-visual-theme="glass"] button,
+[data-visual-theme="glass"] [role="button"] {
+  color: rgb(255 255 255 / 0.90);
+}
+[data-visual-theme="glass"] .text-foreground { color: rgb(255 255 255 / 0.92) !important; }
+[data-visual-theme="glass"] .text-muted-foreground { color: rgb(255 255 255 / 0.55) !important; }
+
+*/
+
+/* ================================================================
+   Pace Glass — Spatial Design / Vision Pro
+   Active implementation. Scoped exclusively to the Glass theme.
+   ================================================================ */
+[data-visual-theme="glass"] {
+  --background: oklch(0.08 0.025 255);
+  --foreground: rgb(255 255 255 / 0.92);
+  --card: rgb(255 255 255 / 0.05);
+  --card-foreground: rgb(255 255 255 / 0.92);
+  --popover: rgb(15 20 34 / 0.72);
+  --popover-foreground: rgb(255 255 255 / 0.92);
+  --secondary: rgb(255 255 255 / 0.08);
+  --secondary-foreground: rgb(255 255 255 / 0.90);
+  --muted: rgb(255 255 255 / 0.06);
+  --muted-foreground: rgb(255 255 255 / 0.70);
+  --accent: rgb(255 255 255 / 0.10);
+  --accent-foreground: rgb(255 255 255 / 0.92);
+  --border: rgb(255 255 255 / 0.20);
+  --input: rgb(0 0 0 / 0.16);
+  --primary: oklch(0.82 0.11 220);
+  --primary-foreground: oklch(0.10 0.02 255);
+  --ring: oklch(0.82 0.11 220);
+  --glass-tint: 255 255 255;
+  --glass-tint-base: 0.05;
+  --glass-tint-strength: 0.05;
+  --glass-blur: 40px;
+  --glass-blur-thin: 24px;
+  --glass-saturate: 165%;
+  --glass-radius: 24px;
+  --glass-radius-sm: 16px;
+  --glass-edge: 0.20;
+  --glass-sheen: 0;
+  --wallpaper:
+    radial-gradient(700px 520px at 8% 8%, oklch(0.62 0.18 220 / 0.32), transparent 68%),
+    radial-gradient(760px 560px at 92% 12%, oklch(0.58 0.20 300 / 0.28), transparent 70%),
+    radial-gradient(760px 620px at 68% 88%, oklch(0.55 0.19 165 / 0.25), transparent 72%),
+    radial-gradient(560px 500px at 18% 92%, oklch(0.62 0.17 255 / 0.22), transparent 72%),
+    linear-gradient(135deg, oklch(0.075 0.028 255), oklch(0.11 0.035 275) 48%, oklch(0.075 0.028 190));
+}
+
+/* Vibrant spatial background: the color lives behind the glass. */
+[data-visual-theme="glass"] .pace-bg,
+[data-visual-theme="glass"] .pace-bg::before {
+  background: var(--wallpaper) !important;
+  background-size: cover !important;
+}
+[data-visual-theme="glass"] .pace-bg::before {
+  opacity: 1 !important;
+  filter: saturate(135%) !important;
+}
+
+/* Main GlassCard material: transparent, blurred, edge-lit. */
+[data-visual-theme="glass"] .glass-card,
+[data-visual-theme="glass"] [class*="glass-card"],
+[data-visual-theme="glass"] [data-slot="card"] {
+  position: relative;
+  background: rgb(255 255 255 / 0.05) !important;
+  border-top: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-left: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-bottom: 1px solid rgb(255 255 255 / 0.05) !important;
+  border-right: 1px solid rgb(255 255 255 / 0.05) !important;
+  backdrop-filter: blur(24px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(165%) !important;
+  box-shadow: 0 12px 40px 0 rgb(0 0 0 / 0.15) !important;
+  border-radius: 24px !important;
+  transition: background-color 300ms ease, border-color 300ms ease, transform 300ms ease, box-shadow 300ms ease;
+}
+
+/* Nested glass layers. */
+[data-visual-theme="glass"] .glass-thin,
+[data-visual-theme="glass"] .glass-icon {
+  background: rgb(255 255 255 / 0.10) !important;
+  border-top: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-left: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-bottom: 1px solid rgb(255 255 255 / 0.05) !important;
+  border-right: 1px solid rgb(255 255 255 / 0.05) !important;
+  backdrop-filter: blur(32px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(165%) !important;
+  box-shadow: 0 12px 40px 0 rgb(0 0 0 / 0.15) !important;
+}
+
+/* Legacy spatial hover implementation preserved in the earlier commented layer. */
+
+/* GlassButton system. */
+[data-visual-theme="glass"] button,
+[data-visual-theme="glass"] [role="button"] {
+  border-radius: 16px;
+  color: rgb(255 255 255 / 0.92);
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+[data-visual-theme="glass"] button:hover:not(:disabled),
+[data-visual-theme="glass"] [role="button"]:hover:not([aria-disabled="true"]) {
+  background: rgb(255 255 255 / 0.10) !important;
+  border-color: rgb(255 255 255 / 0.30) !important;
+}
+[data-visual-theme="glass"] button.bg-primary,
+[data-visual-theme="glass"] [class*="bg-primary"] {
+  background: rgb(255 255 255 / 0.10) !important;
+  color: white !important;
+  border-top: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-left: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-bottom: 1px solid rgb(255 255 255 / 0.05) !important;
+  border-right: 1px solid rgb(255 255 255 / 0.05) !important;
+  backdrop-filter: blur(24px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(165%) !important;
+  box-shadow: 0 12px 40px 0 rgb(0 0 0 / 0.15) !important;
+}
+[data-visual-theme="glass"] button[data-variant="outline"],
+[data-visual-theme="glass"] button[data-variant="secondary"],
+[data-visual-theme="glass"] button.glass-thin {
+  background: rgb(255 255 255 / 0.05) !important;
+  border-top: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-left: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-bottom: 1px solid rgb(255 255 255 / 0.05) !important;
+  border-right: 1px solid rgb(255 255 255 / 0.05) !important;
+  backdrop-filter: blur(24px) !important;
+  -webkit-backdrop-filter: blur(24px) !important;
+}
+
+/* Floating desktop sidebar. */
+[data-visual-theme="glass"] aside {
+  left: 1rem !important;
+  top: 1rem !important;
+  bottom: 1rem !important;
+  width: 18rem !important;
+  border-radius: 24px !important;
+  background: rgb(255 255 255 / 0.05) !important;
+  border-top: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-left: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-bottom: 1px solid rgb(255 255 255 / 0.05) !important;
+  border-right: 1px solid rgb(255 255 255 / 0.05) !important;
+  backdrop-filter: blur(40px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(40px) saturate(165%) !important;
+  box-shadow: 0 12px 40px 0 rgb(0 0 0 / 0.15) !important;
+}
+[data-visual-theme="glass"] header {
+  background: rgb(255 255 255 / 0.05) !important;
+  border-top: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-left: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-bottom: 1px solid rgb(255 255 255 / 0.05) !important;
+  border-right: 1px solid rgb(255 255 255 / 0.05) !important;
+  backdrop-filter: blur(40px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(40px) saturate(165%) !important;
+  box-shadow: 0 12px 40px 0 rgb(0 0 0 / 0.15) !important;
+}
+
+/* Navigation keeps the glass hierarchy instead of adding opaque pills. */
+[data-visual-theme="glass"] nav a {
+  color: rgb(255 255 255 / 0.70);
+}
+[data-visual-theme="glass"] nav a:hover {
+  background: rgb(255 255 255 / 0.10) !important;
+  color: white !important;
+}
+[data-visual-theme="glass"] nav a[aria-current="page"],
+[data-visual-theme="glass"] nav a[data-active="true"] {
+  background: rgb(255 255 255 / 0.10) !important;
+  color: white !important;
+  border-left-color: rgb(255 255 255 / 0.30) !important;
+}
+
+/* Typography. */
+[data-visual-theme="glass"] h1,
+[data-visual-theme="glass"] h2,
+[data-visual-theme="glass"] h3,
+[data-visual-theme="glass"] h4,
+[data-visual-theme="glass"] h5,
+[data-visual-theme="glass"] .font-display,
+[data-visual-theme="glass"] .text-foreground {
+  color: white !important;
+  font-weight: 500;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.22));
+}
+[data-visual-theme="glass"] .text-muted-foreground {
+  color: rgb(255 255 255 / 0.70) !important;
+}
+
+/* Inputs remain spatial surfaces, not opaque controls. */
+[data-visual-theme="glass"] input,
+[data-visual-theme="glass"] textarea,
+[data-visual-theme="glass"] select {
+  background: rgb(0 0 0 / 0.16) !important;
+  border-top: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-left: 1px solid rgb(255 255 255 / 0.30) !important;
+  border-bottom: 1px solid rgb(255 255 255 / 0.05) !important;
+  border-right: 1px solid rgb(255 255 255 / 0.05) !important;
+  backdrop-filter: blur(24px) !important;
+  -webkit-backdrop-filter: blur(24px) !important;
+  border-radius: 16px !important;
+}
+
+/* Keep the settings-specific existing glass suppression overridden by the
+   spatial material, without changing Pace or Signal. */
+[data-visual-theme="glass"] .settings-panel .glass-card,
+[data-visual-theme="glass"] .settings-panel .glass-thin {
+  background: rgb(255 255 255 / 0.05) !important;
+  border-top-color: rgb(255 255 255 / 0.30) !important;
+  border-left-color: rgb(255 255 255 / 0.30) !important;
+  border-bottom-color: rgb(255 255 255 / 0.05) !important;
+  border-right-color: rgb(255 255 255 / 0.05) !important;
+  backdrop-filter: blur(24px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(165%) !important;
+  box-shadow: 0 12px 40px 0 rgb(0 0 0 / 0.15) !important;
+}
+
+/* Preserve source history: old implementation is commented above, not removed. */
+
+/* ================================================================
+   Interaction policy — hover is non-destructive.
+   Keep component-authored surfaces intact; remove only decorative lift,
+   glow and scale. This prevents global hover rules from breaking controls.
+   ================================================================ */
+[data-visual-theme="signal"] button,
+[data-visual-theme="signal"] a,
+[data-visual-theme="signal"] [role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-visual-theme="signal"] button:active:not(:disabled),
+[data-visual-theme="signal"] a:active,
+[data-visual-theme="signal"] [role="button"]:active:not([aria-disabled="true"]) {
+  transform: none !important;
+  opacity: 0.82 !important;
+}
+
+[data-visual-theme="signal"] button:disabled,
+[data-visual-theme="signal"] [role="button"][aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-visual-theme="signal"] button:hover:not(:disabled),
+  [data-visual-theme="signal"] [role="button"]:hover:not([aria-disabled="true"]) {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Preserve Signal's intended subtle geometry rather than globally forcing
+   every descendant to a zero-radius rectangle. */
+[data-visual-theme="signal"] .glass-card,
+[data-visual-theme="signal"] [class*="glass-card"],
+[data-visual-theme="signal"] [data-slot="card"] {
+  border-radius: var(--radius) !important;
+}
+
+
+/* Signal supports both light and dark palettes. Dark follows Pace's existing dark preference. */
+.dark[data-visual-theme="signal"] {
+  color-scheme: dark;
+  --background:#090b0e; --foreground:#f5f7fa; --card:rgb(20 24 29/.92); --card-foreground:#f5f7fa;
+  --popover:#111418; --popover-foreground:#f5f7fa; --primary:#f5f7fa; --primary-foreground:#111418;
+  --secondary:#1c2127; --secondary-foreground:#f5f7fa; --muted:#1c2127; --muted-foreground:#b8bec7;
+  --accent:#242a31; --accent-foreground:#fff; --border:rgb(255 255 255/.12); --input:rgb(255 255 255/.10); --ring:#f5f7fa;
+  --sidebar:#111418; --sidebar-foreground:#f5f7fa; --sidebar-primary:#f5f7fa; --sidebar-primary-foreground:#111418;
+  --sidebar-accent:#1c2127; --sidebar-accent-foreground:#fff; --sidebar-border:rgb(255 255 255/.10); --sidebar-ring:#f5f7fa;
+  --glass-tint:255 255 255; --glass-tint-base:.08; --glass-tint-strength:.08; --glass-edge:.12; --wallpaper:#090b0e;
+}
+.dark[data-visual-theme="signal"] body { background:#090b0e !important; color:#f5f7fa !important; }
+.dark[data-visual-theme="signal"] .text-foreground,
+.dark[data-visual-theme="signal"] .text-card-foreground { color:#f5f7fa !important; }
+.dark[data-visual-theme="signal"] .text-muted-foreground,
+.dark[data-visual-theme="signal"] [class*="text-muted"] { color:#b8bec7 !important; }
+.dark[data-visual-theme="signal"] .bg-white\/5,
+.dark[data-visual-theme="signal"] .bg-white\/10 { background:rgb(255 255 255/.06) !important; }
+.dark[data-visual-theme="signal"] .border-white\/20 { border-color:rgb(255 255 255/.12) !important; }
+.dark[data-visual-theme="signal"] .glass-card,
+.dark[data-visual-theme="signal"] .glass-thin,
+.dark[data-visual-theme="signal"] [data-slot="card"] { background:rgb(255 255 255/.055) !important; border-color:rgb(255 255 255/.12) !important; }
+.dark[data-visual-theme="signal"] input,
+.dark[data-visual-theme="signal"] textarea,
+.dark[data-visual-theme="signal"] select { background:#111418 !important; color:#f5f7fa !important; border-color:rgb(255 255 255/.12) !important; }
+.dark[data-visual-theme="signal"] aside,
+.dark[data-visual-theme="signal"] header { background:rgb(17 20 24/.92) !important; border-color:rgb(255 255 255/.12) !important; }
+
+
+/* P0 theme stability: one deliberately light frosted blur for every Pace surface. */
+.glass-card,
+.glass-thin,
+.glass-icon,
+[data-slot="card"],
+[data-visual-theme] aside,
+[data-visual-theme] header,
+[data-visual-theme] [role="dialog"],
+[data-visual-theme] [data-radix-popper-content-wrapper] > *,
+[data-visual-theme] [data-side],
+[data-visual-theme] input,
+[data-visual-theme] textarea,
+[data-visual-theme] select {
+  backdrop-filter: blur(6.5px) saturate(115%) !important;
+  -webkit-backdrop-filter: blur(6.5px) saturate(115%) !important;
+}
+
+/* Signal dark palette must override the light Signal surface/text rules above. */
+.dark[data-visual-theme="signal"] body { background: #090b0e !important; color: #f5f7fa !important; }
+.dark[data-visual-theme="signal"] .pace-bg { background: transparent !important; color: #f5f7fa !important; }
+.dark[data-visual-theme="signal"] .pace-bg::before { background: var(--wallpaper) !important; background-size: cover !important; background-position: center !important; background-repeat: no-repeat !important; }
+.dark[data-visual-theme="signal"] .glass-card,
+.dark[data-visual-theme="signal"] .glass-thin,
+.dark[data-visual-theme="signal"] .glass-icon,
+.dark[data-visual-theme="signal"] [data-slot="card"],
+.dark[data-visual-theme="signal"] [class*="bg-card"],
+.dark[data-visual-theme="signal"] [class*="bg-popover"] {
+  background: rgb(20 24 29 / .92) !important;
+  border-color: rgb(255 255 255 / .12) !important;
+  color: #f5f7fa !important;
+}
+.dark[data-visual-theme="signal"] aside,
+.dark[data-visual-theme="signal"] header { background: rgb(17 20 24 / .92) !important; border-color: rgb(255 255 255 / .12) !important; }
+.dark[data-visual-theme="signal"] nav a { color: #b8bec7 !important; }
+.dark[data-visual-theme="signal"] nav a:hover,
+.dark[data-visual-theme="signal"] nav a[aria-current="page"],
+.dark[data-visual-theme="signal"] nav a[data-active="true"] { background: #1c2127 !important; color: #f5f7fa !important; }
+.dark[data-visual-theme="signal"] h1,
+.dark[data-visual-theme="signal"] h2,
+.dark[data-visual-theme="signal"] h3,
+.dark[data-visual-theme="signal"] h4,
+.dark[data-visual-theme="signal"] h5,
+.dark[data-visual-theme="signal"] .font-display,
+.dark[data-visual-theme="signal"] .text-foreground,
+.dark[data-visual-theme="signal"] .text-card-foreground,
+.dark[data-visual-theme="signal"] .text-white { color: #f5f7fa !important; }
+.dark[data-visual-theme="signal"] .text-muted-foreground,
+.dark[data-visual-theme="signal"] [class*="text-muted"] { color: #b8bec7 !important; }
+.dark[data-visual-theme="signal"] input,
+.dark[data-visual-theme="signal"] textarea,
+.dark[data-visual-theme="signal"] select { background: #111418 !important; color: #f5f7fa !important; border-color: rgb(255 255 255 / .12) !important; }
+.dark[data-visual-theme="signal"] button,
+.dark[data-visual-theme="signal"] [role="button"] { color: #f5f7fa !important; }
+.dark[data-visual-theme="signal"] [role="dialog"],
+.dark[data-visual-theme="signal"] [data-radix-popper-content-wrapper] > *,
+.dark[data-visual-theme="signal"] [data-side] { background: #111418 !important; color: #f5f7fa !important; border-color: rgb(255 255 255 / .12) !important; }
+.dark[data-visual-theme="signal"] [class*="bg-white"] { background: #111418 !important; }
+
+/* Settings surfaces are frosted too; never fall back to a zero-blur override. */
+.settings-panel .glass-card,
+.settings-panel .glass-thin { backdrop-filter: blur(6.5px) saturate(115%) !important; -webkit-backdrop-filter: blur(6.5px) saturate(115%) !important; }
+
+
+/* Mobile navigation inherits the same theme material as dashboard cards. */
+[data-visual-theme="signal"] .pace-mobile-drawer { background:var(--sg-chrome)!important; color:var(--sg-text)!important; border:1px solid var(--sg-border)!important; backdrop-filter:blur(18px) saturate(115%)!important; -webkit-backdrop-filter:blur(18px) saturate(115%)!important; box-shadow:var(--glass-elev-2)!important; }
+[data-visual-theme="glass"] .pace-mobile-drawer { background:var(--lg-fill)!important; color:var(--foreground)!important; border:1px solid var(--lg-border)!important; backdrop-filter:blur(34px) saturate(100%)!important; -webkit-backdrop-filter:blur(34px) saturate(100%)!important; }
+
+
+/* Override theme glass effects for the fixed mobile navigation surface. */
+[data-visual-theme="signal"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface,
+[data-visual-theme="glass"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface {
+  background: var(--background) !important;
+  color: var(--foreground) !important;
+  border-color: var(--border) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.10) !important;
+}
+[data-visual-theme="signal"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface::before,
+[data-visual-theme="signal"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface::after,
+[data-visual-theme="glass"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface::before,
+[data-visual-theme="glass"] nav.pace-mobile-tabbar > .pace-mobile-tabbar__surface::after {
+  content: none !important;
+  display: none !important;
+}
+
+
+/* This rule intentionally comes last: old Glass/Signal rules style every
+   <aside>. The desktop navigation must remain pixel-stable and opaque. */
+html[data-visual-theme] aside.pace-desktop-sidebar {
+  position: fixed !important;
+  inset: 12px auto 12px 12px !important;
+  width: 288px !important;
+  transform: none !important;
+  will-change: auto !important;
+  contain: none !important;
+  transition: none !important;
+  animation: none !important;
+  background: var(--background) !important;
+  background-image: none !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 0.10) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-visual-theme] aside.pace-desktop-sidebar::before,
+html[data-visual-theme] aside.pace-desktop-sidebar::after {
+  content: none !important;
+  display: none !important;
+}
+html[data-visual-theme] aside.pace-desktop-sidebar:hover,
+html[data-visual-theme] aside.pace-desktop-sidebar:focus-within {
+  transform: none !important;
+  will-change: auto !important;
+  transition: none !important;
+}
+
+
+/* Mobile hamburger drawer: explicit viewport sizing prevents mobile browser
+   visual-viewport changes from pushing the fixed footer below the screen. */
+html[data-visual-theme] aside.pace-mobile-drawer,
+aside.pace-mobile-drawer {
+  position: fixed !important;
+  inset: 0 auto auto 0 !important;
+  top: 0 !important;
+  right: auto !important;
+  bottom: auto !important;
+  left: 0 !important;
+  width: min(280px, calc(100vw - 24px)) !important;
+  max-width: calc(100vw - 24px) !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
+  max-height: 100vh !important;
+  max-height: 100dvh !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  transform: none !important;
+  translate: none !important;
+  transition: none !important;
+  animation: none !important;
+  will-change: auto !important;
+  contain: none !important;
+  border-radius: 0 20px 20px 0 !important;
+  border: 0 !important;
+  border-right: 1px solid var(--border) !important;
+  background: var(--background) !important;
+  background-image: none !important;
+  color: var(--foreground) !important;
+  box-shadow: 12px 0 36px rgb(0 0 0 / 0.22) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  z-index: 9999 !important;
+  overflow: hidden !important;
+}
+
+.pace-mobile-drawer__inner {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.pace-mobile-drawer .pace-sidebar-content {
+  display: flex !important;
+  flex: 1 1 0% !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.pace-mobile-drawer .pace-sidebar-scroll {
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+
+.pace-mobile-drawer .pace-sidebar-bottom-nav {
+  flex: 0 0 auto !important;
+  margin-top: auto !important;
+  position: relative !important;
+  z-index: 1 !important;
+  background: var(--background) !important;
+}
+
+.pace-mobile-drawer::before,
+.pace-mobile-drawer::after {
+  content: none !important;
+  display: none !important;
+}
+.pace-mobile-drawer-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  background: rgb(0 0 0 / 0.58) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  touch-action: none;
+  z-index: 9998 !important;
+}
