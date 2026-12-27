@@ -37,7 +37,7 @@ assert.match(sync.slice(syncGuardStart, syncGuardEnd), /return true;/,
   "Every custom wallpaper reference must be excluded from cloud sync");
 assert.match(webSharing, /record\.kind === "custom"\) return \{ id: "default" \}/,
   "Web shared appearance must never fetch another device's custom wallpaper");
-assert.match(nativeSharing, /record\['kind'\] == 'custom'\) return const \{'id': 'default'\}/,
+assert.match(nativeSharing, /record\['kind'\] == 'custom'\) return null;/,
   "Native shared appearance must never fetch another device's custom wallpaper");
 
 assert.ok(presets.includes("paceWallpaperPresets = <(String, String)>[]"),
