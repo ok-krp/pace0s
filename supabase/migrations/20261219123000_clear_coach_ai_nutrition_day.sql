@@ -234,7 +234,113 @@ CREATE TRIGGER filter_deleted_nutrition_snapshot_v1
   EXECUTE FUNCTION public.filter_deleted_nutrition_snapshot_v1();
 
 COMMENT ON FUNCTION public.filter_deleted_nutrition_snapshot_v1() IS
-  'Filters tombstoned food IDs from canonical and legacy Nutrition snapshots before they can be stored again.';
+  'Merges account-scoped deletion tombstones and filters tombstoned food IDs from canonical and legacy Nutrition snapshots.';
+
+CREATE OR REPLACE FUNCTION public.delete_coach_ai_nutrition_items_v1(
+  p_user_id uuid,
+  p_food_log_ids uuid[],
+  p_fallback_date date
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  committed_at timestamptz := pg_catalog.clock_timestamp();
+  v_sync_cloud_allowed boolean := false;
+  v_tombstones jsonb := '{}'::jsonb;
+  v_deleted_count integer := 0;
+  v_tombstoned_count integer := 0;
+BEGIN
+  IF p_user_id IS NULL OR auth.uid() IS NULL OR auth.uid() <> p_user_id THEN
+    RAISE EXCEPTION 'nutrition item owner mismatch' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_fallback_date IS NULL THEN
+    RAISE EXCEPTION 'nutrition fallback date is required' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT COALESCE(lc.opts @> '{"sync_cloud": true}'::jsonb, false)
+    INTO v_sync_cloud_allowed
+  FROM public.legal_consent AS lc
+  WHERE lc.user_id = p_user_id
+    AND lc.eula_version = '2026-07-10'
+    AND lc.privacy_version = '2026-07-10'
+  ORDER BY lc.consented_at DESC
+  LIMIT 1;
+
+  IF NOT COALESCE(v_sync_cloud_allowed, false) THEN
+    RAISE EXCEPTION 'cloud sync consent required' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT pg_catalog.count(DISTINCT requested.id)
+    INTO v_tombstoned_count
+  FROM pg_catalog.unnest(p_food_log_ids) AS requested(id)
+  WHERE requested.id IS NOT NULL;
+
+  IF v_tombstoned_count = 0 THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'deleted_count', 0,
+      'tombstoned_count', 0,
+      'state_cleared', true
+    );
+  END IF;
+
+  -- Serialize the tombstone publication and delete with day clears, snapshot
+  -- pushes, and the food_log resurrection guard.
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_user_id::text || ':pace.nutrition.deleted_ids', 0)
+  );
+
+  SELECT COALESCE(pg_catalog.jsonb_object_agg(grouped.day_key, grouped.ids), '{}'::jsonb)
+    INTO v_tombstones
+  FROM (
+    SELECT
+      pg_catalog.to_char(COALESCE(food.log_date, p_fallback_date), 'YYYY-MM-DD') AS day_key,
+      pg_catalog.jsonb_agg(DISTINCT requested.id::text) AS ids
+    FROM (
+      SELECT DISTINCT id
+      FROM pg_catalog.unnest(p_food_log_ids) AS input(id)
+      WHERE id IS NOT NULL
+    ) AS requested
+    LEFT JOIN public.food_log AS food
+      ON food.user_id = p_user_id
+     AND food.id = requested.id
+    GROUP BY COALESCE(food.log_date, p_fallback_date)
+  ) AS grouped;
+
+  -- The BEFORE INSERT trigger merges these IDs with every existing date
+  -- without losing concurrent single-item or whole-day tombstones.
+  INSERT INTO public.user_state AS current_state (user_id, key, value, updated_at, updated_by)
+  VALUES (p_user_id, 'pace.nutrition.deleted_ids', v_tombstones, committed_at, 'nutrition_delete')
+  ON CONFLICT (user_id, key) DO UPDATE
+    SET value = EXCLUDED.value,
+        updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
+        updated_by = 'nutrition_delete';
+
+  -- Tombstones are committed in the same transaction before any stale writer
+  -- can proceed past the shared advisory lock.
+  DELETE FROM public.food_log
+  WHERE user_id = p_user_id
+    AND id = ANY(p_food_log_ids);
+  GET DIAGNOSTICS v_deleted_count = ROW_COUNT;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'deleted_count', v_deleted_count,
+    'tombstoned_count', v_tombstoned_count,
+    'state_cleared', true
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.delete_coach_ai_nutrition_items_v1(uuid, uuid[], date)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.delete_coach_ai_nutrition_items_v1(uuid, uuid[], date)
+  TO authenticated;
+
+COMMENT ON FUNCTION public.delete_coach_ai_nutrition_items_v1(uuid, uuid[], date) IS
+  'Atomically tombstones and deletes account-owned Nutrition rows so delayed devices cannot resurrect them.';
 
 CREATE OR REPLACE FUNCTION public.clear_coach_ai_nutrition_day_v1(
   p_user_id uuid,
