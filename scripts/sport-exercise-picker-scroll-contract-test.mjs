@@ -17,6 +17,7 @@ const root = readFileSync(new URL("../src/routes/__root.tsx", import.meta.url), 
 
 assert.match(root, /pace-main-content[^"]*flex-none/, "main route content must not shrink inside the scrollable flex column");
 assert.match(root, /pace-main-content[^"]*pb-\[calc\(6\.75rem\+max\(0\.5rem,env\(safe-area-inset-bottom\)\)\)\]/, "all route tabs must reserve the bottom tab bar and device safe area");
-assert.doesNotMatch(root, /pace-main-scroll[^"]*pb-\\[/, "bottom clearance must be attached to the content flow, not only the viewport shell");
+const mainClass = root.match(/<main className="([^"]+)">/)?.[1] ?? "";
+assert.ok(mainClass.length > 0 && !mainClass.includes("pb-["), "bottom clearance must be attached to the content flow, not only the viewport shell");
 
 console.log("Mobile exercise picker and bottom navigation scroll contracts: 10 assertions passed.");
