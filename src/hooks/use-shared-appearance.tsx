@@ -142,8 +142,12 @@ export function isFollowingSharedAppearance(userId?: string): boolean {
 }
 
 export function getEffectiveWallpaperChoice(userId?: string): WallpaperRenderChoice {
+  const ownChoice = readWallpaperChoice(userId);
+  // A custom wallpaper is a device-local preference and must remain visible
+  // even when the account follows someone else's shared theme.
+  if ("kind" in ownChoice && ownChoice.kind === "custom") return ownChoice;
   const shared = getCurrentSharedAppearance(userId);
-  return shared ? sharedWallpaperChoice(shared) : readWallpaperChoice(userId);
+  return shared ? sharedWallpaperChoice(shared) : ownChoice;
 }
 
 /** Applies either the incoming shared appearance or this account's own saved preferences. */
