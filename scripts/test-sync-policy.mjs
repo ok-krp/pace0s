@@ -19,7 +19,7 @@ assert.ok(engine.includes("createPrivateRealtimeChannel(topic)"), "remote change
 assert.ok(engine.includes('.on("broadcast", { event: "user_state_changed" }'), "remote changes must use low-payload Broadcast events");
 assert.ok(engine.includes("payload?.key"), "Broadcast events must carry the changed key");
 assert.ok(!engine.includes('.on("postgres_changes"'), "full user_state rows must not be streamed over Realtime");
-assert.match(engine, /keyWrites\.current\[item\.key\]/, "remote events must not overwrite an in-flight local mutation");
+assert.ok(engine.includes("keyWrites.current[writeKey]"), "writes must be serialized per account and key");
 assert.match(engine, /latest\.updatedAt !== item\.updatedAt/, "rapid local mutations must be protected from late remote results");
 assert.match(engine, /queueItem\(/, "failed/offline writes must remain queued");
 assert.match(engine, /unqueueIfMutation\(/, "successful writes must leave the queue only after confirmation");
@@ -42,5 +42,6 @@ assert.match(migrations, /IF NEW\.updated_at IS NOT DISTINCT FROM OLD\.updated_a
 assert.match(migrations, /upsert_user_state_if_newer/, "sync RPC repair migration must exist");
 
 console.log("Cloud sync regression checks passed.");
+
 
 
