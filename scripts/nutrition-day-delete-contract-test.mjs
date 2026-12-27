@@ -6,7 +6,7 @@ const chatPage = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx",
 const dailyChat = fs.readFileSync("src/components/NutritionDailyAiChat.tsx", "utf8");
 const nutritionLog = fs.readFileSync("src/lib/nutrition-log.ts", "utf8");
 const flutterSync = fs.readFileSync("pace_flutter/lib/core/sync/sync_service.dart", "utf8");
-const migration = fs.readFileSync("supabase/migrations/20261219123000_clear_coach_ai_nutrition_day.sql", "utf8");
+const migration = fs.readFileSync("supabase/migrations/20261227120000_clear_coach_ai_nutrition_day.sql", "utf8");
 const integration = fs.readFileSync("scripts/nutrition-day-delete-migration-integration-test.sql", "utf8");
 
 assert.match(chat, /function explicitlyDeletesNutritionDay[\s\S]*ajourd/, "recognize explicit full-day deletion, including the reported French typo");
