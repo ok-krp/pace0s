@@ -276,15 +276,24 @@ BEGIN
 
   -- A stale raw or domain snapshot is filtered at the database boundary:
   -- deleted IDs are removed, while a new item for the same day is preserved.
-  UPDATE public.user_state
-  SET value = '{
-    "2026-12-19":[
-      {"id":"00000000-0000-4000-8000-000000002001","name":"Stale replay"},
-      {"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}
-    ],
-    "2026-12-18":[{"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}]
-  }'::jsonb
-  WHERE user_id = v_user_a AND key = 'pace.nutrition.items';
+  INSERT INTO public.user_state(user_id, key, value, updated_at, updated_by)
+  VALUES (
+    v_user_a,
+    'pace.nutrition.items',
+    '{
+      "2026-12-19":[
+        {"id":"00000000-0000-4000-8000-000000002001","name":"Stale replay"},
+        {"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}
+      ],
+      "2026-12-18":[{"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}]
+    }'::jsonb,
+    pg_catalog.clock_timestamp(),
+    'stale-device'
+  )
+  ON CONFLICT (user_id, key) DO UPDATE
+    SET value = EXCLUDED.value,
+        updated_at = EXCLUDED.updated_at,
+        updated_by = EXCLUDED.updated_by;
 
   SELECT value INTO v_items
   FROM public.user_state
@@ -294,20 +303,29 @@ BEGIN
     RAISE EXCEPTION 'The raw snapshot trigger did not remove the deleted ID or preserve the new ID: %', v_items;
   END IF;
 
-  UPDATE public.user_state
-  SET value = jsonb_build_object(
-    'version', 1,
-    'updatedAt', '2026-12-19T14:00:00Z',
-    'mutationId', 'stale-domain-device',
-    'value', '{
-      "2026-12-19":[
-        {"id":"00000000-0000-4000-8000-000000002001","name":"Stale replay"},
-        {"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}
-      ],
-      "2026-12-18":[{"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}]
-    }'::jsonb
+  INSERT INTO public.user_state(user_id, key, value, updated_at, updated_by)
+  VALUES (
+    v_user_a,
+    'pace.domain.nutrition.items',
+    jsonb_build_object(
+      'version', 1,
+      'updatedAt', '2026-12-19T14:00:00Z',
+      'mutationId', 'stale-domain-device',
+      'value', '{
+        "2026-12-19":[
+          {"id":"00000000-0000-4000-8000-000000002001","name":"Stale replay"},
+          {"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}
+        ],
+        "2026-12-18":[{"id":"00000000-0000-4000-8000-000000002003","name":"Repas veille"}]
+      }'::jsonb
+    ),
+    pg_catalog.clock_timestamp(),
+    'stale-domain-device'
   )
-  WHERE user_id = v_user_a AND key = 'pace.domain.nutrition.items';
+  ON CONFLICT (user_id, key) DO UPDATE
+    SET value = EXCLUDED.value,
+        updated_at = EXCLUDED.updated_at,
+        updated_by = EXCLUDED.updated_by;
 
   SELECT value INTO v_domain_items
   FROM public.user_state
