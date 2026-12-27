@@ -85,7 +85,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.user_state TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.food_log TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.legal_consent TO authenticated;
 
-\ir ../supabase/migrations/20261219123000_clear_coach_ai_nutrition_day.sql
+\ir ../supabase/migrations/20261227120000_clear_coach_ai_nutrition_day.sql
 
 -- Minimal idempotency schema for the follow-up replay-protection migration.
 CREATE TABLE public.ai_conversations (
