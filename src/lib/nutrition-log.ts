@@ -146,13 +146,7 @@ async function flushPendingNutritionDeletes(userId: string): Promise<void> {
   for (let offset = 0; offset < pending.length; offset += 100) {
     const batch = pending.slice(offset, offset + 100);
     if (activeNutritionAccountId() !== userId || !isLegalCategoryAllowed("sync_cloud")) return;
-    await persistRemoteNutritionTombstones(userId, batch);
-    if (activeNutritionAccountId() !== userId || !isLegalCategoryAllowed("sync_cloud")) return;
-    const { error: deleteError } = await supabase.from("food_log")
-      .delete()
-      .eq("user_id", userId)
-      .in("id", batch);
-    if (deleteError) throw deleteError;
+    await deleteRemoteNutritionItems(userId, batch, todayKey());
     if (activeNutritionAccountId() !== userId || !isLegalCategoryAllowed("sync_cloud")) return;
     clearPendingNutritionDeletes(userId, batch);
   }
@@ -173,33 +167,17 @@ export function recomputeNutritionTotals(items: NutritionMap): NutritionTotals {
 
 function readNutritionItems(): NutritionMap { return readDomain<NutritionMap>(DOMAIN_ITEMS, {}).value; }
 
-async function persistRemoteNutritionTombstones(userId: string, ids: string[]): Promise<void> {
+async function deleteRemoteNutritionItems(userId: string, ids: string[], fallbackDate: string): Promise<void> {
   const uniqueIds = [...new Set(ids.filter((id) => typeof id === "string" && id.length > 0))];
   if (!uniqueIds.length || !isLegalCategoryAllowed("sync_cloud") ||
       activeNutritionAccountId() !== userId) return;
 
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError) throw authError;
-  if (!user || user.id !== userId || activeNutritionAccountId() !== userId ||
-      !isLegalCategoryAllowed("sync_cloud")) {
-    throw new Error("La session ou le consentement a changé ; la suppression Nutrition reste en attente.");
-  }
-
-  const items = readNutritionItems();
-  const grouped: Record<string, string[]> = {};
-  for (const id of uniqueIds) {
-    const day = Object.entries(items).find(([, list]) => list.some((item) => item.id === id))?.[0] ?? todayKey();
-    (grouped[day] ??= []).push(id);
-  }
-
-  // The database trigger merges these day-scoped IDs atomically with existing
-  // tombstones under the same advisory lock used by whole-day deletion.
-  const { error } = await supabase.rpc("upsert_user_state_if_newer", {
+  // One transaction writes remote tombstones and deletes canonical rows. The
+  // database serializes it against stale food_log and user_state writers.
+  const { error } = await supabase.rpc("delete_coach_ai_nutrition_items_v1", {
     p_user_id: userId,
-    p_key: "pace.nutrition.deleted_ids",
-    p_value: grouped as Json,
-    p_updated_at: new Date().toISOString(),
-    p_updated_by: "nutrition_delete",
+    p_food_log_ids: uniqueIds,
+    p_fallback_date: fallbackDate,
   });
   if (error) throw error;
 }
@@ -287,13 +265,12 @@ export async function deletePersistedNutritionItem(
   }
 
   try {
-    // Publish the remote tombstone before deleting the row. A concurrent
-    // stale insert will then be rejected by the database trigger.
-    await persistRemoteNutritionTombstones(expectedUserId, [id]);
+    // The RPC atomically publishes the remote tombstone and deletes the row.
+    const itemDay = Object.entries(readNutritionItems())
+      .find(([, list]) => list.some((item) => item.id === id))?.[0] ?? todayKey();
+    await deleteRemoteNutritionItems(expectedUserId, [id], itemDay);
     if (activeNutritionAccountId() !== expectedUserId ||
         !isLegalCategoryAllowed("sync_cloud")) return;
-    const { error } = await supabase.from("food_log").delete().eq("id", id).eq("user_id", expectedUserId);
-    if (error) throw error;
     clearPendingNutritionDeletes(expectedUserId, [id]);
   } catch {
     // Preserve the local tombstone and retry this exact UUID later.
