@@ -12,4 +12,11 @@ assert.match(picker, /onTouchMove=\{\(event\) => event\.stopPropagation\(\)\}/, 
 assert.match(sport, /DialogContent className="max-w-lg overflow-hidden"/, "program editor must not compete with the exercise list for scroll");
 assert.match(sport, /max-h-\[min\(70dvh,calc\(85vh-6rem\)\)\].*overflow-y-auto/s, "program editor body must remain independently scrollable");
 
-console.log("Sport exercise picker scroll contract: 7 assertions passed.");
+
+const root = readFileSync(new URL("../src/routes/__root.tsx", import.meta.url), "utf8");
+
+assert.match(root, /pace-main-content[^"]*flex-none/, "main route content must not shrink inside the scrollable flex column");
+assert.match(root, /pace-main-content[^"]*pb-\\[calc\\(6\\.75rem\\+max\\(0\\.5rem,env\\(safe-area-inset-bottom\\)\\)\\)\\]/, "all route tabs must reserve the bottom tab bar and device safe area");
+assert.doesNotMatch(root, /pace-main-scroll[^"]*pb-\\[/, "bottom clearance must be attached to the content flow, not only the viewport shell");
+
+console.log("Mobile exercise picker and bottom navigation scroll contracts: 10 assertions passed.");
