@@ -150,6 +150,7 @@ function NutritionPage() {
         const missing = new Set([...(pending.product.missing_nutrients ?? []), ...(pending.product.missing_core_nutrients ?? [])]);
         let base = {
           name: pending.product.name,
+          brand: pending.product.brand ?? null,
           grams: pending.grams,
           kcal: pending.product.kcal * factor,
           protein_g: pending.product.protein_g * factor,
@@ -163,7 +164,7 @@ function NutritionPage() {
           iron_mg: pending.product.iron_mg * factor,
           calcium_mg: pending.product.calcium_mg * factor,
           vit_c_mg: pending.product.vit_c_mg * factor,
-          missing_nutrients: [...missing],
+          missing_nutrients: [...missing] as FoodItem["missing_nutrients"],
         };
         let internalEnrichment: Record<string, unknown> | undefined;
         if (pending.product.missing_core_nutrients?.length) {
