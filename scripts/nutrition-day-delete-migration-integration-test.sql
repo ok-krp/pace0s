@@ -77,6 +77,22 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.legal_consent TO authenticated;
 
 \ir ../supabase/migrations/20261219123000_clear_coach_ai_nutrition_day.sql
 
+-- Minimal idempotency schema for the follow-up replay-protection migration.
+CREATE TABLE public.ai_conversations (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL,
+  agent_type text NOT NULL
+);
+CREATE TABLE public.ai_tool_idempotency (
+  idempotency_key text PRIMARY KEY,
+  user_id uuid NOT NULL,
+  conversation_id uuid NOT NULL REFERENCES public.ai_conversations(id) ON DELETE CASCADE,
+  tool_name text NOT NULL,
+  food_log_id uuid REFERENCES public.food_log(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+\ir ../supabase/migrations/20261227133000_prevent_deleted_ai_food_idempotency_replay.sql
+
 INSERT INTO public.legal_consent(user_id, eula_version, privacy_version, opts, consented_at) VALUES
   ('00000000-0000-4000-8000-000000000101', '2026-07-10', '2026-07-10', '{"sync_cloud":true}'::jsonb, '2026-12-19T12:00:00Z'),
   ('00000000-0000-4000-8000-000000000102', '2026-07-10', '2026-07-10', '{"sync_cloud":true}'::jsonb, '2026-12-19T12:00:00Z');
@@ -431,6 +447,73 @@ END;
 $verify$;
 
 RESET ROLE;
+
+DO $replay$
+DECLARE
+  v_user uuid := '00000000-0000-4000-8000-000000000101';
+  v_conversation uuid := '00000000-0000-4000-8000-000000000301';
+  v_deleted_food uuid := '00000000-0000-4000-8000-000000002007';
+  v_replay_id uuid;
+  v_new_id uuid;
+  v_inserted boolean;
+  v_deleted integer;
+  v_rows integer;
+BEGIN
+  PERFORM pg_catalog.set_config('request.jwt.claim.sub', v_user::text, true);
+  INSERT INTO public.legal_consent(user_id, eula_version, privacy_version, opts, consented_at)
+  VALUES (v_user, '2026-07-10', '2026-07-10', '{"sync_cloud":true}'::jsonb, '2026-12-19T14:00:00Z');
+  INSERT INTO public.ai_conversations(id, user_id, agent_type)
+  VALUES (v_conversation, v_user, 'coach');
+  INSERT INTO public.food_log(id, user_id, log_date, name, meal)
+  VALUES (v_deleted_food, v_user, DATE '2026-12-19', 'Riz poulet (300 g)', 'Déjeuner');
+  INSERT INTO public.ai_tool_idempotency(idempotency_key, user_id, conversation_id, tool_name, food_log_id)
+  VALUES (v_conversation::text || ':stable-tool-key', v_user, v_conversation, 'add_food', v_deleted_food);
+
+  -- A replay while the canonical row exists returns that same row as a no-op.
+  SELECT id, inserted INTO v_replay_id, v_inserted
+  FROM public.insert_coach_ai_food_idempotent_v2(
+    v_user, v_conversation, 'stable-tool-key', 'Riz poulet', 'Déjeuner',
+    550, 40, 65, 12, 4, 3, 500, 300, '{}'::jsonb
+  );
+  IF v_replay_id IS DISTINCT FROM v_deleted_food OR v_inserted IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'Existing idempotency key did not return the original row: %, %', v_replay_id, v_inserted;
+  END IF;
+
+  -- Explicit deletion leaves the idempotency key reserved with a NULL FK.
+  PERFORM public.delete_coach_ai_nutrition_items_v1(v_user, ARRAY[v_deleted_food], DATE '2026-12-19');
+  IF NOT EXISTS (
+    SELECT 1 FROM public.ai_tool_idempotency
+    WHERE idempotency_key = v_conversation::text || ':stable-tool-key'
+      AND food_log_id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Deleting the food row did not preserve its consumed idempotency key';
+  END IF;
+
+  -- Replaying the exact same AI action after deletion must return no row and
+  -- must not recreate the deleted food_log record.
+  SELECT count(*) INTO v_rows
+  FROM public.insert_coach_ai_food_idempotent_v2(
+    v_user, v_conversation, 'stable-tool-key', 'Riz poulet', 'Déjeuner',
+    550, 40, 65, 12, 4, 3, 500, 300, '{}'::jsonb
+  );
+  IF v_rows <> 0 OR EXISTS (SELECT 1 FROM public.food_log WHERE id = v_deleted_food) THEN
+    RAISE EXCEPTION 'A deleted AI tool action was replayed and recreated a food row';
+  END IF;
+
+  -- A genuinely new action key in a later request must still append normally.
+  SELECT id, inserted INTO v_new_id, v_inserted
+  FROM public.insert_coach_ai_food_idempotent_v2(
+    v_user, v_conversation, 'new-message-tool-key', 'Riz poulet', 'Déjeuner',
+    550, 40, 65, 12, 4, 3, 500, 300, '{}'::jsonb
+  );
+  IF v_new_id IS NULL OR v_inserted IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'A new AI action key was incorrectly blocked';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.food_log WHERE id = v_new_id AND user_id = v_user) THEN
+    RAISE EXCEPTION 'A new AI action did not append its canonical food row';
+  END IF;
+END;
+$replay$;
 
 SELECT 'Nutrition day-delete migration integration test: PASS' AS result;
 
