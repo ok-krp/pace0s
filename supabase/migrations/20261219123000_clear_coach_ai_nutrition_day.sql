@@ -66,13 +66,67 @@ SET search_path = ''
 AS $function$
 DECLARE
   v_deleted_ids jsonb;
+  v_existing_ids jsonb;
   v_all_ids jsonb;
   v_snapshot jsonb;
   v_filtered jsonb := '{}'::jsonb;
   v_filtered_day jsonb;
+  v_existing_day jsonb;
+  v_incoming_day jsonb;
+  v_merged_day jsonb;
   v_day record;
   v_wrapped boolean := false;
 BEGIN
+  -- Tombstone writes are merged under the same lock used by day deletion.
+  -- This prevents concurrent single-item deletes from overwriting one another.
+  IF NEW.key = 'pace.nutrition.deleted_ids' THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(NEW.user_id::text || ':pace.nutrition.deleted_ids', 0)
+    );
+
+    SELECT value INTO v_existing_ids
+    FROM public.user_state
+    WHERE user_id = NEW.user_id
+      AND key = 'pace.nutrition.deleted_ids';
+
+    v_filtered := CASE
+      WHEN pg_catalog.jsonb_typeof(v_existing_ids) = 'object' THEN v_existing_ids
+      ELSE '{}'::jsonb
+    END;
+
+    IF NEW.value IS NULL OR pg_catalog.jsonb_typeof(NEW.value) <> 'object' THEN
+      NEW.value := v_filtered;
+      RETURN NEW;
+    END IF;
+
+    FOR v_day IN SELECT key, value FROM pg_catalog.jsonb_each(NEW.value)
+    LOOP
+      v_existing_day := CASE
+        WHEN pg_catalog.jsonb_typeof(v_filtered -> v_day.key) = 'array'
+          THEN v_filtered -> v_day.key
+        ELSE '[]'::jsonb
+      END;
+      v_incoming_day := CASE
+        WHEN pg_catalog.jsonb_typeof(v_day.value) = 'array'
+          THEN v_day.value
+        ELSE '[]'::jsonb
+      END;
+
+      SELECT COALESCE(pg_catalog.jsonb_agg(merged.id), '[]'::jsonb)
+      INTO v_merged_day
+      FROM (
+        SELECT DISTINCT entry.value AS id
+        FROM pg_catalog.jsonb_array_elements(v_existing_day || v_incoming_day) AS entry(value)
+        ORDER BY entry.value
+      ) AS merged;
+
+      v_filtered := pg_catalog.jsonb_set(v_filtered, ARRAY[v_day.key], v_merged_day, true);
+    END LOOP;
+
+    NEW.value := v_filtered;
+    RETURN NEW;
+  END IF;
+
   IF NEW.key NOT IN (
     'pace.nutrition.items',
     'pace.domain.nutrition.items',
@@ -388,22 +442,7 @@ BEGIN
     'coach_ai'
   )
   ON CONFLICT (user_id, key) DO UPDATE
-    SET value = pg_catalog.jsonb_set(
-      CASE
-        WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
-          THEN current_state.value
-        ELSE '{}'::jsonb
-      END,
-      ARRAY[day_key],
-      (
-        CASE
-          WHEN pg_catalog.jsonb_typeof(current_state.value -> day_key) = 'array'
-            THEN current_state.value -> day_key
-          ELSE '[]'::jsonb
-        END
-      ) || excluded.value -> day_key,
-      true
-    ),
+    SET value = EXCLUDED.value,
     updated_at = GREATEST(committed_at, current_state.updated_at + interval '1 microsecond'),
     updated_by = 'coach_ai';
 
