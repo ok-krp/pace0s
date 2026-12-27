@@ -36,6 +36,8 @@ assert.match(migration, /DELETE FROM public\.food_log[\s\S]*log_date = p_log_dat
 assert.match(migration, /pace\.nutrition\.items[\s\S]*pace\.nutrition\.totals/, "raw compatibility Nutrition projections must be cleared for that date");
 assert.match(migration, /pace\.domain\.nutrition\.items[\s\S]*pace\.domain\.nutrition\.totals/, "current domain-envelope Nutrition projections must also be cleared");
 assert.match(migration, /CREATE TRIGGER guard_deleted_nutrition_food_log_v1[\s\S]*BEFORE INSERT OR UPDATE ON public\.food_log/, "a database trigger must reject resurrection of tombstoned canonical food rows");
+assert.match(migration, /CREATE OR REPLACE FUNCTION public\.delete_coach_ai_nutrition_items_v1[\s\S]*REVOKE ALL ON FUNCTION public\.delete_coach_ai_nutrition_items_v1[\s\S]*GRANT EXECUTE ON FUNCTION public\.delete_coach_ai_nutrition_items_v1/, "single-item deletion must use a restricted atomic tombstone-first RPC");
+assert.match(chat, /client\.rpc\("delete_coach_ai_nutrition_items_v1"/, "Coach AI must use the same atomic tombstone-first RPC for explicit single-meal deletion");
 assert.match(migration, /CREATE TRIGGER filter_deleted_nutrition_snapshot_v1[\s\S]*BEFORE INSERT ON public\.user_state/, "a database trigger must filter stale raw and domain snapshots before persistence");
 assert.match(migration, /hashtextextended\(NEW\.user_id::text \|\| ':pace\.nutrition\.deleted_ids'/, "snapshot and food_log guards must serialize with day deletion on the same tombstone lock");
 assert.match(migration, /NEW\.key = 'pace\.nutrition\.deleted_ids'[\s\S]*jsonb_agg[\s\S]*DISTINCT entry\.value/, "single-item deletion writes must merge tombstone arrays instead of replacing existing day tombstones");
@@ -46,5 +48,5 @@ assert.match(integration, /ROLLBACK;/, "the migration integration test must roll
 assert.match(integration, /Cross-account day deletion unexpectedly succeeded/, "the integration test must verify cross-account isolation");
 assert.match(integration, /consent was revoked/, "the integration test must verify the latest consent denial");
 assert.match(integration, /A tombstoned food_log ID was unexpectedly reinserted[\s\S]*Nouvelle entrée après suppression[\s\S]*domain snapshot trigger/, "the integration test must cover stale replay rejection while allowing a genuinely new item");
-assert.match(integration, /A single-item tombstone overwrote existing whole-day tombstones[\s\S]*A single-item tombstoned ID was unexpectedly reinserted/, "the integration test must cover atomic single-item tombstone merging and replay rejection");
+assert.match(integration, /delete_coach_ai_nutrition_items_v1[\s\S]*A single-item tombstoned ID was unexpectedly reinserted/, "the integration test must cover the atomic single-item deletion RPC and replay rejection");
 console.log("nutrition-day-delete-contract-test: PASS");
