@@ -70,13 +70,10 @@ class PhotoPickerService {
 
     final name = file.name.toLowerCase();
     const supported = <String>{'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.gif', '.bmp'};
-    if (name.isNotEmpty) {
-      if (!supported.any(name.endsWith)) {
-        throw const PhotoPickerException('Format d’image non pris en charge.');
-      }
-      return;
-    }
+    if (name.isNotEmpty && supported.any(name.endsWith)) return;
 
+    // Some mobile providers return opaque or temporary filenames. Trust a
+    // supported image MIME type when the extension is absent or unfamiliar.
     final mimeType = file.mimeType?.toLowerCase();
     const supportedMimeTypes = <String>{
       'image/jpeg',

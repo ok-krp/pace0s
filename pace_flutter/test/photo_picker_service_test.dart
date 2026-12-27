@@ -21,6 +21,15 @@ void main() {
     );
   });
 
+  test('accepts a supported MIME type from a provider with an opaque filename', () async {
+    await expectLater(
+      PhotoPickerService.validate(
+        file(name: 'asset_123.tmp', mimeType: 'image/jpeg'),
+      ),
+      completes,
+    );
+  });
+
   test('rejects an empty image', () async {
     await expectLater(
       PhotoPickerService.validate(

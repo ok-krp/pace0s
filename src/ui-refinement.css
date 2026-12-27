@@ -2,7 +2,7 @@
 :root {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --radius: 0.75rem;
+  --radius: 1rem;
   --glass-radius: 16px;
   --glass-radius-sm: 12px;
 }

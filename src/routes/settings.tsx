@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Moon, Sun, Download, Trash2, Bell, Send, Brain, Smartphone, CreditCard, Check, Sparkles } from "lucide-react";
+import { Moon, Sun, Download, Trash2, Bell, Send, Smartphone, CreditCard, Check, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { PageHeader } from "@/components/Stat";
@@ -164,7 +164,7 @@ function SettingsPage() {
                 </AccordionContent>
               </AccordionItem>
               <AccordionItem value="ai">
-                <AccordionTrigger><span className="flex items-center gap-2"><Brain className="size-4 text-primary" /> Intelligence artificielle</span></AccordionTrigger>
+                <AccordionTrigger><span className="flex items-center gap-2"><Sparkles className="size-4 text-primary" /> Intelligence artificielle</span></AccordionTrigger>
                 <AccordionContent><div className="space-y-5"><AiSettings /><AiLocalModeSettings /></div></AccordionContent>
               </AccordionItem>
               <AccordionItem value="privacy">

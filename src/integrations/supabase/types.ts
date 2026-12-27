@@ -2177,6 +2177,14 @@ export type Database = {
         Returns: number
       }
       canonicalize_nutrition_meal: { Args: { p_meal: string }; Returns: string }
+      clear_coach_ai_nutrition_day_v1: {
+        Args: { p_log_date: string; p_user_id: string }
+        Returns: Json
+      }
+      delete_coach_ai_nutrition_items_v1: {
+        Args: { p_fallback_date: string; p_food_log_ids: string[]; p_user_id: string }
+        Returns: Json
+      }
       complete_pairing_session: {
         Args: { p_recipient_device_id: string; p_session_id: string }
         Returns: undefined

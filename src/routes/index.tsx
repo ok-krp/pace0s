@@ -244,7 +244,7 @@ function Dashboard() {
           <ResponsiveContainer width="100%" height={140}><LineChart data={weightSeries}><XAxis dataKey="d" hide /><YAxis hide domain={["dataMin - 1", "dataMax + 1"]} /><Tooltip contentStyle={liquidTooltipStyle} /><Line type="monotone" dataKey="w" stroke="var(--primary)" strokeWidth={2.5} dot={liquidDot("var(--primary)")} activeDot={{ r: 5 }} connectNulls={false} /></LineChart></ResponsiveContainer>
         </button>
       )}
-      <DashboardDialogs open={dialog} onOpenChange={setDialog} />
+      <DashboardDialogs open={dialog} onOpenChange={setDialog} kcalActive={health.kcalActive} />
     </div>
   );
 }

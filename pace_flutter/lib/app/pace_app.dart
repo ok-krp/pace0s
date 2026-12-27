@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -40,8 +41,30 @@ class _PaceAppState extends State<PaceApp> {
       unawaited(_appearanceSharing.activate(state.session?.user.id));
     });
     unawaited(_appearanceSharing.activate(widget.auth.currentUser?.id));
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     _readAppearance();
+    _applySystemUiStyle();
     widget.localStore.addChangeListener(_onLocalStoreChange);
+  }
+
+  void _applySystemUiStyle() {
+    final dark = _themeMode == ThemeMode.dark ||
+        (_themeMode == ThemeMode.system &&
+            WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+                Brightness.dark);
+    final iconBrightness = dark ? Brightness.light : Brightness.dark;
+    SystemChrome.setSystemUIOverlayStyle(
+      SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: iconBrightness,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarIconBrightness: iconBrightness,
+        systemNavigationBarContrastEnforced: false,
+        systemStatusBarContrastEnforced: false,
+      ),
+    );
   }
 
   void _readAppearance() {
@@ -119,6 +142,7 @@ class _PaceAppState extends State<PaceApp> {
       _lastAccountWallpaperPath = nextAccountWallpaperPath;
     }
     setState(_readAppearance);
+    _applySystemUiStyle();
   }
 
   void _onLocalStoreChange(String key) {
@@ -134,12 +158,14 @@ class _PaceAppState extends State<PaceApp> {
       return;
     }
     setState(_readAppearance);
+    _applySystemUiStyle();
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
     if (_appearanceSharing.isFollowing) return;
     final effectiveMode = _visualTheme == 'glass' ? ThemeMode.dark : mode;
     setState(() => _themeMode = effectiveMode);
+    _applySystemUiStyle();
     await widget.localStore.write(
       'pace.dark',
       effectiveMode == ThemeMode.dark ? '1' : '0',
@@ -153,6 +179,7 @@ class _PaceAppState extends State<PaceApp> {
       _visualTheme = theme;
       if (theme == 'glass') _themeMode = ThemeMode.dark;
     });
+    _applySystemUiStyle();
     await widget.localStore.write('pace.visual-theme', theme);
   }
 

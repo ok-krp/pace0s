@@ -147,9 +147,8 @@ function scoreAgainstExpected(value: number | null, target: number, progress: nu
   const expected = target * progress;
   if (expected <= 0) return 0.5;
   const ratio = value / expected;
-  if (ratio >= 0.8 && ratio <= 1.2) return 1;
-  if (ratio < 0.8) return clamp01(ratio / 0.8);
-  return clamp01(1 - ((ratio - 1.2) / 0.8));
+  // Completing more than the expected amount early must never reduce the score.
+  return clamp01(ratio / 0.8);
 }
 
 export function scoreFor(i: IntelInput, d: string) {
@@ -162,7 +161,12 @@ export function scoreFor(i: IntelInput, d: string) {
   const burned = d === i.today ? i.kcalActive : 0;
   const kcalTarget = i.goals.kcal + (burned > 250 ? Math.round(burned * 0.6) : 0);
   const expectedRoutine = i.routineTotal > 0 ? i.routineTotal * progress : 0;
-  const routineScore = expectedRoutine > 0 ? clamp01(routineDone / expectedRoutine) : 0.5;
+  // Routine items have no due-time metadata. An untouched list therefore
+  // cannot be treated as overdue at the start of the day; keep it neutral
+  // until the user has recorded at least one completion.
+  const routineScore = routineDone > 0 && expectedRoutine > 0
+    ? clamp01(routineDone / expectedRoutine)
+    : 0.5;
 
   // The score evaluates the day against what should reasonably be completed
   // by this point in the day. A 09:00 dashboard is no longer penalized as if

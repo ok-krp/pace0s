@@ -133,20 +133,9 @@ function isInlineWallpaperValue(key: string, value: unknown) {
   const candidate = readWallpaperCandidate(key, value);
   if (!candidate || typeof candidate !== "object" || !("kind" in candidate) ||
       (candidate as { kind?: unknown }).kind !== "custom") return false;
-  const wallpaper = candidate as {
-    dataUrl?: unknown;
-    localPath?: unknown;
-    storagePath?: unknown;
-  };
-  // A custom wallpaper is portable only when it references an object in the
-  // account-private Storage bucket. Reject legacy inline bytes, native paths,
-  // and malformed custom records before queueing or applying remote state.
-  return (
-    typeof wallpaper.dataUrl === "string" ||
-    typeof wallpaper.localPath === "string" ||
-    typeof wallpaper.storagePath !== "string" ||
-    wallpaper.storagePath.trim().length === 0
-  );
+  // Custom image bytes and device-local references never enter cloud sync.
+  // Only the small built-in preset ID may be shared between devices.
+  return true;
 }
 function isWallpaperPathOwnedByUser(key: string, value: unknown, userId: string) {
   const candidate = readWallpaperCandidate(key, value);

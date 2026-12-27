@@ -19,7 +19,28 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
+    widget.localStore.addChangeListener(_onLocalStoreChange);
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant DashboardPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.localStore != widget.localStore) {
+      oldWidget.localStore.removeChangeListener(_onLocalStoreChange);
+      widget.localStore.addChangeListener(_onLocalStoreChange);
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.localStore.removeChangeListener(_onLocalStoreChange);
+    super.dispose();
+  }
+
+  void _onLocalStoreChange(String key) {
+    if (key == 'pace.__health.kcal_active_by_day') _load();
   }
 
   Future<void> _load() async {
@@ -28,6 +49,7 @@ class _DashboardPageState extends State<DashboardPage> {
     final sleep = numberDayMap(widget.localStore.read('pace.sleep'));
     final water = numberDayMap(widget.localStore.read('pace.water'));
     final focus = numberDayMap(widget.localStore.read('pace.work.minutes'));
+    final kcalActive = numberDayMap(widget.localStore.read('pace.__health.kcal_active_by_day'));
     final kcal = <String, double>{};
     final protein = <String, double>{};
     final carbs = <String, double>{};
@@ -100,6 +122,7 @@ class _DashboardPageState extends State<DashboardPage> {
         focusByDay: {for (final day in days) day: focus[day] ?? 0},
         routineDoneByDay: {for (final day in days) day: routineDone[day] ?? 0},
         weightByDay: weight,
+        kcalActiveByDay: {for (final day in days) day: kcalActive[day] ?? 0},
       );
     });
   }

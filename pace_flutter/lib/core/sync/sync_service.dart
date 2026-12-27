@@ -139,8 +139,8 @@ class SyncService {
       !key.startsWith('pace.__nutrition_cache:') &&
       !isDeviceLocalKey(key);
 
-  /// Identifies a custom wallpaper that exists only on this device. Preserve
-  /// it locally if cloud Storage is unavailable; never upload its bytes/path.
+  /// Every custom wallpaper is device-local. Only built-in preset IDs may
+  /// be synchronized; image bytes and Storage paths never leave this device.
   static bool isLocalOnlyWallpaperValue(String key, dynamic value) {
     final canonicalKey = key.startsWith('lt.')
         ? 'pace.${key.substring(3)}'
@@ -156,12 +156,7 @@ class SyncService {
         candidate.containsKey('value')) {
       candidate = candidate['value'];
     }
-    if (candidate is! Map || candidate['kind'] != 'custom') return false;
-    if (candidate['dataUrl'] is String || candidate['localPath'] is String) {
-      return true;
-    }
-    final storagePath = candidate['storagePath'];
-    return storagePath is! String || storagePath.trim().isEmpty;
+    return candidate is Map && candidate['kind'] == 'custom';
   }
 
   /// Only private Storage object paths owned by this account are portable.
@@ -696,7 +691,32 @@ class SyncService {
           ? List<dynamic>.from(initialItemsByDay[day] as List)
           : <dynamic>[];
 
+      final remoteDeletionRow = await client!
+          .from('user_state')
+          .select('value')
+          .eq('user_id', userId)
+          .eq('key', 'pace.nutrition.deleted_ids')
+          .maybeSingle();
+      if (!isCurrentLocalAccount(userId) ||
+          !_hasCachedCloudSyncConsent(userId)) {
+        return false;
+      }
       final deletedIds = _readDeletedNutritionIds(userId);
+      final remoteDeletionValue = remoteDeletionRow?['value'];
+      if (remoteDeletionValue is Map) {
+        for (final rawIds in remoteDeletionValue.values) {
+          if (rawIds is List) {
+            deletedIds.addAll(
+              rawIds.whereType<String>().where((id) => id.isNotEmpty),
+            );
+          }
+        }
+      }
+      await _writeDeletedNutritionIds(
+        userId,
+        deletedIds,
+        pendingIds: _readPendingNutritionDeleteIds(userId),
+      );
 
       // Retry pending native inserts using the snapshot present at request
       // start. Deleted IDs are never reinserted, including after an offline
@@ -740,11 +760,14 @@ class SyncService {
         for (var offset = 0; offset < pendingDeleteIds.length; offset += 100) {
           final batch = pendingDeleteIds.skip(offset).take(100).toList();
           try {
-            await client!
-                .from('food_log')
-                .delete()
-                .eq('user_id', userId)
-                .inFilter('id', batch);
+            await client!.rpc(
+              'delete_coach_ai_nutrition_items_v1',
+              params: {
+                'p_user_id': userId,
+                'p_food_log_ids': batch,
+                'p_fallback_date': day,
+              },
+            );
             if (!isCurrentLocalAccount(userId)) return false;
             remainingPending.removeAll(batch);
             await _writeDeletedNutritionIds(
@@ -903,11 +926,17 @@ class SyncService {
       if (!_isFoodLogUuid(id) || !_hasCachedCloudSyncConsent(user.id)) return;
 
       try {
-        await client!
-            .from('food_log')
-            .delete()
-            .eq('id', id)
-            .eq('user_id', user.id);
+        final now = DateTime.now();
+        final fallbackDate =
+            '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+        await client!.rpc(
+          'delete_coach_ai_nutrition_items_v1',
+          params: {
+            'p_user_id': user.id,
+            'p_food_log_ids': [id],
+            'p_fallback_date': fallbackDate,
+          },
+        );
         if (isCurrentLocalAccount(user.id)) {
           pendingIds.remove(id);
           await _writeDeletedNutritionIds(

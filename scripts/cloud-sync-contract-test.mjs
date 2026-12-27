@@ -412,9 +412,8 @@ const wallpaperGuard = engine.slice(wallpaperGuardStart, wallpaperGuardEnd);
 assert.ok(
   wallpaperGuardStart >= 0 &&
     wallpaperGuardEnd > wallpaperGuardStart &&
-    wallpaperGuard.includes('typeof wallpaper.storagePath !== "string"') &&
-    wallpaperGuard.includes("wallpaper.storagePath.trim().length === 0"),
-  "Web may sync custom wallpapers only as non-empty private Storage object paths",
+    wallpaperGuard.includes("return true;"),
+  "Web must keep every custom wallpaper image and reference device-local",
 );
 assert.ok(
   engine.includes("if (!isSyncableRecord(key, row.value, user.id)) continue;"),
@@ -472,16 +471,14 @@ const flutterConsentLoad = flutterSettings.slice(flutterConsentLoadStart, flutte
 assert.ok(
   flutterConsentLoadStart >= 0 &&
     flutterConsentLoadEnd > flutterConsentLoadStart &&
-    flutterConsentLoad.includes("await _migrateLocalWallpaperToCloud();") &&
-    flutterConsentLoad.includes("catch (_) {}") &&
-    flutterConsentLoad.indexOf("await widget.sync.syncNow();") > flutterConsentLoad.indexOf("catch (_) {}"),
-  "A missing private wallpaper bucket must not block theme and preset synchronization on startup",
+    !flutterConsentLoad.includes("_migrateLocalWallpaperToCloud") &&
+    flutterConsentLoad.includes("await widget.sync.syncNow();"),
+  "Enabling cloud sync may synchronize account preferences but must never migrate custom wallpaper images",
 );
 assert.ok(
   flutterSettings.includes("String _wallpaperSubtitle()") &&
-    flutterSettings.includes("choice['localPath'] is String") &&
-    flutterSettings.includes("image conservée sur cet appareil"),
-  "Native settings must not claim a local-only custom wallpaper is already cloud-synchronized",
+    flutterSettings.includes("Les images personnalisées sont stockées uniquement sur cet appareil"),
+  "Native settings must clearly state that custom wallpaper images are local-only",
 );
 
 const flutterLocalStore = read("pace_flutter/lib/core/storage/local_store.dart");
@@ -489,8 +486,11 @@ const flutterLocalStoreTest = read("pace_flutter/test/local_store_account_scope_
 const flutterTest = read("pace_flutter/test/cloud_sync_contract_test.dart");
 const flutterTheme = read("pace_flutter/lib/ui/pace_theme.dart");
 const flutterAppearance = read("pace_flutter/lib/core/appearance/appearance_sharing_service.dart");
-assert.match(flutterSync, /static bool isSyncableValue\([\s\S]*required String userId[\s\S]*isLocalOnlyWallpaperValue[\s\S]*storagePath\.startsWith\('\$userId\/'\)/,
-  "Flutter may synchronize only portable wallpaper Storage paths owned by the active account");
+const nativeWallpaperGuardStart = flutterSync.indexOf("static bool isLocalOnlyWallpaperValue(");
+const nativeWallpaperGuardEnd = flutterSync.indexOf("static bool isSyncableValue(", nativeWallpaperGuardStart);
+assert.ok(nativeWallpaperGuardStart >= 0 && nativeWallpaperGuardEnd > nativeWallpaperGuardStart &&
+  /return candidate is Map && candidate\['kind'\] == 'custom';/.test(flutterSync.slice(nativeWallpaperGuardStart, nativeWallpaperGuardEnd)),
+  "Flutter must classify every custom wallpaper reference as device-local");
 assert.ok(flutterSync.includes("SyncService.isSyncableValue(key, localStore.read(key), userId: userId)") &&
   flutterSync.includes("SyncService.isSyncableValue(key, operation['value'], userId: userId)") &&
   flutterSync.includes("SyncService.isSyncableValue(key, row['value'], userId: userId)"),
@@ -500,9 +500,8 @@ assert.ok(flutterTest.includes("another-user/wallpaper.jpg") &&
   "Flutter unit tests must reject wallpaper object paths owned by another user or nested outside the expected object namespace");
 assert.ok(
   flutterSync.includes("static bool isLocalOnlyWallpaperValue(String key, dynamic value)") &&
-    flutterSync.includes("candidate['dataUrl'] is String || candidate['localPath'] is String") &&
-    flutterSync.includes("candidate['storagePath']"),
-  "Flutter must identify device-local custom wallpaper overrides separately from portable Storage paths",
+    flutterSync.includes("return candidate is Map && candidate['kind'] == 'custom';"),
+  "Flutter must keep all custom wallpaper references local, regardless of their stored representation",
 );
 const nativeWallpaperPreserveStart = flutterSync.indexOf("if (SyncService.isLocalOnlyWallpaperValue(");
 const nativeWallpaperPreserveEnd = flutterSync.indexOf("final localUpdatedAt", nativeWallpaperPreserveStart);
@@ -515,20 +514,17 @@ assert.ok(
   "Flutter remote pulls must not replace a local custom wallpaper while its Storage upload is unavailable",
 );
 
-assert.match(flutterSettings, /ImagePicker\(\)[\s\S]*ImageSource\.gallery[\s\S]*pace-wallpapers[\s\S]*storagePath/,
-  "Flutter settings must support choosing a custom wallpaper and uploading it to private Storage when consent is enabled");
+assert.match(flutterSettings, /ImagePicker\(\)[\s\S]*ImageSource\.gallery[\s\S]*20 \* 1024 \* 1024[\s\S]*_persistWallpaperLocally\(file, extension\)/,
+  "Flutter settings must save custom wallpaper images locally with the 20 MiB cap");
 assert.match(
   flutterSettings,
   /bool _isCurrentWallpaperAccount\(String\? userId\)[\s\S]*mounted[\s\S]*currentUser\?\.id == userId[\s\S]*currentAccountId == userId/,
   "Native wallpaper writes must be scoped to the same authenticated and active local account",
 );
-const wallpaperMigrationStart = flutterSettings.indexOf("Future<void> _migrateLocalWallpaperToCloud()");
-const wallpaperMigrationEnd = flutterSettings.indexOf("String _wallpaperSubtitle()", wallpaperMigrationStart);
-const wallpaperMigration = flutterSettings.slice(wallpaperMigrationStart, wallpaperMigrationEnd);
-assert.match(
-  wallpaperMigration,
-  /upload\([\s\S]*if \(!_isCurrentWallpaperAccount\(userId\) \|\| !_syncCloudConsent\) return;[\s\S]*localStore\.write\('pace\.wallpaper'/,
-  "Local-to-cloud wallpaper migration must revalidate account ownership after the Storage request and before saving its path",
+assert.ok(
+  !flutterSettings.includes("_migrateLocalWallpaperToCloud") &&
+    !flutterSettings.includes("storage.from('pace-wallpapers').upload"),
+  "Native code must not migrate or upload device-local wallpaper images to cloud Storage",
 );
 const wallpaperChooseStart = flutterSettings.indexOf("Future<void> _chooseWallpaper()");
 const wallpaperChooseEnd = flutterSettings.indexOf("@override", wallpaperChooseStart);
@@ -537,14 +533,15 @@ assert.ok(
   wallpaperChooseStart >= 0 &&
     wallpaperChooseEnd > wallpaperChooseStart &&
     wallpaperChoose.includes("if (picked == null || !_isCurrentWallpaperAccount(userId)) return;") &&
-    wallpaperChoose.includes("if (!_isCurrentWallpaperAccount(userId) || !_syncCloudConsent) return;") &&
+    wallpaperChoose.includes("_persistWallpaperLocally(file, extension)") &&
+    wallpaperChoose.includes("20 * 1024 * 1024") &&
+    !wallpaperChoose.includes("storage.from('pace-wallpapers').upload") &&
     (wallpaperChoose.match(/if \(!_isCurrentWallpaperAccount\(userId\)\) return;/g) ?? []).length >= 2,
-  "Wallpaper picker uploads and local fallbacks must not write into a different account after an asynchronous operation",
+  "Wallpaper picker must persist locally, enforce 20 MiB and remain account-scoped after asynchronous operations",
 );
 assert.ok(
-  flutterSettings.includes("Image locale. Active la synchronisation pour la partager.") &&
-    flutterSettings.includes("choice['localPath'] is String"),
-  "Flutter must keep a local wallpaper usable without cloud consent and explain how to share it",
+  flutterSettings.includes("Les images personnalisées sont stockées uniquement sur cet appareil"),
+  "Flutter must explain that custom wallpaper images remain local and are not shared",
 );
 assert.ok(
   flutterApp.includes("pace.visual-theme") &&
@@ -730,7 +727,8 @@ assert.match(flutterSync, /Future<void> onAccountChanged\(String\? userId\)[\s\S
 
 assert.match(flutterSync, /final shouldReconcileNutrition = hadNutritionMutation[\s\S]*await _pushPending\(\);[\s\S]*await _pullRemote\(\);[\s\S]*if \(shouldReconcileNutrition\) \{[\s\S]*_reconcileNutritionProjection\(user\.id\)[\s\S]*if \(hadNutritionMutation[\s\S]*await _pushPending\(\)/, "Flutter must push local mutations, reconcile canonical food_log rows and re-push the merged projection without requiring a mutation-only code path");
 assert.match(flutterSync, /_reconcileNutritionProjection[\s\S]*from\('food_log'\)[\s\S]*legacyRows[\s\S]*_isFoodLogUuid/, "Flutter reconciliation must combine canonical food_log rows with legacy local-only manual meals");
-assert.match(flutterSync, /Future<void> deleteNutritionFoodLogItem\(String id\)[\s\S]*from\('food_log'\)[\s\S]*\.delete\(\)/, "Deleting a canonical meal must delete its exact food_log row");
+assert.match(flutterSync, /Future<void> deleteNutritionFoodLogItem\(String id\)[\s\S]*rpc\(\s*'delete_coach_ai_nutrition_items_v1'[\s\S]*p_food_log_ids[\s\S]*\[id\]/, "Deleting a canonical meal must use the atomic tombstone-first RPC");
+assert.match(flutterSync, /final pendingDeleteIds = _readPendingNutritionDeleteIds[\s\S]*client!\.rpc\([\s\S]*delete_coach_ai_nutrition_items_v1[\s\S]*p_food_log_ids[\s\S]*batch/, "Queued native deletes must retry through the atomic tombstone-first RPC");
 assert.match(flutterNutrition, /deleteNutritionFoodLogItem\(item\['id'\]\?\.toString\(\) \?\? ''\)/, "Flutter Nutrition UI must request explicit canonical deletion before removing an item");
 const nativeDeleteUiStart = flutterNutrition.indexOf("Future<void> _deleteItem(");
 const nativeDeleteUiEnd = flutterNutrition.indexOf("  @override", nativeDeleteUiStart);
@@ -755,10 +753,11 @@ assert.match(flutterNutrition, /Active « Synchronisation entre appareils » dan
 
 // AI meal additions are append-only. Replaying the same tool call is handled
 // by the idempotency RPC; a later add must never merge/delete an older meal.
-const aiAddStart = nutritionAi.indexOf("const toolCallId = options.toolCallId");
+const aiAddStart = nutritionAi.indexOf("const messageKey = latestUserMessageId(requestMessages)");
 const aiAddEnd = nutritionAi.indexOf("await mirrorAiFoodToNutritionState", aiAddStart);
 assert.ok(aiAddStart >= 0 && aiAddEnd > aiAddStart, "AI add_food insert path must remain identifiable");
 const aiAddPath = nutritionAi.slice(aiAddStart, aiAddEnd);
+assert.match(aiAddPath, /stableNutritionItemKey\(messageKey, input\)/);
 assert.match(aiAddPath, /insert_coach_ai_food_idempotent_v2/);
 assert.doesNotMatch(aiAddPath, /\.delete\s*\(/, "AI add_food must never delete a previous food_log row");
 assert.doesNotMatch(aiAddPath, /\.update\s*\(/, "AI add_food must never overwrite a previous food_log row");
@@ -781,12 +780,16 @@ assert.ok(
   "Dedicated Nutrition chat must force a log action for meal descriptions",
 );
 assert.ok(
-  nutritionAi.includes('const explicitNutritionAdd = mustLogNutrition && name === "add_food"'),
-  "Explicit Nutrition additions must not be blocked by a redundant tool approval",
+  nutritionAi.includes('const explicitNutritionAction = (mustLogNutrition || mustDeleteNutritionDay) && name === "add_food"'),
+  "Explicit Nutrition actions must not be blocked by a redundant tool approval",
 );
 assert.ok(
-  nutritionAi.includes('toolChoice: mustLogNutrition ? { type: "tool", toolName: "add_food" } : "auto"'),
-  "Meal logging requests must force add_food rather than relying on model discretion",
+  nutritionAi.includes('prepareStep: ({ stepNumber, steps }) =>')
+    && nutritionAi.includes('stepNumber === 0 && (mustLogNutrition || mustDeleteNutritionDay)')
+    && nutritionAi.includes('step.toolCalls.some((toolCall) => toolCall.toolName === "add_food")')
+    && nutritionAi.includes('step.toolResults.some((result) => result.toolName === "add_food")')
+    && nutritionAi.includes('activeTools: Object.keys(tools).filter((name) => name !== "add_food")'),
+  "Nutrition mutations must force add_food on the first step, without forcing the tool on subsequent steps",
 );
 assert.ok(nutritionAi.includes("hasCurrentAiProcessingConsent(client, userId)"), "Coach and Nutrition AI must share the same server-side consent decision");
 assert.ok(
@@ -908,7 +911,9 @@ const explicitNutritionDeleteEnd = nutritionLog.indexOf("\nfunction nutritionRow
 assert.ok(explicitNutritionDeleteStart >= 0 && explicitNutritionDeleteEnd > explicitNutritionDeleteStart, "Explicit nutrition deletion must remain identifiable");
 const explicitNutritionDelete = nutritionLog.slice(explicitNutritionDeleteStart, explicitNutritionDeleteEnd);
 assert.ok(explicitNutritionDelete.indexOf("rememberDeletedNutritionId(expectedUserId, id, isFoodLogUuid(id))") < explicitNutritionDelete.indexOf("await nutritionBridgeChain.catch"), "Deletion tombstone must be registered before draining the bridge");
-assert.ok(explicitNutritionDelete.indexOf("await nutritionBridgeChain.catch") < explicitNutritionDelete.indexOf('from("food_log").delete()'), "SQL deletion must run after queued legacy bridge writes finish");
+assert.ok(explicitNutritionDelete.indexOf("await nutritionBridgeChain.catch") < explicitNutritionDelete.indexOf("await deleteRemoteNutritionItems(expectedUserId, [id], itemDay)"), "The atomic remote deletion must run after queued legacy bridge writes finish");
+assert.match(nutritionLog, /async function deleteRemoteNutritionItems[\s\S]*rpc\("delete_coach_ai_nutrition_items_v1"/, "Single-item deletion must use the atomic tombstone-first RPC");
+assert.match(nutritionLog, /await deleteRemoteNutritionItems\(userId, batch, todayKey\(\)\)/, "Offline pending deletes must retry through the same atomic tombstone-first RPC");
 assert.match(explicitNutritionDelete, /state\.pending\.add\(id\)[\s\S]*writeDeletedNutritionState\(expectedUserId, state\)/, "A failed explicit SQL deletion must keep its account-scoped tombstone pending for retry");
 
 
@@ -920,12 +925,12 @@ assert.match(nutritionLog, /const pendingRows = currentRows\.filter\(\(item\) =>
 assert.match(nutritionLog, /if \(pendingRows\.length\) await bridgeLocalNutritionToFoodLog\(nextSnapshot, expectedUserId\)/, "Web must retry pending native meal inserts through the idempotent account-bound UUID bridge");
 assert.match(nutritionLog, /if \(!isFoodLogUuid\(id\) \|\| !cloudAllowed\) return/, "Legacy timestamp meal deletion must not query the UUID food_log key, and a cloud opt-out must remain local");
 
-assert.match(nutritionLog, /await persistNutritionItem\(item, source, expectedUserId, id, logDate\)/, "Consented Nutrition writes must reuse the preallocated local UUID and captured log date so ambiguous retries are idempotent");
+assert.match(nutritionLog, /await persistNutritionItem\(normalizedItem, source, expectedUserId, id, logDate\)/, "Consented Nutrition writes must reuse the preallocated local UUID and captured log date so ambiguous retries are idempotent");
 assert.match(nutritionLog, /log_date: logDate/, "Canonical food_log writes must use the same log date captured before authentication/network awaits");
 const addNutritionStart = nutritionLog.indexOf("export async function addNutritionItem");
 assert.ok(addNutritionStart >= 0, "Web Nutrition add path must remain identifiable");
 const addNutritionBlock = nutritionLog.slice(addNutritionStart);
-assert.match(addNutritionBlock, /const logDate = todayKey\(\);[\s\S]*const day = logDate[\s\S]*persistNutritionItem\(item, source, expectedUserId, id, logDate\)[\s\S]*refreshNutritionFromFoodLog\(logDate/, "Local pending rows, canonical persistence, and retry reconciliation must share one captured date across midnight");
+assert.match(addNutritionBlock, /const logDate = todayKey\(\);[\s\S]*const day = logDate[\s\S]*persistNutritionItem\(normalizedItem, source, expectedUserId, id, logDate\)[\s\S]*refreshNutritionFromFoodLog\(logDate/, "Local pending rows, canonical persistence, and retry reconciliation must share one captured date across midnight");
 assert.match(addNutritionBlock, /const savePendingLocally = \(\) => \{[\s\S]*pendingFoodLog: true[\s\S]*writeDomain\(DOMAIN_ITEMS/, "Local-first Nutrition persistence must save pending entries under a stable UUID before cloud upload");
 assert.match(addNutritionBlock, /savePendingLocally\(\);[\s\S]*if \(!isLegalCategoryAllowed\("sync_cloud"\)\) \{[\s\S]*return true;/, "Web Nutrition must persist the meal locally before deciding whether cloud consent allows upload");
 assert.match(nutritionLog, /function newNutritionUuid\(\): string[\s\S]*crypto\.getRandomValues/, "Local pending Nutrition entries must receive collision-resistant UUIDs before upload");
@@ -933,7 +938,7 @@ assert.match(nutritionLog, /from\("food_log"\)\.upsert\(\{ id, user_id: expected
 assert.match(bridge, /from\("food_log"\)\.upsert\(payload, \{ onConflict: "id" \}\)/, "The compatibility bridge must also upsert by UUID so it can race a direct local-first add without duplicating or losing the meal");
 assert.match(bridge, /const changed = previous !== undefined[\s\S]*: item\.pendingFoodLog === true/, "A pending local Nutrition row must reconcile its values when the canonical UUID already exists, even without a prior in-memory snapshot");
 assert.match(addNutritionBlock, /if \(activeNutritionAccountId\(\) !== expectedUserId\) return true;/, "A network failure after account switch must leave the already-persisted meal in its originating account instead of dropping it");
-assert.match(addNutritionBlock, /const id = newNutritionUuid\(\);[\s\S]*const logDate = todayKey\(\);[\s\S]*const savePendingLocally = \(\) => \{[\s\S]*id,[\s\S]*pendingFoodLog: true[\s\S]*savePendingLocally\(\);[\s\S]*await persistNutritionItem\(item, source, expectedUserId, id, logDate\)/, "Every Web Nutrition addition must be locally durable with one UUID and one captured date before the idempotent cloud upsert");
+assert.match(addNutritionBlock, /const id = newNutritionUuid\(\);[\s\S]*const logDate = todayKey\(\);[\s\S]*const savePendingLocally = \(\) => \{[\s\S]*id,[\s\S]*pendingFoodLog: true[\s\S]*savePendingLocally\(\);[\s\S]*await persistNutritionItem\(normalizedItem, source, expectedUserId, id, logDate\)/, "Every Web Nutrition addition must be locally durable with one UUID and one captured date before the idempotent cloud upsert");
 const retryHooksStart = nutritionLog.indexOf("const retryPendingNutritionBridge =");
 const retryHooksEnd = nutritionLog.indexOf("\n}", retryHooksStart);
 assert.ok(retryHooksStart >= 0 && retryHooksEnd > retryHooksStart, "Nutrition retry hook lifecycle must remain identifiable");
@@ -971,7 +976,7 @@ assert.match(nutritionRefreshBlock, /!isLegalCategoryAllowed\("sync_cloud"\)/, "
 assert.match(nutritionRefreshBlock, /activeNutritionAccountId\(\) !== expectedUserId \|\|[\s\S]*!isLegalCategoryAllowed\("sync_cloud"\)/, "Nutrition refresh must discard in-flight cloud results when sync consent is revoked");
 assert.match(nutritionRoute, /enregistré sur cet appareil/i, "The Web UI must clearly describe local-only Nutrition saves when sync consent is off");
 assert.match(nutritionLog, /source === "photo_ai" \? "photo" : source/, "Photo AI writes must use a source value accepted by the food_log schema");
-assert.match(nutritionLog, /pendingFoodLogSource\?: "manual" \| "barcode" \| "photo_ai"/, "Locally queued Nutrition entries must preserve their original input source");
+assert.match(nutritionLog, /pendingFoodLogSource\?: "manual" \| "barcode" \| "photo_ai" \| "recipe"/, "Locally queued Nutrition entries must preserve manual, barcode, photo and recipe provenance");
 assert.match(bridge, /pendingFoodLogSource === "photo_ai"[\s\S]*pendingFoodLogSource \?\? "manual"[\s\S]*source: existingIds\.has\(id\) \? undefined : pendingSource/, "A concurrent local bridge must preserve barcode/photo provenance and normalize photo_ai to the database's photo source");
 
 assert.match(nutritionLog, /export function subscribeNutritionFoodLogChanges/, "Web Nutrition must subscribe to canonical food_log changes");
@@ -1024,8 +1029,8 @@ assert.doesNotMatch(nutritionLog, /nutritionBridgeRunning/, "The bridge must not
 assert.match(nutritionRoute, /await addNutritionItem\([\s\S]*"manual"\)/, "Manual form must use the canonical persisted add path");
 assert.match(nutritionRoute, /await addNutritionItem\([\s\S]*"barcode"\)/, "Barcode additions must use the canonical persisted add path");
 assert.match(nutritionRoute, /await addNutritionItem\([\s\S]*"photo_ai"\)/, "Photo AI additions must use the canonical persisted add path");
-assert.match(read("src/components/RecipesView.tsx"), /void addNutritionItem\([\s\S]*\.then\(\(saved\) =>[\s\S]*\.catch\(/, "Recipe quick-add must handle canonical persistence asynchronously and surface failures");
-assert.match(read("src/components/RecipesView.tsx"), /Repas enregistré sur cet appareil\./, "Recipe quick-add must identify local-only saves when cloud sync consent is disabled");
+assert.match(read("src/components/RecipesView.tsx"), /const addToLog = async[\s\S]*await addNutritionItem\(enrichedItem, undefined, "recipe"\)[\s\S]*catch \(error\)[\s\S]*finally/, "Recipe quick-add must await the canonical recipe write and always release its pending state");
+assert.match(read("src/components/RecipesView.tsx"), /ajouté à .* sur cet appareil/, "Recipe quick-add must identify local-only saves when cloud sync consent is disabled");
 
 assert.match(engine, /setInterval\s*\(.*60(?:000|_000)/s, "sync engine must reconcile periodically");
 assert.match(engine, /const reconcileTimer = window\.setInterval\([\s\S]*document\.visibilityState === "visible"[\s\S]*reconcileConsentFromServer\(\)[\s\S]*60_000/, "Web must reconcile server-side consent and filtered user_state snapshots every 60 seconds while visible");
@@ -1397,9 +1402,9 @@ assert.ok(
   "Nutrition photo input must request storage-safe formats and upload the normalized file type",
 );
 assert.ok(
-  scanRoute.includes('accept="image/jpeg,image/png,image/webp"') &&
+  scanRoute.includes('accept="image/*"') &&
     scanRoute.includes("const analysisFile = await preparePhotoForAi(file);"),
-  "The dedicated scanner must use the same normalized photo pipeline",
+  "The dedicated scanner must accept mobile camera formats and normalize them before Storage upload",
 );
 assert.ok(nutritionPhoto.includes("const MAX_NUTRITION_UPLOAD_BYTES = 6.5 * 1024 * 1024;"),
   "Both nutrition photo entry points must share the 6.5 MiB compressed upload target");

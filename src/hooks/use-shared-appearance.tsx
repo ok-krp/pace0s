@@ -100,34 +100,20 @@ function normalizedDark(value: unknown): boolean {
 function sharedWallpaperChoice(appearance: SharedAppearance): WallpaperRenderChoice {
   const raw = unwrapPreference(appearance.wallpaper);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { id: "graphite" } as WallpaperRenderChoice;
+    return { id: "default" } as WallpaperRenderChoice;
   }
-
   const record = raw as Record<string, unknown>;
-  if (record.kind === "custom" && typeof record.storagePath === "string") {
-    const prefix = appearance.ownerUserId + "/";
-    const filename = record.storagePath.startsWith(prefix)
-      ? record.storagePath.slice(prefix.length)
-      : "";
-    if (/^[A-Za-z0-9._-]+\.(jpg|png|webp)$/i.test(filename)) {
-      return { kind: "custom", storagePath: record.storagePath } as WallpaperRenderChoice;
-    }
-  }
-
+  // Custom image files are device-local. A shared custom reference must not
+  // cause another device to download or display the owner's private file.
+  if (record.kind === "custom") return { id: "default" } as WallpaperRenderChoice;
   if (typeof record.id === "string" && WALLPAPERS.some((preset) => preset.id === record.id)) {
     return { id: record.id } as WallpaperRenderChoice;
   }
-  return { id: "graphite" } as WallpaperRenderChoice;
+  return { id: "default" } as WallpaperRenderChoice;
 }
-
-function sharedWallpaperStoragePath(appearance: SharedAppearance | null): string | null {
-  if (!appearance) return null;
-  const choice = sharedWallpaperChoice(appearance) as { kind?: string; storagePath?: string };
-  return choice.kind === "custom" && typeof choice.storagePath === "string"
-    ? choice.storagePath
-    : null;
+function sharedWallpaperStoragePath(_appearance: SharedAppearance | null): null {
+  return null;
 }
-
 function emitSharedAppearanceChange(theme?: string, dark?: boolean) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("pace.shared-appearance.change", {
@@ -156,8 +142,12 @@ export function isFollowingSharedAppearance(userId?: string): boolean {
 }
 
 export function getEffectiveWallpaperChoice(userId?: string): WallpaperRenderChoice {
+  const ownChoice = readWallpaperChoice(userId);
+  // A custom wallpaper is a device-local preference and must remain visible
+  // even when the account follows someone else's shared theme.
+  if ("kind" in ownChoice && ownChoice.kind === "custom") return ownChoice;
   const shared = getCurrentSharedAppearance(userId);
-  return shared ? sharedWallpaperChoice(shared) : readWallpaperChoice(userId);
+  return shared ? sharedWallpaperChoice(shared) : ownChoice;
 }
 
 /** Applies either the incoming shared appearance or this account's own saved preferences. */
