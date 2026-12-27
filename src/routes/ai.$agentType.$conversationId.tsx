@@ -136,6 +136,7 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
   const [input, setInput] = useState("");
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [pendingUserText, setPendingUserText] = useState<string | null>(null);
+  const pendingFileMessageRef = useRef<{ file: File; messageId: string } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const goals = useUserGoals();
   const [suggestionsEnabled] = useLocalState<boolean>("pace.settings.ai.suggestions.enabled", true);
@@ -211,6 +212,7 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
       .catch((saveError) => console.error("[ai-chat] persistance client impossible", saveError))
       .finally(() => finishDraft());
     clearPendingMessage(conversationId);
+    pendingFileMessageRef.current = null;
     setFailure(null);
     inputRef.current?.focus();
   }, onError: (chatError) => {
@@ -227,15 +229,20 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
 
   const chooseImage = (file: File | undefined) => { if (!file) return; if (!file.type.startsWith("image/")) { toast.error("Sélectionnez une image."); return; } if (file.size > MAX_IMAGE_BYTES) { toast.error("L’image doit faire au maximum 5 Mo."); return; } setSelectedImage(file); setFailure(null); };
 
-  const send = async (text = input, file = selectedImage) => {
+  const send = async (text = input, file: File | null = selectedImage, retryMessageId?: string) => {
     const clean = text.trim();
     if ((!clean && !file) || busy) return;
     const messageText = clean || "Analyse cette image.";
+    const previousPending = !file ? readPendingMessage(conversationId) : null;
+    const messageId = retryMessageId ?? (file
+      ? pendingFileMessageRef.current?.file === file ? pendingFileMessageRef.current.messageId : crypto.randomUUID()
+      : previousPending?.text === messageText ? previousPending.messageId : crypto.randomUUID());
+    if (file) pendingFileMessageRef.current = { file, messageId };
+    else savePendingMessage(conversationId, messageText, messageId);
     setPendingUserText(messageText);
     setInput("");
     setSelectedImage(null);
     setFailure(null);
-    if (!file) savePendingMessage(conversationId, messageText);
     try {
       const localEligible = agentType === "coach" && mode === "general" && !file && LOCAL_SAFE_QUERY.test(clean) && getLocalAiProfile() !== "cloud";
       if (localEligible) {
@@ -263,16 +270,15 @@ function ChatWorkspace({ agentType, mode, conversationId, initialMessages, title
           return;
         }
       }
-      if (file) { const files = new DataTransfer(); files.items.add(file); await sendMessage({ text: messageText, files: files.files }); }
-      else await sendMessage({ text: messageText });
-      if (!file) clearPendingMessage(conversationId);
+      if (file) { const files = new DataTransfer(); files.items.add(file); await sendMessage({ text: messageText, files: files.files, messageId }); }
+      else await sendMessage({ text: messageText, messageId });
     } catch (sendError) {
       setPendingUserText(null);
       if (file) setSelectedImage(file);
       setFailure(describeChatError(sendError));
     } finally { inputRef.current?.focus(); }
   };
-  const retryPending = useMemo(() => () => { const pending = readPendingMessage(conversationId); if (pending && !busy) void send(pending); }, [busy, conversationId, send]);
+  const retryPending = useMemo(() => () => { const pending = readPendingMessage(conversationId); if (pending && !busy) void send(pending.text, null, pending.messageId); }, [busy, conversationId, send]);
   useEffect(() => { const onOnline = () => retryPending(); window.addEventListener("online", onOnline); return () => window.removeEventListener("online", onOnline); }, [retryPending]);
   const toggleEphemeral = (value: boolean) => { onEphemeralChange(value); setMessages([]); };
 

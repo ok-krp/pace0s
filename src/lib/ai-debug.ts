@@ -47,15 +47,40 @@ function emit() {
   listeners.forEach((listener) => listener());
 }
 
-/** Message en attente conservé localement en cas de coupure réseau. */
-export function savePendingMessage(conversationId: string, text: string) {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(PENDING_PREFIX + conversationId, text);
+export type PendingAiMessage = { text: string; messageId: string };
+
+function createPendingMessageId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function readPendingMessage(conversationId: string) {
+/** Message et identité conservés ensemble pour qu'une reprise garde la même clé d'idempotence. */
+export function savePendingMessage(conversationId: string, text: string, messageId = createPendingMessageId()) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(PENDING_PREFIX + conversationId, JSON.stringify({ version: 1, text, messageId }));
+}
+
+export function readPendingMessage(conversationId: string): PendingAiMessage | null {
   if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(PENDING_PREFIX + conversationId);
+  const raw = window.localStorage.getItem(PENDING_PREFIX + conversationId);
+  if (raw === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" &&
+        (parsed as Record<string, unknown>).version === 1 &&
+        typeof (parsed as Record<string, unknown>).text === "string" &&
+        typeof (parsed as Record<string, unknown>).messageId === "string") {
+      return {
+        text: (parsed as Record<string, string>).text,
+        messageId: (parsed as Record<string, string>).messageId,
+      };
+    }
+  } catch {
+    // Migrate the previous plain-text pending-message format below.
+  }
+  const migrated = { text: raw, messageId: createPendingMessageId() };
+  savePendingMessage(conversationId, migrated.text, migrated.messageId);
+  return migrated;
 }
 
 export function clearPendingMessage(conversationId: string) {

@@ -381,6 +381,32 @@ BEGIN
     RAISE EXCEPTION 'A direct raw snapshot UPDATE bypassed tombstone filtering: %', v_items;
   END IF;
 
+  -- The regular authenticated sync RPC acquires the tombstone lock before
+  -- PostgreSQL takes the conflicting user_state row lock.
+  v_result := public.upsert_user_state_if_newer(
+    v_user_a,
+    'pace.nutrition.items',
+    jsonb_build_object(
+      '2026-12-19',
+      jsonb_build_array(
+        jsonb_build_object('id', '00000000-0000-4000-8000-000000002001', 'name', 'Stale RPC replay'),
+        jsonb_build_object('id', '00000000-0000-4000-8000-000000002004', 'name', 'Nouvelle entrée après suppression')
+      )
+    ),
+    pg_catalog.clock_timestamp(),
+    'sync-lock-order-test'
+  );
+  IF (v_result ->> 'accepted')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'The ordinary cloud-sync RPC rejected a valid Nutrition snapshot: %', v_result;
+  END IF;
+  SELECT value INTO v_items
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.items';
+  IF v_items -> '2026-12-19' IS DISTINCT FROM
+    '[{"id":"00000000-0000-4000-8000-000000002004","name":"Nouvelle entrée après suppression"}]'::jsonb THEN
+    RAISE EXCEPTION 'The ordinary cloud-sync RPC did not preserve tombstone filtering: %', v_items;
+  END IF;
+
   INSERT INTO public.user_state(user_id, key, value, updated_at, updated_by)
   VALUES (
     v_user_a,

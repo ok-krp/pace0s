@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { getAiConversation } from "@/lib/ai-history.functions";
-import { describeChatError } from "@/lib/ai-debug";
+import { clearPendingMessage, describeChatError, readPendingMessage, savePendingMessage } from "@/lib/ai-debug";
 import { todayKey } from "@/lib/storage";
 import { isNutritionDeviceSyncEnabled, refreshNutritionFromFoodLog } from "@/lib/nutrition-log";
 import { useDomainState } from "@/lib/domain-store";
@@ -122,13 +122,29 @@ function DailyChatSession({ conversationId, day, draft, initialMessages, failure
       void persistNutritionAssistantMessage(conversationId, message).catch((saveError) => {
         console.error("[ai-chat] persistance message Nutrition impossible", saveError);
       });
+      clearPendingMessage(conversationId);
       setFailure(null);
     },
     onError: (error) => setFailure(describeChatError(error)),
   });
   const busy = status === "submitted" || status === "streaming";
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, status]);
-  const send = async () => { const text = input.trim(); if (!text || busy) return; setInput(""); setFailure(null); try { await sendMessage({ text }); } catch (error) { setInput(text); setFailure(describeChatError(error)); } };
+  const send = async () => {
+    const text = input.trim();
+    if (!text || busy) return;
+    const previousPending = readPendingMessage(conversationId);
+    const messageId = previousPending?.text === text ? previousPending.messageId : crypto.randomUUID();
+    savePendingMessage(conversationId, text, messageId);
+    setInput("");
+    setFailure(null);
+    try {
+      await sendMessage({ text, messageId });
+    } catch (error) {
+      // Keep the text and ID paired: a manual retry must replay the same action key.
+      setInput(text);
+      setFailure(describeChatError(error));
+    }
+  };
   return <div className="flex flex-col h-[55vh]">
     <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
       <div className="flex justify-end"><MealToRecipeButton /></div>

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const chat = fs.readFileSync("src/lib/ai-chat.server.ts", "utf8");
+const retryStore = fs.readFileSync("src/lib/ai-debug.ts", "utf8");
+const chatPage = fs.readFileSync("src/routes/ai.$agentType.$conversationId.tsx", "utf8");
+const nutritionChat = fs.readFileSync("src/components/NutritionDailyAiChat.tsx", "utf8");
 const coachStart = chat.indexOf("function coachTools(");
 const foodStart = chat.indexOf("add_food: tool(", coachStart);
 const foodEnd = chat.indexOf("add_health_sample: tool(", foodStart);
@@ -67,5 +70,20 @@ assert.match(chat, /return output\.terminal === true/,
   "explicit terminal operations such as whole-day deletion must still stop the loop");
 assert.doesNotMatch(chat, /return output\.idempotent === true \|\| output\.terminal === true/,
   "an idempotent replay must still allow the model to produce a user-facing final response");
+
+assert.match(retryStore, /type PendingAiMessage = \{ text: string; messageId: string \}/,
+  "the local pending-message store must retain the original user message ID");
+assert.match(retryStore, /JSON\.stringify\(\{ version: 1, text, messageId \}\)/,
+  "pending text and its stable idempotency ID must be persisted together");
+assert.match(chatPage, /readPendingMessage\(conversationId\)[\s\S]*previousPending\?\.text === messageText \? previousPending\.messageId/,
+  "the general chat must reuse the pending ID when the same message is retried");
+assert.match(chatPage, /sendMessage\(\{ text: messageText, messageId \}\)/,
+  "the general chat must pass the stable message ID to AI SDK");
+assert.match(chatPage, /send\(pending\.text, null, pending\.messageId\)/,
+  "automatic/offline retries must reuse the original pending message ID");
+assert.match(nutritionChat, /savePendingMessage\(conversationId, text, messageId\)[\s\S]*sendMessage\(\{ text, messageId \}\)/,
+  "the dedicated Nutrition chat must persist and reuse one message ID across retries");
+assert.match(nutritionChat, /clearPendingMessage\(conversationId\)/,
+  "the dedicated Nutrition chat must clear the pending identity only after a completed response");
 
 console.log("nutrition-ai-loop-guard-contract-test: PASS");

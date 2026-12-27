@@ -13,9 +13,12 @@ BEGIN
   -- This is the same transaction lock used by clear_coach_ai_nutrition_day_v1.
   -- If an insert wins first, the clear waits and deletes it; if the clear wins,
   -- this insert waits and then observes the committed tombstone.
-  PERFORM pg_catalog.pg_advisory_xact_lock(
+  IF NOT pg_catalog.pg_try_advisory_xact_lock(
     pg_catalog.hashtextextended(NEW.user_id::text || ':pace.nutrition.deleted_ids', 0)
-  );
+  ) THEN
+    RAISE EXCEPTION 'concurrent Nutrition mutation; retry after day deletion lock is released'
+      USING ERRCODE = '40001';
+  END IF;
 
   SELECT value INTO v_deleted_ids
   FROM public.user_state
@@ -81,9 +84,12 @@ BEGIN
   -- Tombstone writes are merged under the same lock used by day deletion.
   -- This prevents concurrent single-item deletes from overwriting one another.
   IF NEW.key = 'pace.nutrition.deleted_ids' THEN
-    PERFORM pg_catalog.pg_advisory_xact_lock(
+    IF NOT pg_catalog.pg_try_advisory_xact_lock(
       pg_catalog.hashtextextended(NEW.user_id::text || ':pace.nutrition.deleted_ids', 0)
-    );
+    ) THEN
+      RAISE EXCEPTION 'concurrent Nutrition mutation; retry after day deletion lock is released'
+        USING ERRCODE = '40001';
+    END IF;
 
     SELECT value, updated_at
       INTO v_existing_ids, v_current_updated_at
@@ -144,9 +150,12 @@ BEGIN
 
   -- Coordinate with day deletion and the food_log guard. A stale snapshot
   -- written after a clear is filtered against the committed tombstones.
-  PERFORM pg_catalog.pg_advisory_xact_lock(
+  IF NOT pg_catalog.pg_try_advisory_xact_lock(
     pg_catalog.hashtextextended(NEW.user_id::text || ':pace.nutrition.deleted_ids', 0)
-  );
+  ) THEN
+    RAISE EXCEPTION 'concurrent Nutrition mutation; retry after day deletion lock is released'
+      USING ERRCODE = '40001';
+  END IF;
 
   SELECT updated_at INTO v_current_updated_at
   FROM public.user_state
@@ -583,5 +592,80 @@ GRANT EXECUTE ON FUNCTION public.clear_coach_ai_nutrition_day_v1(uuid, date)
 
 COMMENT ON FUNCTION public.clear_coach_ai_nutrition_day_v1(uuid, date) IS
   'Atomically removes one account-owned Nutrition day from food_log and all canonical, domain and legacy synchronized projections.';
+
+NOTIFY pgrst, 'reload schema';
+
+
+-- First-party sync writers must take the same lock before PostgreSQL locks the
+-- user_state conflict row. The row triggers below still use try-locks so legacy
+-- or direct table writers fail with a retryable serialization error instead of
+-- participating in an advisory-lock/row-lock deadlock cycle.
+CREATE OR REPLACE FUNCTION public.upsert_user_state_if_newer(
+  p_user_id uuid,
+  p_key text,
+  p_value jsonb,
+  p_updated_at timestamptz,
+  p_updated_by text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  server_now timestamptz := pg_catalog.clock_timestamp();
+  committed_at timestamptz;
+  accepted boolean := false;
+BEGIN
+  IF auth.uid() IS NULL OR auth.uid() <> p_user_id THEN
+    RAISE EXCEPTION 'not authorized';
+  END IF;
+  IF p_key IS NULL OR p_key = '' THEN
+    RAISE EXCEPTION 'key is required';
+  END IF;
+  IF p_updated_by IS NULL OR pg_catalog.length(pg_catalog.btrim(p_updated_by)) = 0 THEN
+    RAISE EXCEPTION 'updated_by is required';
+  END IF;
+
+  IF p_key IN (
+    'pace.nutrition.items',
+    'pace.domain.nutrition.items',
+    'lt.nutrition.items',
+    'lt.domain.nutrition.items',
+    'pace.nutrition.deleted_ids'
+  ) THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(p_user_id::text || ':pace.nutrition.deleted_ids', 0)
+    );
+  END IF;
+
+  INSERT INTO public.user_state (user_id, key, value, updated_at, updated_by)
+  VALUES (p_user_id, p_key, p_value, server_now, p_updated_by)
+  ON CONFLICT (user_id, key) DO UPDATE
+    SET value = EXCLUDED.value,
+        updated_at = EXCLUDED.updated_at,
+        updated_by = EXCLUDED.updated_by
+    WHERE public.user_state.updated_at < EXCLUDED.updated_at
+  RETURNING updated_at INTO committed_at;
+
+  IF FOUND THEN
+    accepted := true;
+  ELSE
+    SELECT updated_at INTO committed_at
+    FROM public.user_state
+    WHERE user_id = p_user_id AND key = p_key;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object('accepted', accepted, 'updated_at', committed_at);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.upsert_user_state_if_newer(uuid, text, jsonb, timestamptz, text)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.upsert_user_state_if_newer(uuid, text, jsonb, timestamptz, text)
+  TO authenticated;
+
+COMMENT ON FUNCTION public.upsert_user_state_if_newer(uuid, text, jsonb, timestamptz, text) IS
+  'Serializes first-party Nutrition snapshot writes before row locks and filters tombstoned records in the database trigger.';
 
 NOTIFY pgrst, 'reload schema';
