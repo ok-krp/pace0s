@@ -760,11 +760,14 @@ class SyncService {
         for (var offset = 0; offset < pendingDeleteIds.length; offset += 100) {
           final batch = pendingDeleteIds.skip(offset).take(100).toList();
           try {
-            await client!
-                .from('food_log')
-                .delete()
-                .eq('user_id', userId)
-                .inFilter('id', batch);
+            await client!.rpc(
+              'delete_coach_ai_nutrition_items_v1',
+              params: {
+                'p_user_id': userId,
+                'p_food_log_ids': batch,
+                'p_fallback_date': day,
+              },
+            );
             if (!isCurrentLocalAccount(userId)) return false;
             remainingPending.removeAll(batch);
             await _writeDeletedNutritionIds(
@@ -923,11 +926,17 @@ class SyncService {
       if (!_isFoodLogUuid(id) || !_hasCachedCloudSyncConsent(user.id)) return;
 
       try {
-        await client!
-            .from('food_log')
-            .delete()
-            .eq('id', id)
-            .eq('user_id', user.id);
+        final now = DateTime.now();
+        final fallbackDate =
+            '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+        await client!.rpc(
+          'delete_coach_ai_nutrition_items_v1',
+          params: {
+            'p_user_id': user.id,
+            'p_food_log_ids': [id],
+            'p_fallback_date': fallbackDate,
+          },
+        );
         if (isCurrentLocalAccount(user.id)) {
           pendingIds.remove(id);
           await _writeDeletedNutritionIds(
