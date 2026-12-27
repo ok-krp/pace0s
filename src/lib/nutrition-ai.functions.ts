@@ -264,7 +264,7 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
         ? { name: reference.name, brand: visionItem.brand, grams: reference.grams, kcal: reference.kcal, protein_g: reference.protein_g, carbs_g: reference.carbs_g, fat_g: reference.fat_g, fiber_g: reference.fiber_g, sugar_g: reference.sugar_g, sodium_mg: reference.sodium_mg }
         : { name: visionItem.name, brand: visionItem.brand, grams: visionItem.grams, kcal: Math.round(visionItem.kcal), protein_g: Math.round(visionItem.protein_g * 10) / 10, carbs_g: Math.round(visionItem.carbs_g * 10) / 10, fat_g: Math.round(visionItem.fat_g * 10) / 10, fiber_g: Math.round(visionItem.fiber_g * 10) / 10, sugar_g: Math.round(visionItem.sugar_g * 10) / 10, sodium_mg: Math.round(visionItem.sodium_mg * 10) / 10 };
       const missing = new Set(visionItem.missing_nutrients);
-      const coreKeys = ["kcal", "protein", "carbs", "fat"];
+      const coreKeys: Array<"kcal" | "protein" | "carbs" | "fat"> = ["kcal", "protein", "carbs", "fat"];
       const coreFields: Record<string, keyof typeof base> = {
         kcal: "kcal", protein: "protein_g", carbs: "carbs_g", fat: "fat_g",
       };
@@ -286,9 +286,9 @@ export const analyzeFoodPhoto = createServerFn({ method: "POST" }).middleware([r
             }
             base = {
               ...base,
-              fiber_g: missing.has("fiber") ? product.fiber_g : base.fiber_g,
-              sugar_g: missing.has("sugar") ? product.sugar_g : base.sugar_g,
-              sodium_mg: missing.has("sodium") ? product.sodium_mg : base.sodium_mg,
+              fiber_g: missing.has("fiber") && product.fiber_g !== undefined ? product.fiber_g : base.fiber_g,
+              sugar_g: missing.has("sugar") && product.sugar_g !== undefined ? product.sugar_g : base.sugar_g,
+              sodium_mg: missing.has("sodium") && product.sodium_mg !== undefined ? product.sodium_mg : base.sodium_mg,
             };
           }
         } catch (coreLookupError) {
