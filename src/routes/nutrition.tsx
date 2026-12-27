@@ -35,6 +35,7 @@ const searchSchema = z.object({ tab: z.enum(["nutrition", "recipes", "water"]).o
 export const Route = createFileRoute("/nutrition")({ head: () => ({ meta: [{ title: "Nutrition — Pace" }, { name: "description", content: "Nutrition, recettes et hydratation." }] }), validateSearch: searchSchema, component: NutritionPage });
 type Item = NutritionItem;
 type NutritionComponent = { name: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g?: number; sugar_g?: number; sodium_mg?: number; sat_fat_g?: number; salt_g?: number; iron_mg?: number; calcium_mg?: number; vit_c_mg?: number; missing_nutrients?: string[]; nutrient_source?: string; nutrient_match_score?: number };
+type EnrichedFoodItem = FoodItem & { salt_g?: number; sat_fat_g?: number; iron_mg?: number; calcium_mg?: number; vit_c_mg?: number; nutrient_source?: string; nutrient_confidence?: number; nutrient_match_score?: number };
 function readNutritionComponents(item: Item): NutritionComponent[] {
   const raw = item.meta?.ai_components;
   if (!Array.isArray(raw)) return [];
@@ -279,7 +280,7 @@ function NutritionPage() {
             console.warn("[nutrition] photo nutrient enrichment unavailable", referenceError instanceof Error ? referenceError.message : "unknown");
           }
         }
-        const enrichedComponents = await Promise.all(analyzedItems.map(async (item) => {
+        const enrichedComponents: EnrichedFoodItem[] = await Promise.all(analyzedItems.map(async (item) => {
           const normalize = (value: string) => value.toLocaleLowerCase("fr-FR").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim();
           const reference = referenceItems.find((candidate) => {
             const left = normalize(candidate.name);
@@ -295,9 +296,9 @@ function NutritionPage() {
           if (missing.has("sodium") && reference) { sodium = reference.sodium_mg; missing.delete("sodium"); }
           if (missing.has("salt") && sodium !== undefined && !missing.has("sodium")) missing.delete("salt");
           const base = {
-            name: item.name, grams: item.grams, kcal: item.kcal,
+            name: item.name, brand: item.brand ?? null, grams: item.grams, kcal: item.kcal,
             protein_g: item.protein_g, carbs_g: item.carbs_g, fat_g: item.fat_g,
-            fiber_g: fiber, sugar_g: sugar, sodium_mg: sodium,
+            fiber_g: fiber ?? 0, sugar_g: sugar ?? 0, sodium_mg: sodium ?? 0,
             salt_g: sodium === undefined ? undefined : sodium * 0.0025,
             missing_nutrients: [...missing],
           };
