@@ -765,9 +765,9 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
             p_protein_g: item.protein_g,
             p_carbs_g: item.carbs_g,
             p_fat_g: item.fat_g,
-            p_fiber_g: enriched.fiber_g,
-            p_sugar_g: enriched.sugar_g,
-            p_sodium_mg: enriched.sodium_mg,
+            p_fiber_g: enriched.fiber_g ?? 0,
+            p_sugar_g: enriched.sugar_g ?? 0,
+            p_sodium_mg: enriched.sodium_mg ?? 0,
             p_grams: item.grams,
             p_meta: itemMeta,
           });
