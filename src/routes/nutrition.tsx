@@ -206,7 +206,7 @@ function NutritionPage() {
             console.warn("[nutrition] barcode internal reference unavailable", referenceError);
           }
         }
-        let enriched = base;
+        let enriched: EnrichedFoodItem = base;
         try {
           enriched = await enrichMissingNutrients(
             { ...base, missing_nutrients: [...missing] },
