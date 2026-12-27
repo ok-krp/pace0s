@@ -38,6 +38,7 @@ assert.match(migration, /pace\.domain\.nutrition\.items[\s\S]*pace\.domain\.nutr
 assert.match(migration, /CREATE TRIGGER guard_deleted_nutrition_food_log_v1[\s\S]*BEFORE INSERT OR UPDATE ON public\.food_log/, "a database trigger must reject resurrection of tombstoned canonical food rows");
 assert.match(migration, /CREATE TRIGGER filter_deleted_nutrition_snapshot_v1[\s\S]*BEFORE INSERT ON public\.user_state/, "a database trigger must filter stale raw and domain snapshots before persistence");
 assert.match(migration, /hashtextextended\(NEW\.user_id::text \|\| ':pace\.nutrition\.deleted_ids'/, "snapshot and food_log guards must serialize with day deletion on the same tombstone lock");
+assert.match(migration, /NEW\.key = 'pace\.nutrition\.deleted_ids'[\s\S]*jsonb_agg[\s\S]*DISTINCT entry\.value/, "single-item deletion writes must merge tombstone arrays instead of replacing existing day tombstones");
 assert.match(migration, /pace\.nutrition\.deleted_ids[\s\S]*removed_ids/, "remote tombstones must prevent another device from replaying stale meals");
 assert.match(migration, /REVOKE ALL ON FUNCTION[\s\S]*FROM PUBLIC, anon[\s\S]*GRANT EXECUTE[\s\S]*authenticated/, "only authenticated users may execute the RPC");
 
