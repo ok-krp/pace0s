@@ -87,7 +87,7 @@ class AppearanceSharingService extends ChangeNotifier {
     final raw = _unwrap(_appearance?['wallpaper']);
     if (raw is! Map) return const {'id': 'default'};
     final record = Map<String, dynamic>.from(raw);
-    if (record['kind'] == 'custom') return const {'id': 'default'};
+    if (record['kind'] == 'custom') return null;
     const presets = {'default'};
     final id = record['id'];
     if (id is String && presets.contains(id)) return {'id': id};
