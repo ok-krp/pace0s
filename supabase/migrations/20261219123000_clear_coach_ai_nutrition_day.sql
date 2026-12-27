@@ -485,7 +485,7 @@ BEGIN
       'mutationId', pg_catalog.gen_random_uuid()::text,
       'value', CASE
         WHEN pg_catalog.jsonb_typeof(current_state.value -> 'value') = 'object'
-          THEN current_state.value -> 'value' - day_key
+          THEN (current_state.value -> 'value') - day_key
         WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
           THEN current_state.value - day_key
         ELSE '{}'::jsonb
@@ -514,7 +514,7 @@ BEGIN
       'mutationId', pg_catalog.gen_random_uuid()::text,
       'value', CASE
         WHEN pg_catalog.jsonb_typeof(current_state.value -> 'value') = 'object'
-          THEN current_state.value -> 'value' - day_key
+          THEN (current_state.value -> 'value') - day_key
         WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
           THEN current_state.value - day_key
         ELSE '{}'::jsonb
@@ -533,7 +533,7 @@ BEGIN
             'mutationId', pg_catalog.gen_random_uuid()::text,
             'value', CASE
               WHEN pg_catalog.jsonb_typeof(current_state.value -> 'value') = 'object'
-                THEN current_state.value -> 'value' - day_key
+                THEN (current_state.value -> 'value') - day_key
               WHEN pg_catalog.jsonb_typeof(current_state.value) = 'object'
                 THEN current_state.value - day_key
               ELSE '{}'::jsonb
