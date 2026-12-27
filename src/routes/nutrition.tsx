@@ -210,7 +210,7 @@ function NutritionPage() {
         let enriched: EnrichedFoodItem = base;
         try {
           enriched = await enrichMissingNutrients(
-            { ...base, missing_nutrients: [...missing] },
+            { ...base, missing_nutrients: [...missing] as FoodItem["missing_nutrients"] },
             {
               treatZeroAsMissing: false,
               lookupName: [pending.product.name, pending.product.brand].filter(Boolean).join(" "),
