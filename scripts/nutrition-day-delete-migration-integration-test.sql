@@ -263,18 +263,15 @@ BEGIN
 
   -- A single-item delete writes a partial tombstone payload. The trigger
   -- must merge it atomically without overwriting whole-day tombstones.
-  INSERT INTO public.user_state(user_id, key, value, updated_at, updated_by)
-  VALUES (
+  v_result := public.delete_coach_ai_nutrition_items_v1(
     v_user_a,
-    'pace.nutrition.deleted_ids',
-    '{"2026-12-19":["00000000-0000-4000-8000-000000002005"]}'::jsonb,
-    pg_catalog.clock_timestamp(),
-    'single-item-delete'
-  )
-  ON CONFLICT (user_id, key) DO UPDATE
-    SET value = EXCLUDED.value,
-        updated_at = EXCLUDED.updated_at,
-        updated_by = EXCLUDED.updated_by;
+    ARRAY['00000000-0000-4000-8000-000000002005'::uuid],
+    v_today
+  );
+  IF (v_result ->> 'deleted_count')::integer <> 0
+     OR (v_result ->> 'tombstoned_count')::integer <> 1 THEN
+    RAISE EXCEPTION 'Single-item delete RPC did not tombstone a pending UUID: %', v_result;
+  END IF;
 
   SELECT value INTO v_tombstones
   FROM public.user_state
