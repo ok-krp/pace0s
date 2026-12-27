@@ -39,7 +39,7 @@ assert.match(migration, /CREATE TRIGGER guard_deleted_nutrition_food_log_v1[\s\S
 assert.match(migration, /CREATE OR REPLACE FUNCTION public\.delete_coach_ai_nutrition_items_v1[\s\S]*REVOKE ALL ON FUNCTION public\.delete_coach_ai_nutrition_items_v1[\s\S]*GRANT EXECUTE ON FUNCTION public\.delete_coach_ai_nutrition_items_v1/, "single-item deletion must use a restricted atomic tombstone-first RPC");
 assert.match(chat, /client\.rpc\("delete_coach_ai_nutrition_items_v1"/, "Coach AI must use the same atomic tombstone-first RPC for explicit single-meal deletion");
 assert.match(nutritionLog, /supabase\.rpc\("delete_coach_ai_nutrition_items_v1"/, "Web single-item and pending deletes must use the atomic tombstone-first RPC");
-assert.match(migration, /CREATE TRIGGER filter_deleted_nutrition_snapshot_v1[\s\S]*BEFORE INSERT ON public\.user_state/, "a database trigger must filter stale raw and domain snapshots before persistence");
+assert.match(migration, /CREATE TRIGGER filter_deleted_nutrition_snapshot_v1[\s\S]*BEFORE INSERT OR UPDATE ON public\.user_state/, "a database trigger must filter stale raw and domain snapshots before persistence");
 assert.match(migration, /hashtextextended\(NEW\.user_id::text \|\| ':pace\.nutrition\.deleted_ids'/, "snapshot and food_log guards must serialize with day deletion on the same tombstone lock");
 assert.match(migration, /NEW\.key = 'pace\.nutrition\.deleted_ids'[\s\S]*jsonb_agg[\s\S]*DISTINCT entry\.value/, "single-item deletion writes must merge tombstone arrays instead of replacing existing day tombstones");
 assert.match(migration, /pace\.nutrition\.deleted_ids[\s\S]*removed_ids/, "remote tombstones must prevent another device from replaying stale meals");
