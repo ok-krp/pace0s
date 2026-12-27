@@ -168,9 +168,10 @@ function SleepPage() {
         if (current && current.start === next.start && current.end === next.end && current.hours === next.hours && current.quality === next.quality) return previous;
         return { ...previous, [today]: next };
       });
-      // The local edit is now committed. Allow later remote updates to hydrate
-      // the form instead of permanently freezing it for the whole session.
-      userEditedRef.current = false;
+      // Keep the synchronous guard for the rest of this local day. The setter
+      // commits locally before emitting the sync event; a stale Realtime value
+      // can still arrive afterward and must not replace the user's saved draft.
+      // The next local day resets the guard and permits a fresh hydration.
       setHasUserEdited(false);
     }, 350);
     return () => window.clearTimeout(timer);
