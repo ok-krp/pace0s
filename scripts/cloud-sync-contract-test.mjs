@@ -412,9 +412,8 @@ const wallpaperGuard = engine.slice(wallpaperGuardStart, wallpaperGuardEnd);
 assert.ok(
   wallpaperGuardStart >= 0 &&
     wallpaperGuardEnd > wallpaperGuardStart &&
-    wallpaperGuard.includes('typeof wallpaper.storagePath !== "string"') &&
-    wallpaperGuard.includes("wallpaper.storagePath.trim().length === 0"),
-  "Web may sync custom wallpapers only as non-empty private Storage object paths",
+    wallpaperGuard.includes("return true;"),
+  "Web must keep every custom wallpaper image and reference device-local",
 );
 assert.ok(
   engine.includes("if (!isSyncableRecord(key, row.value, user.id)) continue;"),
@@ -472,16 +471,14 @@ const flutterConsentLoad = flutterSettings.slice(flutterConsentLoadStart, flutte
 assert.ok(
   flutterConsentLoadStart >= 0 &&
     flutterConsentLoadEnd > flutterConsentLoadStart &&
-    flutterConsentLoad.includes("await _migrateLocalWallpaperToCloud();") &&
-    flutterConsentLoad.includes("catch (_) {}") &&
-    flutterConsentLoad.indexOf("await widget.sync.syncNow();") > flutterConsentLoad.indexOf("catch (_) {}"),
-  "A missing private wallpaper bucket must not block theme and preset synchronization on startup",
+    !flutterConsentLoad.includes("_migrateLocalWallpaperToCloud") &&
+    flutterConsentLoad.includes("await widget.sync.syncNow();"),
+  "Enabling cloud sync may synchronize account preferences but must never migrate custom wallpaper images",
 );
 assert.ok(
   flutterSettings.includes("String _wallpaperSubtitle()") &&
-    flutterSettings.includes("choice['localPath'] is String") &&
-    flutterSettings.includes("image conservée sur cet appareil"),
-  "Native settings must not claim a local-only custom wallpaper is already cloud-synchronized",
+    flutterSettings.includes("Les images personnalisées sont stockées uniquement sur cet appareil"),
+  "Native settings must clearly state that custom wallpaper images are local-only",
 );
 
 const flutterLocalStore = read("pace_flutter/lib/core/storage/local_store.dart");
@@ -489,8 +486,11 @@ const flutterLocalStoreTest = read("pace_flutter/test/local_store_account_scope_
 const flutterTest = read("pace_flutter/test/cloud_sync_contract_test.dart");
 const flutterTheme = read("pace_flutter/lib/ui/pace_theme.dart");
 const flutterAppearance = read("pace_flutter/lib/core/appearance/appearance_sharing_service.dart");
-assert.match(flutterSync, /static bool isSyncableValue\([\s\S]*required String userId[\s\S]*isLocalOnlyWallpaperValue[\s\S]*storagePath\.startsWith\('\$userId\/'\)/,
-  "Flutter may synchronize only portable wallpaper Storage paths owned by the active account");
+const nativeWallpaperGuardStart = flutterSync.indexOf("static bool isLocalOnlyWallpaperValue(");
+const nativeWallpaperGuardEnd = flutterSync.indexOf("static bool isSyncableValue(", nativeWallpaperGuardStart);
+assert.ok(nativeWallpaperGuardStart >= 0 && nativeWallpaperGuardEnd > nativeWallpaperGuardStart &&
+  /return candidate is Map && candidate\['kind'\] == 'custom';/.test(flutterSync.slice(nativeWallpaperGuardStart, nativeWallpaperGuardEnd)),
+  "Flutter must classify every custom wallpaper reference as device-local");
 assert.ok(flutterSync.includes("SyncService.isSyncableValue(key, localStore.read(key), userId: userId)") &&
   flutterSync.includes("SyncService.isSyncableValue(key, operation['value'], userId: userId)") &&
   flutterSync.includes("SyncService.isSyncableValue(key, row['value'], userId: userId)"),
@@ -500,9 +500,8 @@ assert.ok(flutterTest.includes("another-user/wallpaper.jpg") &&
   "Flutter unit tests must reject wallpaper object paths owned by another user or nested outside the expected object namespace");
 assert.ok(
   flutterSync.includes("static bool isLocalOnlyWallpaperValue(String key, dynamic value)") &&
-    flutterSync.includes("candidate['dataUrl'] is String || candidate['localPath'] is String") &&
-    flutterSync.includes("candidate['storagePath']"),
-  "Flutter must identify device-local custom wallpaper overrides separately from portable Storage paths",
+    flutterSync.includes("return candidate is Map && candidate['kind'] == 'custom';"),
+  "Flutter must keep all custom wallpaper references local, regardless of their stored representation",
 );
 const nativeWallpaperPreserveStart = flutterSync.indexOf("if (SyncService.isLocalOnlyWallpaperValue(");
 const nativeWallpaperPreserveEnd = flutterSync.indexOf("final localUpdatedAt", nativeWallpaperPreserveStart);
@@ -515,20 +514,17 @@ assert.ok(
   "Flutter remote pulls must not replace a local custom wallpaper while its Storage upload is unavailable",
 );
 
-assert.match(flutterSettings, /ImagePicker\(\)[\s\S]*ImageSource\.gallery[\s\S]*pace-wallpapers[\s\S]*storagePath/,
-  "Flutter settings must support choosing a custom wallpaper and uploading it to private Storage when consent is enabled");
+assert.match(flutterSettings, /ImagePicker\(\)[\s\S]*ImageSource\.gallery[\s\S]*20 \* 1024 \* 1024[\s\S]*_persistWallpaperLocally\(file, extension\)/,
+  "Flutter settings must save custom wallpaper images locally with the 20 MiB cap");
 assert.match(
   flutterSettings,
   /bool _isCurrentWallpaperAccount\(String\? userId\)[\s\S]*mounted[\s\S]*currentUser\?\.id == userId[\s\S]*currentAccountId == userId/,
   "Native wallpaper writes must be scoped to the same authenticated and active local account",
 );
-const wallpaperMigrationStart = flutterSettings.indexOf("Future<void> _migrateLocalWallpaperToCloud()");
-const wallpaperMigrationEnd = flutterSettings.indexOf("String _wallpaperSubtitle()", wallpaperMigrationStart);
-const wallpaperMigration = flutterSettings.slice(wallpaperMigrationStart, wallpaperMigrationEnd);
-assert.match(
-  wallpaperMigration,
-  /upload\([\s\S]*if \(!_isCurrentWallpaperAccount\(userId\) \|\| !_syncCloudConsent\) return;[\s\S]*localStore\.write\('pace\.wallpaper'/,
-  "Local-to-cloud wallpaper migration must revalidate account ownership after the Storage request and before saving its path",
+assert.ok(
+  !flutterSettings.includes("_migrateLocalWallpaperToCloud") &&
+    !flutterSettings.includes("storage.from('pace-wallpapers').upload"),
+  "Native code must not migrate or upload device-local wallpaper images to cloud Storage",
 );
 const wallpaperChooseStart = flutterSettings.indexOf("Future<void> _chooseWallpaper()");
 const wallpaperChooseEnd = flutterSettings.indexOf("@override", wallpaperChooseStart);
@@ -537,14 +533,15 @@ assert.ok(
   wallpaperChooseStart >= 0 &&
     wallpaperChooseEnd > wallpaperChooseStart &&
     wallpaperChoose.includes("if (picked == null || !_isCurrentWallpaperAccount(userId)) return;") &&
-    wallpaperChoose.includes("if (!_isCurrentWallpaperAccount(userId) || !_syncCloudConsent) return;") &&
+    wallpaperChoose.includes("_persistWallpaperLocally(file, extension)") &&
+    wallpaperChoose.includes("20 * 1024 * 1024") &&
+    !wallpaperChoose.includes("storage.from('pace-wallpapers').upload") &&
     (wallpaperChoose.match(/if \(!_isCurrentWallpaperAccount\(userId\)\) return;/g) ?? []).length >= 2,
-  "Wallpaper picker uploads and local fallbacks must not write into a different account after an asynchronous operation",
+  "Wallpaper picker must persist locally, enforce 20 MiB and remain account-scoped after asynchronous operations",
 );
 assert.ok(
-  flutterSettings.includes("Image locale. Active la synchronisation pour la partager.") &&
-    flutterSettings.includes("choice['localPath'] is String"),
-  "Flutter must keep a local wallpaper usable without cloud consent and explain how to share it",
+  flutterSettings.includes("Les images personnalisées sont stockées uniquement sur cet appareil"),
+  "Flutter must explain that custom wallpaper images remain local and are not shared",
 );
 assert.ok(
   flutterApp.includes("pace.visual-theme") &&
