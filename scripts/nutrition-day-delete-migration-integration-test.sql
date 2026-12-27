@@ -317,7 +317,12 @@ BEGIN
     RAISE EXCEPTION 'The domain snapshot trigger did not remove the deleted ID or preserve the new ID: %', v_domain_items;
   END IF;
 
-  -- Repeating a clear is idempotent and remains scoped to the same date.
+  -- A new entry created after the first clear remains legitimate, but a
+  -- second clear of that date must remove it; the following replay is a no-op.
+  v_result := public.clear_coach_ai_nutrition_day_v1(v_user_a, v_today);
+  IF (v_result ->> 'deleted_count')::integer <> 1 THEN
+    RAISE EXCEPTION 'A later legitimate entry must be removable by a new day clear: %', v_result;
+  END IF;
   v_result := public.clear_coach_ai_nutrition_day_v1(v_user_a, v_today);
   IF (v_result ->> 'deleted_count')::integer <> 0 THEN
     RAISE EXCEPTION 'A repeated clear should not delete additional canonical rows: %', v_result;
