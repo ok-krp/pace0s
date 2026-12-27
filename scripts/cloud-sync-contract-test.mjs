@@ -907,6 +907,9 @@ assert.ok(explicitNutritionDeleteStart >= 0 && explicitNutritionDeleteEnd > expl
 const explicitNutritionDelete = nutritionLog.slice(explicitNutritionDeleteStart, explicitNutritionDeleteEnd);
 assert.ok(explicitNutritionDelete.indexOf("rememberDeletedNutritionId(expectedUserId, id, isFoodLogUuid(id))") < explicitNutritionDelete.indexOf("await nutritionBridgeChain.catch"), "Deletion tombstone must be registered before draining the bridge");
 assert.ok(explicitNutritionDelete.indexOf("await nutritionBridgeChain.catch") < explicitNutritionDelete.indexOf('from("food_log").delete()'), "SQL deletion must run after queued legacy bridge writes finish");
+assert.ok(explicitNutritionDelete.indexOf("await persistRemoteNutritionTombstones(expectedUserId, [id])") < explicitNutritionDelete.indexOf('from("food_log").delete()'), "The remote tombstone must commit before deleting the canonical row so stale devices cannot race it back in");
+assert.match(nutritionLog, /async function persistRemoteNutritionTombstones[\s\S]*rpc\("upsert_user_state_if_newer"[\s\S]*pace\.nutrition\.deleted_ids/, "Single-item deletion tombstones must be published through the atomic merge RPC");
+assert.match(nutritionLog, /await persistRemoteNutritionTombstones\(userId, batch\)[\s\S]*from\("food_log"\)\.delete\(\)/, "Offline pending deletes must publish remote tombstones before retrying canonical deletion");
 assert.match(explicitNutritionDelete, /state\.pending\.add\(id\)[\s\S]*writeDeletedNutritionState\(expectedUserId, state\)/, "A failed explicit SQL deletion must keep its account-scoped tombstone pending for retry");
 
 
