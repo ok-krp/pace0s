@@ -261,6 +261,38 @@ BEGIN
     RAISE EXCEPTION 'Clearing the items projection must advance its server version';
   END IF;
 
+  -- A single-item delete writes a partial tombstone payload. The trigger
+  -- must merge it atomically without overwriting whole-day tombstones.
+  INSERT INTO public.user_state(user_id, key, value, updated_at, updated_by)
+  VALUES (
+    v_user_a,
+    'pace.nutrition.deleted_ids',
+    '{"2026-12-19":["00000000-0000-4000-8000-000000002005"]}'::jsonb,
+    pg_catalog.clock_timestamp(),
+    'single-item-delete'
+  )
+  ON CONFLICT (user_id, key) DO UPDATE
+    SET value = EXCLUDED.value,
+        updated_at = EXCLUDED.updated_at,
+        updated_by = EXCLUDED.updated_by;
+
+  SELECT value INTO v_tombstones
+  FROM public.user_state
+  WHERE user_id = v_user_a AND key = 'pace.nutrition.deleted_ids';
+  IF NOT (v_tombstones -> '2026-12-19' ? 'previously-deleted-id')
+     OR NOT (v_tombstones -> '2026-12-19' ? '00000000-0000-4000-8000-000000002005')
+     OR NOT (v_tombstones -> '2026-12-18' ? 'yesterday-deleted-id') THEN
+    RAISE EXCEPTION 'A single-item tombstone overwrote existing whole-day tombstones: %', v_tombstones;
+  END IF;
+
+  BEGIN
+    INSERT INTO public.food_log(id, user_id, log_date, name)
+    VALUES ('00000000-0000-4000-8000-000000002005', v_user_a, v_today, 'Stale single-item replay');
+    RAISE EXCEPTION 'A single-item tombstoned ID was unexpectedly reinserted';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+
   -- A delayed client must not resurrect a deleted canonical row, while a
   -- genuinely new UUID on the same day remains a valid new Nutrition entry.
   BEGIN
