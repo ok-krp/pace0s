@@ -614,7 +614,7 @@ export function useCloudSyncEngineInternal() {
           } catch {}
           // A custom wallpaper kept locally because Storage upload failed is a
           // device-local override. Do not replace it with an older cloud pointer
-          // during the periodic pull; a successful migration or an explicit
+          // during an event-driven reconciliation; a successful migration or an explicit
           // preset/custom replacement will make the next local write syncable.
           const localWallpaperOverride = isInlineWallpaperValue(key, localStoredValue) ||
             Boolean(localDomain && isInlineWallpaperValue(key, localDomain.value));
@@ -732,7 +732,7 @@ export function useCloudSyncEngineInternal() {
         // Incremental pulls contain only rows newer than the cursor. Local-state
         // recovery must therefore run only during the first complete account pull;
         // otherwise an older, already-synced row would look absent and be overwritten
-        // by stale local values on every 60-second reconciliation.
+        // by stale local values during later event-driven reconciliations.
         if (!Number.isFinite(previousPullTime)) {
           // Bootstrap pre-existing local domain state that has no cloud row yet.
           try {
@@ -971,8 +971,8 @@ export function useCloudSyncEngineInternal() {
               realtimeChannel = null;
               void supabase.removeChannel(channel);
               if (!cancelled) setStatus("error");
-              // The filtered 60-second pull remains the recovery path. Online,
-              // visibility and periodic events will retry the private channel.
+              // The next visibility, online or pageshow event triggers a bounded pull
+              // and retries the private channel without periodic polling.
             }
           });
       }).catch((error) => {
@@ -982,7 +982,7 @@ export function useCloudSyncEngineInternal() {
           message: error instanceof Error ? error.message : "unknown error",
         });
         if (!cancelled) setStatus("error");
-        // The filtered 60-second pull remains the recovery path.
+        // Visibility, online and pageshow events provide bounded recovery without polling.
       });
     };
 
