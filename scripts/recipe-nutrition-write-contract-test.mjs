@@ -40,6 +40,7 @@ assert.throws(() => recipeToNutritionItem({ ...recipe, kcal: Number.NaN }, "Déj
 assert.throws(() => recipeToNutritionItem({ ...recipe, p: -1 }, "Déjeuner"), /invalides/);
 
 assert.match(recipeView, /const addToLog = async \(r: Recipe, meal: string\): Promise<void>/);
+assert.ok(recipeView.includes("missing.length === 0 && unquantifiedIngredients.length === 0"), "ingredient-derived macros must not replace recipe totals while any ingredient lacks a measured quantity");
 assert.match(recipeView, /await addNutritionItem\(enrichedItem, undefined, "recipe"\)/, "recipe insertion must await the canonical journal writer and retain its source");
 assert.match(recipeView, /addingRecipeIdsRef\.current\.has\(r\.id\)/, "rapid repeated recipe selections must be synchronously locked");
 assert.match(recipeView, /disabled=\{addingRecipeIds\.includes\(r\.id\)\}/, "the selected recipe control must stay disabled while the write is pending");
