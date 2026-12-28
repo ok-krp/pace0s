@@ -126,8 +126,8 @@ excludes(engine, "supabase.channel(");
 includes(engine, "createPrivateRealtimeChannel(topic)");
 includes(engine, '.on("broadcast", { event: "user_state_changed" }');
 excludes(engine, '.on("postgres_changes"');
-includes(engine, "const reconcileTimer = window.setInterval");
-includes(engine, "}, 60_000);");
+// Consent reconciliation is event-driven; periodic polling would amplify egress.
+excludes(engine, "setInterval(");
 includes(engine, 'window.addEventListener("online"');
 includes(engine, 'window.addEventListener("offline"');
 includes(engine, 'window.addEventListener("pageshow"');
