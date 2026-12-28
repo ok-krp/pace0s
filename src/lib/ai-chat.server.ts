@@ -373,11 +373,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       const name = input.name.trim();
       const meal = input.meal.trim();
       const nutrientValues = [input.kcal, input.protein_g, input.carbs_g, input.fat_g, input.fiber_g, input.sugar_g, input.sodium_mg];
-      // A tiny lettuce/salad portion can reasonably be estimated at 5 g when
-      // the model omits grams; all other missing quantities fail closed.
-      const grams = Number.isFinite(input.grams) && input.grams > 0
-        ? input.grams
-        : (/\b(?:salade|laitue)\b/i.test(name) && input.kcal <= 2 ? 5 : 0);
+      const grams = input.grams;
       if (!name || !meal || !Number.isFinite(grams) || grams <= 0 || nutrientValues.some((value) => !Number.isFinite(value) || value < 0)) {
         return { ok: false, terminal: true, message: "Quantité ou valeurs nutritionnelles invalides : aucun aliment n’a été enregistré. Précise la quantité pour réessayer." };
       }
@@ -416,7 +412,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
           details: error?.details ?? null,
           hint: error?.hint ?? null,
         });
-        return { ok: false, terminal: true, message: "Erreur de base de données : l’ajout Nutrition n’a pas été confirmé." };
+        return { ok: false, message: "Erreur de base de données : l’ajout Nutrition n’a pas été confirmé." };
       }
       const inserted = {
         id: String(result.id),
@@ -441,7 +437,7 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       nutritionAddPromise = pending;
       const output = await pending;
       if (!output.ok) nutritionAddPromise = null;
-      return { ...output, terminal: true };
+      return output.ok ? { ...output, terminal: true } : output;
     }) }),
     add_health_sample: tool({ description: "Enregistrer une mesure de santé comme le poids ou la masse grasse.", inputSchema: z.object({ type: z.string(), value: z.number() }), execute: withToolLogging("add_health_sample", async (input) => { if (!permissions.profile) return { ok: false, message: "Permission Profil désactivée." };
       let healthConsentGranted = false;

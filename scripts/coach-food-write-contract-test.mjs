@@ -62,10 +62,10 @@ assert.match(chat, /rawItems\.filter\(\(item\): item is Record<string, unknown> 
 assert.match(chat, /legacyRows = previousDay\.filter\(\(item\) => !isFoodLogUuid\(item\.id\)\)/, "Coach Nutrition snapshots must retain legacy non-UUID native entries");
 assert.match(chat, /item\.pendingFoodLog === true[\s\S]*!canonicalIds\.has\(String\(item\.id\)\)/, "Coach Nutrition snapshots must retain UUID meals awaiting offline upload");
 assert.match(chat, /latestItemsForTotals = await readUserState\(client, userId, "pace\.nutrition\.items"\)/, "totals retries must use the latest full item snapshot");
-assert.match(chat, /const grams = Number\.isFinite\(input\.grams\)[\s\S]*grams <= 0/, "Nutrition must reject missing grams before the database RPC and estimate only tiny salad portions");
+assert.match(chat, /const grams = input\.grams[\s\S]*grams <= 0/, "Nutrition must reject missing or non-positive grams without inventing a quantity");
 assert.match(chat, /let nutritionAddPromise:[\s\S]*nutritionAddPromise = pending[\s\S]*terminal: true/, "parallel/replayed add_food calls in one user turn must share one write result");
-assert.match(chat, /return \{ \.\.\.output, terminal: true \}/, "each add_food operation must terminate the model after one result");
-assert.match(chat, /p_grams: grams/, "the validated/estimated gram value must be the one passed to Supabase");
+assert.match(chat, /return output\.ok \? \{ \.\.\.output, terminal: true \} : output/, "failed generic database writes must not be marked terminal");
+assert.match(chat, /p_grams: grams/, "the validated user-provided gram value must be passed to Supabase");
 assert.match(chat, /ai_conversation_id: conversationId/);
 assert.doesNotMatch(chat, /createHash\("sha256"\)/);
 assert.doesNotMatch(chat, /rpc\("insert_coach_ai_food_idempotent"\)/);
