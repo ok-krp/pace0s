@@ -301,9 +301,19 @@ async function createSportExercise(client: Client, userId: string, input: SportE
   return { created: result.created, id: result.record.id };
 }
 function coachTools(client: Client, userId: string, conversationId: string, permissions: AiPermissions, requestMessages: readonly unknown[], localDate: string) {
+  // A single user turn may create one Nutrition row. Parallel/replayed tool calls
+  // share this promise so they cannot issue several writes before stopWhen runs.
+  let nutritionAddPromise: Promise<{ ok: boolean; message: string; idempotent?: boolean; terminal?: boolean }> | null = null;
   return {
     update_profile: tool({ description: "Mettre à jour le poids, les objectifs ou les informations du profil Pace.", inputSchema: z.object({ weight_kg: z.number().nullable(), weight_goal_kg: z.number().nullable(), daily_calorie_goal: z.number().nullable(), daily_protein_goal: z.number().nullable(), daily_water_ml_goal: z.number().nullable(), training_goal: z.string().nullable() }), execute: withToolLogging("update_profile", async (input) => { if (!permissions.profile) return { ok: false, message: "Permission Profil désactivée." }; const patch: Database["public"]["Tables"]["profiles"]["Update"] = { ...(input.weight_kg === null ? {} : { weight_kg: input.weight_kg }), ...(input.weight_goal_kg === null ? {} : { weight_goal_kg: input.weight_goal_kg }), ...(input.daily_calorie_goal === null ? {} : { daily_calorie_goal: input.daily_calorie_goal }), ...(input.daily_protein_goal === null ? {} : { daily_protein_goal: input.daily_protein_goal }), ...(input.daily_water_ml_goal === null ? {} : { daily_water_ml_goal: input.daily_water_ml_goal }), ...(input.training_goal === null ? {} : { training_goal: input.training_goal }) }; const { error } = await client.from("profiles").update(patch).eq("user_id", userId); if (error) { await logAction(client, userId, conversationId, "coach", "update_profile", "Mise à jour du profil", input, "failed"); return { ok: false, message: "Erreur base de données lors de la mise à jour du profil." }; } await logAction(client, userId, conversationId, "coach", "update_profile", "Profil mis à jour", input, "executed"); return { ok: true, message: "Profil mis à jour" }; }) }),
-    add_food: tool({ description: "Ajouter ou modifier un plat dans le journal Nutrition. Pour vider toutes les entrées du jour, utiliser operation=delete_day uniquement après une demande explicite et limitée à aujourd’hui. Pour déplacer, retirer un ingrédient, remplacer ou corriger une entrée précise, utiliser operation et target_id.", inputSchema: z.object({ operation: z.enum(["add", "move", "replace", "remove_ingredients", "delete", "delete_day"]).default(explicitlyDeletesNutritionDay(requestMessages) ? "delete_day" : "add"), target_id: z.string().uuid().optional(), name: z.string().default(""), meal: z.string().default("Déjeuner"), kcal: z.number().default(0), protein_g: z.number().default(0), carbs_g: z.number().default(0), fat_g: z.number().default(0), fiber_g: z.number().default(0), sugar_g: z.number().default(0), sodium_mg: z.number().default(0), grams: z.number().default(0), components: z.array(z.object({ name: z.string(), grams: z.number().nonnegative(), kcal: z.number().nonnegative(), protein_g: z.number().nonnegative(), carbs_g: z.number().nonnegative(), fat_g: z.number().nonnegative(), fiber_g: z.number().nonnegative().optional(), sugar_g: z.number().nonnegative().optional(), sodium_mg: z.number().nonnegative().optional() })).optional(), remove_components: z.array(z.string()).optional() }), execute: withToolLogging("add_food", async (input, options) => {
+    add_food: tool({ description: "Ajouter ou modifier un plat dans le journal Nutrition. Un seul appel add_food par message utilisateur : regrouper plusieurs ingrédients dans une entrée avec components. Pour vider toutes les entrées du jour, utiliser operation=delete_day uniquement après une demande explicite et limitée à aujourd’hui. Pour déplacer, retirer un ingrédient, remplacer ou corriger une entrée précise, utiliser operation et target_id.", inputSchema: z.object({ operation: z.enum(["add", "move", "replace", "remove_ingredients", "delete", "delete_day"]).default(explicitlyDeletesNutritionDay(requestMessages) ? "delete_day" : "add"), target_id: z.string().uuid().optional(), name: z.string().default(""), meal: z.string().default("Déjeuner"), kcal: z.number().default(0), protein_g: z.number().default(0), carbs_g: z.number().default(0), fat_g: z.number().default(0), fiber_g: z.number().default(0), sugar_g: z.number().default(0), sodium_mg: z.number().default(0), grams: z.number().default(0), components: z.array(z.object({ name: z.string(), grams: z.number().nonnegative(), kcal: z.number().nonnegative(), protein_g: z.number().nonnegative(), carbs_g: z.number().nonnegative(), fat_g: z.number().nonnegative(), fiber_g: z.number().nonnegative().optional(), sugar_g: z.number().nonnegative().optional(), sodium_mg: z.number().nonnegative().optional() })).optional(), remove_components: z.array(z.string()).optional() }), execute: withToolLogging("add_food", async (input, options) => {
+      if (input.operation === "add" && nutritionAddPromise) {
+        const previous = await nutritionAddPromise;
+        return previous.ok
+          ? { ...previous, idempotent: true, terminal: true, message: `${previous.message} (appel répété ignoré)` }
+          : { ...previous, terminal: true };
+      }
+      const run = async () => {
       const requestedDayDelete = explicitlyDeletesNutritionDay(requestMessages);
       if (requestedDayDelete && input.operation !== "delete_day") {
         return { ok: false, terminal: true, message: "Suppression non exécutée : une demande de suppression de toute la journée ne peut jamais être convertie en ajout ou en modification. Aucune entrée n’a été modifiée." };
@@ -363,8 +373,13 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
       const name = input.name.trim();
       const meal = input.meal.trim();
       const nutrientValues = [input.kcal, input.protein_g, input.carbs_g, input.fat_g, input.fiber_g, input.sugar_g, input.sodium_mg];
-      if (!name || !meal || !Number.isFinite(input.grams) || input.grams <= 0 || nutrientValues.some((value) => !Number.isFinite(value) || value < 0)) {
-        return { ok: false, message: "Nom, repas, quantité ou valeurs nutritionnelles invalides : aucun aliment n’a été enregistré." };
+      // A tiny lettuce/salad portion can reasonably be estimated at 5 g when
+      // the model omits grams; all other missing quantities fail closed.
+      const grams = Number.isFinite(input.grams) && input.grams > 0
+        ? input.grams
+        : (/\b(?:salade|laitue)\b/i.test(name) && input.kcal <= 2 ? 5 : 0);
+      if (!name || !meal || !Number.isFinite(grams) || grams <= 0 || nutrientValues.some((value) => !Number.isFinite(value) || value < 0)) {
+        return { ok: false, terminal: true, message: "Quantité ou valeurs nutritionnelles invalides : aucun aliment n’a été enregistré. Précise la quantité pour réessayer." };
       }
       const components = input.components ?? [];
       const idempotencyToolCallId = stableNutritionToolCallId(requestMessages, name, meal, toolCallId);
@@ -389,21 +404,26 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         p_fiber_g: input.fiber_g,
         p_sugar_g: input.sugar_g,
         p_sodium_mg: input.sodium_mg,
-        p_grams: input.grams,
+        p_grams: grams,
         p_meta: meta,
       });
       const result = Array.isArray(data) ? data[0] : data;
       if (error || !result?.id) {
         await logAction(client, userId, conversationId, "coach", "add_food", "Ajout nutrition", { ...input, toolCallId }, "failed");
-        console.error("[ai-tool] idempotent Coach food RPC failed", error?.message ?? "missing row");
-        return { ok: false, message: "Erreur de base de données : l’ajout Nutrition n’a pas été enregistré." };
+        console.error("[ai-tool] idempotent Coach food RPC failed", {
+          code: error?.code ?? null,
+          message: error?.message ?? "missing row",
+          details: error?.details ?? null,
+          hint: error?.hint ?? null,
+        });
+        return { ok: false, terminal: true, message: "Erreur de base de données : l’ajout Nutrition n’a pas été confirmé." };
       }
       const inserted = {
         id: String(result.id),
         log_date: String(result.log_date ?? day),
         inserted: result.inserted !== false,
       };
-      try { await mirrorAiFoodToNutritionState(client, userId, { id: inserted.id, log_date: String(inserted.log_date ?? day), name, meal, kcal: input.kcal, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, fiber_g: input.fiber_g, sugar_g: input.sugar_g, sodium_mg: input.sodium_mg, grams: input.grams }); } catch (syncError) { await logAction(client, userId, conversationId, "coach", "add_food_sync", "Synchronisation Nutrition", { ...input, food_log_id: inserted.id, toolCallId }, "failed"); console.error("[ai-tool] sync Nutrition", syncError instanceof Error ? syncError.message : "unknown"); return { ok: false, message: "Aliment enregistré côté serveur, mais la synchronisation Nutrition a échoué." }; }
+      try { await mirrorAiFoodToNutritionState(client, userId, { id: inserted.id, log_date: String(inserted.log_date ?? day), name, meal, kcal: input.kcal, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, fiber_g: input.fiber_g, sugar_g: input.sugar_g, sodium_mg: input.sodium_mg, grams }); } catch (syncError) { await logAction(client, userId, conversationId, "coach", "add_food_sync", "Synchronisation Nutrition", { ...input, food_log_id: inserted.id, toolCallId }, "failed"); console.error("[ai-tool] sync Nutrition", syncError instanceof Error ? syncError.message : "unknown"); return { ok: false, terminal: true, message: "Aliment enregistré côté serveur, mais la synchronisation Nutrition a échoué." }; }
       const idempotent = inserted.inserted === false;
       const successMessage = idempotent
         ? `${name} était déjà ajouté à ce message IA`
@@ -415,6 +435,13 @@ function coachTools(client: Client, userId: string, conversationId: string, perm
         idempotent,
       }, "executed");
       return { ok: true, message: successMessage, idempotent };
+      };
+      if (input.operation !== "add") return run();
+      const pending = run();
+      nutritionAddPromise = pending;
+      const output = await pending;
+      if (!output.ok) nutritionAddPromise = null;
+      return { ...output, terminal: true };
     }) }),
     add_health_sample: tool({ description: "Enregistrer une mesure de santé comme le poids ou la masse grasse.", inputSchema: z.object({ type: z.string(), value: z.number() }), execute: withToolLogging("add_health_sample", async (input) => { if (!permissions.profile) return { ok: false, message: "Permission Profil désactivée." };
       let healthConsentGranted = false;

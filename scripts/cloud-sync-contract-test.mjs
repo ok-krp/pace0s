@@ -44,6 +44,7 @@ const flutterHealthMetrics = read("pace_flutter/lib/features/health/health_metri
 const flutterDashboard = read("pace_flutter/lib/features/dashboard/dashboard_page.dart");
 const flutterNutritionPage = read("pace_flutter/lib/features/nutrition/nutrition_page.dart");
 const flutterSleepPage = read("pace_flutter/lib/features/sleep/sleep_page.dart");
+const webSleepPage = read("src/routes/sleep.tsx");
 const flutterRoutinePage = read("pace_flutter/lib/features/routine/routine_page.dart");
 const flutterCalendarPage = read("pace_flutter/lib/features/calendar/calendar_page.dart");
 const flutterNotesPage = read("pace_flutter/lib/features/notes/notes_page.dart");
@@ -87,6 +88,9 @@ for (const [source, label] of [
   includes(source, "addChangeListener(_onLocalStoreChange)", label + " must observe remote LocalStore writes");
   includes(source, "removeChangeListener(_onLocalStoreChange)", label + " must detach its LocalStore listener");
 }
+includes(webSleepPage, "const [hasUserEdited, setHasUserEdited] = useState(false)", "Web Sleep must not treat prefilled values as user input");
+includes(webSleepPage, "if (!cloudLoaded || !hasUserEdited) return;", "Web Sleep must not persist a default entry when the tab is opened");
+includes(webSleepPage, "setHasUserEdited(true)", "Web Sleep must only enable autosave after an explicit user edit");
 includes(webWork, '"pace.notes.list"', "Web Notes must use the shared canonical note key");
 includes(flutterNotesPage, "static const _notesKey = 'pace.notes.list'", "Flutter Notes must use the same canonical note key");
 includes(flutterNotesPage, "migrateLegacyNotes", "Flutter Notes must migrate the former local-only key");
